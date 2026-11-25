@@ -1,7 +1,7 @@
-﻿unit LightFmx.Common.Dialogs;
+unit LightFmx.Common.Dialogs;
 
 {=============================================================================================================
-   2026.07.06
+   2026.11.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Easy message boxes (FMX)
@@ -119,15 +119,18 @@ end;
   LogText: a short one-line version, for when the dialog text is long and multi-line.
            Left empty, the dialog text itself is logged.
 
-  TAppDataCore.LogError is safe when AppDataCore is NIL (an application creates it by hand in its DPR,
+  The line is written with LogErrorNoPopUp: the message box already tells the user, so the log window
+  does not pop up next to it (ShowLogOnError is ignored here). One window per failure, never two.
+
+  TAppDataCore.LogErrorNoPopUp is safe when AppDataCore is NIL (an application creates it by hand in its DPR,
   and the finalization of LightFmx.Common.AppData sets it back to NIL during shutdown).
 
   When Unattended is on, no dialog is created (GenericMessage returns immediately) but the log line is still written. }
 procedure MessageErrorLog(CONST MessageText: string; CONST LogText: string = ''; CONST Caption: string = '');
 begin
   if LogText = ''
-  then TAppDataCore.LogError(MessageText)
-  else TAppDataCore.LogError(LogText);
+  then TAppDataCore.LogErrorNoPopUp(MessageText)
+  else TAppDataCore.LogErrorNoPopUp(LogText);
 
   MessageError(MessageText, Caption);
 end;
