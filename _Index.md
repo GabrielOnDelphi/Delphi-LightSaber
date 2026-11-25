@@ -9,7 +9,7 @@
 > Scope: the reusable library units only (`LightCore.*`, `LightVcl.*`, `LightFmx.*`).
 > Excludes Form*.pas UI plumbing, tests, demos, and External\ 3rd-party code.
 
-## LightCore.AppData (27)
+## LightCore.AppData (29)
 
 ```pascal
 function getLastUsedFolder: string;
@@ -23,6 +23,8 @@ procedure doLogInfo (CONST Msg: string);
 procedure doLogMsg (CONST Msg: string);
 procedure doLogVerb (CONST Msg: string);
 procedure doLogWarn (CONST Msg: string);
+procedure doLogWarnNoPopUp (CONST Msg: string);
+procedure doLogErrorNoPopUp(CONST Msg: string);
 procedure doLogClear;
 procedure setHideHint(const Value: Integer); virtual;
 procedure loadSettings; virtual;
@@ -791,7 +793,7 @@ function SnapshotAndClear: TAbstractLogLines; override;
 function DropOldest(Count: Integer): TAbstractLogLines; override;
 ```
 
-## LightCore.LogRam (43)
+## LightCore.LogRam (45)
 
 ```pascal
 procedure Populate;
@@ -823,6 +825,8 @@ procedure AddInfo (CONST Msg: string; Bold: Boolean = FALSE); { Default level }
 procedure AddImpo (CONST Msg: string; Bold: Boolean = FALSE);
 procedure AddWarn (CONST Msg: string; Bold: Boolean = FALSE);
 procedure AddError (CONST Msg: string; Bold: Boolean = FALSE);
+procedure AddWarnNoPopUp (CONST Msg: string; Bold: Boolean = FALSE);
+procedure AddErrorNoPopUp(CONST Msg: string; Bold: Boolean = FALSE);
 function GetAsText: string;
 procedure SaveAsText (CONST FullPath: string);
 function LoadFromStream(Stream: TLightStream): Boolean;
@@ -2358,7 +2362,7 @@ function StringFromClipboard (CONST MaxWaitTime: Cardinal= 5000): string; { Retu
 function StringFromClipboardTSL(CONST MaxWaitTime: Cardinal= 5000): TStringList; { Returns NIL if clipboard has no text; caller must free result }
 ```
 
-## LightVcl.Common.CpuMonitor (7)
+## LightVcl.Common.CpuMonitor (8)
 
 ```pascal
 function Usage: Integer; { Collect a sample and return current CPU usage (0..100). Returns -1 on API error. }
@@ -2368,6 +2372,7 @@ procedure Reset;
 procedure LoadFromIni(IniFile: TIniFileEx); { A missing key gives the default of Reset. Does not touch LastCpuUsage. }
 procedure SaveToIni (IniFile: TIniFileEx);
 function CpuIsBusy: Boolean; { Returns TRUE when CPU >= HighCpuThreshold or on battery. Meaning: wallpaper change should be skipped. }
+function BusyReason: string; { Why CpuIsBusy is TRUE, in words for the user. '' when it is FALSE. }
 ```
 
 ## LightVcl.Common.Debugger (12)
@@ -4372,4 +4377,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3158 public routines across 241 units._
+_3163 public routines across 241 units._
