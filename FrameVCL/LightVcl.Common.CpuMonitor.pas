@@ -55,6 +55,7 @@ TYPE
     procedure LoadFromIni(IniFile: TIniFileEx);  { A missing key gives the default of Reset. Does not touch LastCpuUsage. }
     procedure SaveToIni  (IniFile: TIniFileEx);
     function CpuIsBusy: Boolean; { Returns TRUE when CPU >= HighCpuThreshold or on battery. Meaning: wallpaper change should be skipped. }
+    function BusyReason: string; { Why CpuIsBusy is TRUE, in words for the user. '' when it is FALSE. }
   end;
 
 
@@ -211,13 +212,19 @@ end;
     - Computer is running on batteries (when battery check is enabled) }
 function TPowerSettings.CpuIsBusy: Boolean;
 begin
+  Result:= BusyReason <> '';
+end;
+
+
+function TPowerSettings.BusyReason: string;
+begin
   if LastCpuUsage >= HighCpuThreshold
-  then EXIT(TRUE);
+  then EXIT('The processor is busy: its load is '+ IntToStr(LastCpuUsage)+ '%, and the power settings allow a wallpaper change only below '+ IntToStr(HighCpuThreshold)+ '%.');
 
   if CheckBatteries AND (PowerStatus <= pwTypeBat)
-  then EXIT(TRUE);
+  then EXIT('The computer runs on battery, and the power settings allow no wallpaper change on battery.');
 
-  Result:= FALSE;
+  Result:= '';
 end;
 
 
