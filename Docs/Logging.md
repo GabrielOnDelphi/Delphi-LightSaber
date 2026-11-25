@@ -195,6 +195,10 @@ procedure AddInfo    (CONST Msg: string);    // default
 procedure AddImpo    (CONST Msg: string);
 procedure AddWarn    (CONST Msg: string);    // also notifies observer to pop window
 procedure AddError   (CONST Msg: string);    // also notifies observer to pop window
+procedure AddWarnNoPopUp (CONST Msg: string);  // same line as AddWarn, never pops the window (ShowOnError ignored)
+procedure AddErrorNoPopUp(CONST Msg: string);  // same line as AddError, never pops the window
+// For code that shows its own message box about the same failure: one window, never two.
+// TAppDataCore.LogWarnNoPopUp / LogErrorNoPopUp reach them; MessageErrorLog (VCL and FMX) uses LogErrorNoPopUp.
 
 // Convenience
 procedure AddBold    (CONST Msg: string);
