@@ -141,6 +141,12 @@ type
     procedure TestPopUpWindow_OnlyNewestObserver;
 
     [Test]
+    procedure TestAddWarnNoPopUp_LogsWithoutPopUp;
+
+    [Test]
+    procedure TestAddErrorNoPopUp_LogsWithoutPopUp;
+
+    [Test]
     procedure TestOverflow_PopulatesEveryObserver;
 
     { Overflow save Tests }
@@ -848,6 +854,61 @@ begin
     Assert.AreEqual(1, Newer.PopUpWindowCallCount, 'An unregistered observer must not pop up');
   finally
     FreeAndNil(LogPop);
+  end;
+end;
+
+
+{ A caller that shows its own message box logs with AddWarnNoPopUp: the line is in the log at warning level,
+  the viewers are refreshed, and the log window does not pop up although ShowOnError is TRUE.
+  The AddWarn at the end proves that this observer would have seen a pop-up. }
+procedure TTestLogRam.TestAddWarnNoPopUp_LogsWithoutPopUp;
+var
+  Observer: TMockLogObserver;
+  ObserverRef: ILogObserver;
+  LogQuiet: TRamLog;
+begin
+  Observer:= TMockLogObserver.Create;
+  ObserverRef:= Observer;
+
+  LogQuiet:= TRamLog.Create(True, ObserverRef, False);   { ShowOnError = True }
+  try
+    Observer.PopulateCallCount:= 0;
+    LogQuiet.AddWarnNoPopUp('Shown in a message box');
+
+    Assert.AreEqual(1, LogQuiet.Count(False, lvDebug), 'The warning must be in the log');
+    Assert.AreEqual(lvWarnings, LogQuiet.Lines[0].Level, 'The line must have the warning level');
+    Assert.AreEqual(1, Observer.PopulateCallCount, 'The viewers must still be refreshed');
+    Assert.AreEqual(0, Observer.PopUpWindowCallCount, 'AddWarnNoPopUp must not pop up the log window');
+
+    LogQuiet.AddWarn('Control');
+    Assert.AreEqual(1, Observer.PopUpWindowCallCount, 'Control: AddWarn pops up the log window');
+  finally
+    FreeAndNil(LogQuiet);
+  end;
+end;
+
+
+procedure TTestLogRam.TestAddErrorNoPopUp_LogsWithoutPopUp;
+var
+  Observer: TMockLogObserver;
+  ObserverRef: ILogObserver;
+  LogQuiet: TRamLog;
+begin
+  Observer:= TMockLogObserver.Create;
+  ObserverRef:= Observer;
+
+  LogQuiet:= TRamLog.Create(True, ObserverRef, False);   { ShowOnError = True }
+  try
+    LogQuiet.AddErrorNoPopUp('Shown in a message box');
+
+    Assert.AreEqual(1, LogQuiet.Count(False, lvDebug), 'The error must be in the log');
+    Assert.AreEqual(lvErrors, LogQuiet.Lines[0].Level, 'The line must have the error level');
+    Assert.AreEqual(0, Observer.PopUpWindowCallCount, 'AddErrorNoPopUp must not pop up the log window');
+
+    LogQuiet.AddError('Control');
+    Assert.AreEqual(1, Observer.PopUpWindowCallCount, 'Control: AddError pops up the log window');
+  finally
+    FreeAndNil(LogQuiet);
   end;
 end;
 
