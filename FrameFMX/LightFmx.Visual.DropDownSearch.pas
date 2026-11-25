@@ -114,8 +114,9 @@ begin
   FCurrentFilter   := '';
 
   // List box
+  { No Name on purpose: SaveForm/LoadForm (LightFmx.Common.IniFile.pas) persist every NAMED supported component, also those owned by a child control.
+    This internal dropdown list must never be persisted. The VCL twin crashed on shutdown for this reason. }
   lbxSearch             := TListBox.Create(Self);
-  lbxSearch.Name        := 'lbxSearch';
   lbxSearch.MultiSelect := FALSE;
   lbxSearch.Sorted      := TRUE;
   lbxSearch.Stored      := FALSE;  // Prevent streaming to FMX file (avoids duplicate children)
