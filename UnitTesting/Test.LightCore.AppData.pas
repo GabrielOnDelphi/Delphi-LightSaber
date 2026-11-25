@@ -166,6 +166,9 @@ type
     procedure TestShowLogOnError;
 
     [Test]
+    procedure TestLogNoPopUp_LogsWithoutPopUp;
+
+    [Test]
     procedure TestHintType;
 
     [Test]
@@ -204,8 +207,28 @@ type
 
 implementation
 
+uses
+  LightCore.LogRam, LightCore.LogTypes;
+
 TYPE
   TAppDataCoreAccess = class(TAppDataCore);   // Reaches the protected defaultSettings / loadSettings
+
+  { Counts the pop-up requests of AppDataCore.RamLog. Registered last, so it is the newest observer: the one PopUpWindow calls }
+  TPopUpCounter = class(TInterfacedObject, ILogObserver)
+  public
+    PopUps: Integer;
+    procedure Populate;
+    procedure PopUpWindow;
+  end;
+
+procedure TPopUpCounter.Populate;
+begin
+end;
+
+procedure TPopUpCounter.PopUpWindow;
+begin
+  Inc(PopUps);
+end;
 
 
 procedure TTestAppDataCore.Setup;
@@ -607,6 +630,43 @@ begin
 
   AppDataCore.ShowLogOnError:= False;
   Assert.IsFalse(AppDataCore.ShowLogOnError);
+end;
+
+
+{ LogWarnNoPopUp / LogErrorNoPopUp: the line reaches the application log at its level, and the log window
+  does not pop up although ShowLogOnError is TRUE. The LogWarn at the end proves the counter sees a pop-up. }
+procedure TTestAppDataCore.TestLogNoPopUp_LogsWithoutPopUp;
+VAR
+  Counter: TPopUpCounter;
+  CounterRef: ILogObserver;
+  OldShow: Boolean;
+  WarnsBefore, ErrorsBefore: Integer;
+begin
+  Assert.IsNotNull(AppDataCore, 'Precondition: the runner created AppDataCore');
+  Assert.IsNotNull(AppDataCore.RamLog, 'Precondition: AppDataCore has its log');
+
+  Counter:= TPopUpCounter.Create;
+  CounterRef:= Counter;
+  OldShow:= AppDataCore.ShowLogOnError;
+  AppDataCore.RamLog.RegisterLogObserver(CounterRef);
+  try
+    AppDataCore.ShowLogOnError:= True;
+    WarnsBefore := AppDataCore.RamLog.Count(True, lvWarnings);   { Warnings and errors }
+    ErrorsBefore:= AppDataCore.RamLog.Count(True, lvErrors);
+
+    TAppDataCore.LogWarnNoPopUp ('TestLogNoPopUp warning');
+    TAppDataCore.LogErrorNoPopUp('TestLogNoPopUp error');
+
+    Assert.AreEqual(WarnsBefore+ 2, AppDataCore.RamLog.Count(True, lvWarnings), 'Both lines must be in the log at warning level or above');
+    Assert.AreEqual(ErrorsBefore+ 1, AppDataCore.RamLog.Count(True, lvErrors), 'The error line must have the error level');
+    Assert.AreEqual(0, Counter.PopUps, 'LogWarnNoPopUp / LogErrorNoPopUp must not pop up the log window');
+
+    TAppDataCore.LogWarn('TestLogNoPopUp control');
+    Assert.AreEqual(1, Counter.PopUps, 'Control: LogWarn pops up the log window');
+  finally
+    AppDataCore.RamLog.UnregisterLogObserver(CounterRef);
+    AppDataCore.ShowLogOnError:= OldShow;
+  end;
 end;
 
 procedure TTestAppDataCore.TestHintType;

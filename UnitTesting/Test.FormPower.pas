@@ -39,6 +39,13 @@ type
     [Test]
     procedure TestCpuIsBusy_BatteryCheckDisabled;
 
+    { BusyReason Tests }
+    [Test]
+    procedure TestBusyReason_EmptyWhenNotBusy;
+
+    [Test]
+    procedure TestBusyReason_NamesLoadAndLimit;
+
     { Default Values }
     [Test]
     procedure TestDefaultValues;
@@ -106,6 +113,29 @@ begin
 
   Assert.IsFalse(FSettings.CpuIsBusy,
     'CpuIsBusy should return False when battery check is disabled and CPU is low');
+end;
+
+
+{ BusyReason Tests }
+
+procedure TTestPowerSettings.TestBusyReason_EmptyWhenNotBusy;
+begin
+  FSettings.CheckBatteries:= FALSE;
+  FSettings.HighCpuThreshold:= 80;
+  FSettings.LastCpuUsage:= 79;
+
+  Assert.AreEqual('', FSettings.BusyReason, 'No reason when the load is below the limit and the battery check is off');
+end;
+
+
+procedure TTestPowerSettings.TestBusyReason_NamesLoadAndLimit;
+begin
+  FSettings.CheckBatteries:= FALSE;
+  FSettings.HighCpuThreshold:= 80;
+  FSettings.LastCpuUsage:= 93;
+
+  Assert.Contains(FSettings.BusyReason, '93%', 'The reason must give the measured load');
+  Assert.Contains(FSettings.BusyReason, '80%', 'The reason must give the limit');
 end;
 
 
