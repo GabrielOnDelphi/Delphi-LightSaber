@@ -102,8 +102,9 @@ procedure TLightDownSearch.AfterConstruction;
 begin
   inherited;
 
+  { No Name on purpose: SaveForm/LoadForm (LightVcl.Common.IniFile.pas) persist every NAMED component, also those owned by a child control.
+    This list has no Parent until the user types, and reading its selection needs a window handle, so saving it raised "Control 'lbxSearch' has no parent window" on shutdown. }
   lbxSearch:= TCubicListBox.Create(Self);
-  lbxSearch.Name:= 'lbxSearch';
   lbxSearch.MultiSelect:= FALSE;
   lbxSearch.Sorted:= TRUE;
   lbxSearch.IntegralHeight:= FALSE;  // Allow partial item visibility at bottom

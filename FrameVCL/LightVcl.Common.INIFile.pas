@@ -547,11 +547,6 @@ end;
 
    Read a supported control from INI file.
    Returns True if the control type is supported and was read.
-
-   Important:
-     The LightVcl.Visual.RadioButton will NOT be automatically resized if you call
-     LoadForm(self) in FormCreate (canvas not ready). You need to call LoadForm(self)
-     in LateInitialize.
 -----------------------------------------------------------------------------------------------------------------------}
 function TIniFileApp.ReadComp(Comp: TComponent): Boolean;
 VAR s: string;

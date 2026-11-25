@@ -59,7 +59,15 @@ begin
  inherited Create(AOwner);             { Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create }
  FShowDebugMsg:= False;
 
- VerboLabel:= TLabel.Create(Self);     { Freed by: Owner }
+ { Set the size here, not in CreateWnd: a SetBounds in CreateWnd realigns the parent with this control first,
+   and DoAlign (Vcl.Controls.pas) gives the control that triggered the realign the outermost alRight slot.
+   That pushed btnClear of TfrmRamLog under the checkboxes. }
+ Width := 260;
+ Height:= 27;
+ BevelOuter:= bvNone;
+ AlignWithMargins:= True;
+
+ VerboLabel:= TLabel.Create(Self);    { Freed by: Owner }
  VerboLabel.Parent:= Self;             { Here we can set the parent }
 
  TrackBar:= TTrackBar.Create(Self);
@@ -77,11 +85,6 @@ begin
  if NOT Initialized then               { Make sure we don't call this code twice }
   begin
    Initialized:= TRUE;
-
-   Width := 260;
-   Height:= 27;
-   BevelOuter:= bvNone;
-   AlignWithMargins:= True;
 
    VerboLabel.Layout   := tlCenter;
    VerboLabel.Align    := alLeft;

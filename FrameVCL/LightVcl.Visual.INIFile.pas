@@ -7,10 +7,6 @@ UNIT LightVcl.Visual.INIFile;
 
   Extension of TIniFileApp.
   Same functionality as TIniFileApp but it adds support for own VCL controls (like LightVcl.Visual.PathEdit)
-
-  Important:
-     The LightVcl.Visual.RadioButton/LightVcl.Visual.CheckBox will NOT be automatically resized if you call LoadForm(self) in FormCreate (canvas not ready).
-     LoadForm(self) should be called after the form was fully created.
 =======================================================================================================================}
 
 INTERFACE
@@ -78,8 +74,6 @@ end;
 
 
 
-{Important:
-    The LightVcl.Visual.RadioButton/LightVcl.Visual.CheckBox will NOT be automatically resized if you call LoadForm(self) in FormCreate (canvas not ready). You need to call LoadForm(self) in LateInitialize. }
 function TIniFileVCL.ReadComp(Comp: TComponent): Boolean;
 VAR s: string;
 begin

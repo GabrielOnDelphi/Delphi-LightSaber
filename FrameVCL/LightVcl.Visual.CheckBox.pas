@@ -12,9 +12,10 @@ UNIT LightVcl.Visual.CheckBox;
   Features:
       + property AutoSize ->  Autoresize width to fix the text inside
 
-  Important:
-    The control will NOT be automatically resized IF we call LoadForm(self) in FormCreate (canvas not ready)..
-    We need to call LoadForm(self) in LateInitialize.
+  Note:
+    AdjustBounds measures the text through the desktop DC, not through the control's own canvas,
+    so the control resizes even before it has a window handle (in FormCreate, on an inactive TPageControl tab).
+    LoadForm never changes the width: for a checkbox it restores only State (TIniFileApp.ReadComp).
 
   Similar: https://stackoverflow.com/questions/9678029/automatically-resize-a-delphi-button
 
