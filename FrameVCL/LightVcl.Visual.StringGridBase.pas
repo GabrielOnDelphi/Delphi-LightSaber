@@ -1029,7 +1029,7 @@ begin
     if i <> LargeColumn
     then NewSize:= NewSize+ ColWidths[i];
   if IsVerticalScrollVisible
-  then NewSize:= NewSize + GetSystemMetrics(SM_CXVSCROLL);
+  then NewSize:= NewSize + Self.GetSystemMetrics(SM_CXVSCROLL);   { TControl.GetSystemMetrics: the metric for the grid's monitor DPI }
 
   ColWidths[LargeColumn]:= ClientWidth - NewSize;  // expand this cell so that we fills the whole window
 end;
