@@ -48,7 +48,7 @@ procedure MessageYesNo(CONST MessageText: string; CONST Caption: string= ''; CON
 function  ResolveErrorCaption(CONST Where, Caption: string): string;
 
 IMPLEMENTATION
-USES LightCore;
+USES LightCore, LightCore.LogTypes;
 
 
 { Note: FMX.DialogService.ShowMessage exists but doesn't support icons.
@@ -119,18 +119,18 @@ end;
   LogText: a short one-line version, for when the dialog text is long and multi-line.
            Left empty, the dialog text itself is logged.
 
-  The line is written with LogErrorNoPopUp: the message box already tells the user, so the log window
+  The line is written with LogError(..., laNever): the message box already tells the user, so the log window
   does not pop up next to it (ShowLogOnError is ignored here). One window per failure, never two.
 
-  TAppDataCore.LogErrorNoPopUp is safe when AppDataCore is NIL (an application creates it by hand in its DPR,
+  TAppDataCore.LogError is safe when AppDataCore is NIL (an application creates it by hand in its DPR,
   and the finalization of LightFmx.Common.AppData sets it back to NIL during shutdown).
 
   When Unattended is on, no dialog is created (GenericMessage returns immediately) but the log line is still written. }
 procedure MessageErrorLog(CONST MessageText: string; CONST LogText: string = ''; CONST Caption: string = '');
 begin
   if LogText = ''
-  then TAppDataCore.LogErrorNoPopUp(MessageText)
-  else TAppDataCore.LogErrorNoPopUp(LogText);
+  then TAppDataCore.LogError(MessageText, laNever)
+  else TAppDataCore.LogError(LogText, laNever);
 
   MessageError(MessageText, Caption);
 end;
