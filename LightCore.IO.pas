@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.IO;
 
 {=============================================================================================================
-   2026.11.22
+   2026.11.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -366,6 +366,7 @@ CONST
 
  {MOVE FILES}
  function  FileMoveTo         (CONST From_FullPath, To_FullPath  : string; Overwrite: Boolean= FALSE): Boolean;     { Overwrite=FALSE: an existing target is not touched and the result is FALSE }
+ function  FileMoveReplace    (CONST From_FullPath, To_FullPath  : string): Boolean;                              { Off Windows, FileMoveTo(Overwrite=TRUE) calls it. When the move fails, an existing To_FullPath stays as it was }
  function  FileMoveToDir      (CONST From_FullPath, To_DestFolder: string; Overwrite: Boolean= FALSE): Boolean;
  function  AtomicReplaceFile  (CONST TempName, FinalName: string): Boolean;     { Atomically swap an already-written TempName into FinalName — for crash-safe "write to temp then rename" saves. See body. }
 
@@ -2098,19 +2099,18 @@ end;
     Windows - MoveFileEx with MOVEFILE_REPLACE_EXISTING and MOVEFILE_COPY_ALLOWED. COPY_ALLOWED is what lets the move cross drives:
               "If the destination is on another drive, you must set the MOVEFILE_COPY_ALLOWED flag"
               https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw
-    Other   - the existing target is deleted, then TFile.Move. }
+    Other   - FileMoveReplace. When the move fails, the existing target stays as it was. }
 function FileMoveTo(CONST From_FullPath, To_FullPath: string; Overwrite: Boolean= FALSE): boolean;
 begin
   {$IFDEF MSWINDOWS}
   if Overwrite
   then EXIT(Winapi.Windows.MoveFileEx(PChar(From_FullPath), PChar(To_FullPath), MOVEFILE_REPLACE_EXISTING OR MOVEFILE_COPY_ALLOWED));
+  {$ELSE}
+  if Overwrite
+  then EXIT(FileMoveReplace(From_FullPath, To_FullPath));
   {$ENDIF}
 
   TRY
-    {$IFNDEF MSWINDOWS}
-    if Overwrite AND TFile.Exists(To_FullPath)
-    then TFile.Delete(To_FullPath);
-    {$ENDIF}
     TFile.Move(From_FullPath, To_FullPath);
     Result:= TFile.Exists(To_FullPath);
   EXCEPT
@@ -2130,6 +2130,73 @@ begin
         Result:= FALSE;
       end;
   END;
+end;
+
+
+{ Moves From_FullPath to To_FullPath and replaces an existing To_FullPath.
+  When the move fails, an existing To_FullPath stays as it was, and the result is FALSE.
+  Off Windows, FileMoveTo(Overwrite = TRUE) calls it.
+    1. RenameFile, which is rename(2) off Windows (System.SysUtils.pas). On one file system rename(2) replaces To_FullPath in one atomic step,
+       and when it fails "any file named by new shall be unaffected": https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html
+       On Windows RenameFile is MoveFile, which refuses an existing target, so there step 2 always runs.
+    2. rename(2) fails across two file systems (EXDEV). Then the old To_FullPath is renamed aside, in its own folder (so on its own file system),
+       TFile.Move copies the source and deletes it, and when that fails the old To_FullPath is renamed back. }
+function FileMoveReplace(CONST From_FullPath, To_FullPath: string): Boolean;
+VAR
+  GUID: TGUID;
+  OldTarget: string;
+begin
+  if System.SysUtils.RenameFile(From_FullPath, To_FullPath)
+  then EXIT(TRUE);
+
+  if NOT TFile.Exists(From_FullPath) then
+    begin
+      AppDataCore.LogWarn('FileMoveReplace: the source file does not exist: "'+ From_FullPath+ '"');
+      EXIT(FALSE);
+    end;
+
+  { # Set the old target aside }
+  OldTarget:= '';
+  if TFile.Exists(To_FullPath) then
+    begin
+      CreateGUID(GUID);
+      OldTarget:= To_FullPath+ '.'+ GUIDToString(GUID)+ '.old';
+      if NOT System.SysUtils.RenameFile(To_FullPath, OldTarget) then
+        begin
+          AppDataCore.LogWarn('FileMoveReplace: cannot move "'+ From_FullPath+ '" to "'+ To_FullPath+ '": the existing target cannot be renamed.');
+          EXIT(FALSE);
+        end;
+    end;
+
+  { # Move }
+  Result:= FALSE;
+  TRY
+    TFile.Move(From_FullPath, To_FullPath);
+    Result:= TFile.Exists(To_FullPath);
+  EXCEPT
+    on E: EInOutError do                                                                            { Includes EFileNotFoundException, EDirectoryNotFoundException, EPathTooLongException }
+      AppDataCore.LogWarn('FileMoveReplace: cannot move "'+ From_FullPath+ '" to "'+ To_FullPath+ '". '+ E.Message);
+    on E: EArgumentException do                                                                     { Empty path, or invalid characters in it }
+      AppDataCore.LogWarn('FileMoveReplace: invalid path "'+ From_FullPath+ '" or "'+ To_FullPath+ '". '+ E.Message);
+    on E: ENotSupportedException do                                                                 { A colon in the wrong place of the path }
+      AppDataCore.LogWarn('FileMoveReplace: invalid path "'+ From_FullPath+ '" or "'+ To_FullPath+ '". '+ E.Message);
+  END;
+
+  if OldTarget = '' then EXIT;
+
+  { # Drop the old target, or put it back }
+  if Result then
+    begin
+      if NOT TryDeleteFile(OldTarget)
+      then AppDataCore.LogWarn('FileMoveReplace: the file was moved, but the old target cannot be deleted: "'+ OldTarget+ '"');
+    end
+  else
+    begin
+      if TFile.Exists(To_FullPath)                                                                  { A part copy, left by a copy across file systems that failed }
+      then TryDeleteFile(To_FullPath);
+      if NOT System.SysUtils.RenameFile(OldTarget, To_FullPath)
+      then AppDataCore.LogError('FileMoveReplace: the move failed, and the old target cannot be put back. It is now "'+ OldTarget+ '"');
+    end;
 end;
 
 
@@ -2867,20 +2934,23 @@ end;
   On a drive that has none (DriveHasRecycleBin) RecycleItem deletes for good too.
   Works with UNC paths.
   Raises EProtectedFolder, before any file call, on a path that FolderDeleteRefusal refuses - also when that path does not exist.
-  When the folder is itself a junction or a symbolic link, only the link is removed.
+  When the folder is itself a junction or a symbolic link, only the link is removed. On Windows also when the target of the link is gone.
   A junction or symbolic link inside the folder is removed as a link; the files of its target survive (see deleteTreeNoLinks). }
 procedure DeleteFolder(CONST Path: string);
 VAR Folder: string;
 begin
   CheckFolderDeletable(Path);
   Folder:= ExcludeTrailingPathDelimiter(ExpandFileName(Path));   { the same path the guard tested }
-  if NOT DirectoryExists(Folder) then EXIT;
 
   {$IFDEF MSWINDOWS}
+  { FollowLink FALSE: a junction whose target is gone still counts as a folder, so the link is removed.
+    With TRUE, System.SysUtils.DirectoryExists opens the target of the link, fails, and answers FALSE. }
+  if NOT DirectoryExists(Folder, FALSE) then EXIT;
   if isLinkFolder(Folder)
   then RemoveDirectory(PChar(Folder))
   else deleteTreeNoLinks(Folder);
   {$ELSE}
+  if NOT DirectoryExists(Folder) then EXIT;
   TDirectory.Delete(Folder, TRUE);
   {$ENDIF}
 end;
