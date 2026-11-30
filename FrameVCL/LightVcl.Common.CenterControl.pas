@@ -53,7 +53,7 @@ procedure CorrectMDIFormPosition(ParentForm: TForm);
    CONTROL POSITIONING
 =============================================================================================================}
 
-{ Adjusts the control's position/size so it stays within parent client area }
+{ Adjusts the control's position/size so it stays within parent client area. Raises EArgumentOutOfRangeException on a negative parent size }
  Procedure CorrectCtrlPosition(Ctrl: TControl; CONST ParentWidth, ParentHeight: Integer); overload;
 
 { Adjusts the control's position/size so it stays within the specified bounds }
@@ -222,11 +222,15 @@ begin
 end;
 
 
-{ Adjusts the control's position/size so it stays within the specified bounds. }
+{ Adjusts the control's position/size so it stays within the specified bounds.
+  Raises EArgumentOutOfRangeException on a negative ParentWidth or ParentHeight, before it changes the control:
+  every caller passes a client size, which is never negative, so a negative one is a caller bug. }
 procedure CorrectCtrlPosition(Ctrl: TControl; const ParentWidth, ParentHeight: Integer);
 begin
   if Ctrl = NIL
   then raise Exception.Create('CorrectCtrlPosition: Ctrl parameter cannot be nil');
+  if (ParentWidth < 0) OR (ParentHeight < 0)
+  then raise EArgumentOutOfRangeException.Create('CorrectCtrlPosition: negative parent size '+ IntToStr(ParentWidth)+ ' x '+ IntToStr(ParentHeight));
 
   { Ensure control does not exceed parent size }
   Ctrl.Width  := Min(Ctrl.Width, ParentWidth);
