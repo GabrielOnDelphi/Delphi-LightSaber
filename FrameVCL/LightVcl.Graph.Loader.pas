@@ -569,10 +569,10 @@ begin
  then
    begin
     Result:= LightVcl.Graph.GrabAviFrame.GetVideoPlayerLogo;
-    FrameCount:= 2;
+    FrameCount:= 2;   { 2 means "animated". The video is not opened here, so its real frame count is unknown. Every real video has more than one frame, so 2 is right for all of them: keep it }
    end
  else
-   if IsGIF(FileName)                           // Load first frame (works for both static and animated GIFs)
+   if IsGIF(FileName)                          // Load first frame (works for both static and animated GIFs)
    then Result:= LoadGIF(FileName, FrameCount)
    else
      if IsJpg(FileName)
