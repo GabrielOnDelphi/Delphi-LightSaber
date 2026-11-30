@@ -558,7 +558,7 @@ end;
   - Created hidden on first access
   - Connected to RamLog for message display
   - Destroyed in AppData.Destroy (not by Application)
-  - Shows itself on subsequent calls
+  - A read never shows it: call FormLog.Show to show it
 
   Thread safety: This method is NOT thread-safe. Call from main thread only. }
 function TAppData.getGlobalLog: TfrmRamLog;
@@ -576,9 +576,7 @@ begin
       // Set font
       if Application.MainForm <> NIL
       then FFormLog.Font:= Application.MainForm.Font;   // If the frmLog is created before the MainForm, copy the frmLog.Font from the MainForm AFTER the main MainForm created.
-    end
-  else
-    FFormLog.Show;
+    end;
 
   Result:= FFormLog;
   Assert(Application.MainForm <> FFormLog, 'Sanity check! The Log should not be the MainForm!'); { Make sure this is not the first form created }
