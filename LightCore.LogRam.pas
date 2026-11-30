@@ -1,7 +1,7 @@
 UNIT LightCore.LogRam;
 
 {=============================================================================================================
-   2026.11.12
+   2026.11.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -133,8 +133,10 @@ TYPE
      procedure AddHint    (CONST Msg: string; Bold: Boolean = FALSE);
      procedure AddInfo    (CONST Msg: string; Bold: Boolean = FALSE);     { Default level }
      procedure AddImpo    (CONST Msg: string; Bold: Boolean = FALSE);
-     procedure AddWarn    (CONST Msg: string; Bold: Boolean = FALSE);
-     procedure AddError   (CONST Msg: string; Bold: Boolean = FALSE);
+     { PopUp = laNever: the log window does not pop up, whatever ShowOnError says.
+       For a caller that shows its own message box about the same failure: the user gets one window, not two. }
+     procedure AddWarn    (CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop= laAuto);
+     procedure AddError   (CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop= laAuto);
      {}
      function  GetAsText: string;
      procedure SaveAsText  (CONST FullPath: string);
@@ -642,15 +644,15 @@ begin
 end;
 
 
-procedure TRamLog.AddWarn(CONST Msg: string; Bold: Boolean = FALSE);        { Relevance 5 }
+procedure TRamLog.AddWarn(CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop= laAuto);        { Relevance 5 }
 begin
-  addLine(Msg, lvWarnings, Bold, TRUE);
+  addLine(Msg, lvWarnings, Bold, PopUp = laAuto);
 end;
 
 
-procedure TRamLog.AddError(CONST Msg: string; Bold: Boolean = FALSE);       { Relevance 6 }
+procedure TRamLog.AddError(CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop= laAuto);       { Relevance 6 }
 begin
-  addLine(Msg, lvErrors, Bold, TRUE);
+  addLine(Msg, lvErrors, Bold, PopUp = laAuto);
 end;
 
 

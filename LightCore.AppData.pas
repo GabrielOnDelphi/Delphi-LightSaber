@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.AppData;
 
 {=============================================================================================================
-   2026.09.20
+   2026.11.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    FEATURES
@@ -41,7 +41,7 @@ INTERFACE
 
 USES
    System.IOUtils, System.SysUtils,
-   LightCore, LightCore.Types, LightCore.INIFile, LightCore.LogRam;
+   LightCore, LightCore.Types, LightCore.INIFile, LightCore.LogRam, LightCore.LogTypes;
 
 TYPE
   THintType = (htOff,                      // Turn off the embedded help system
@@ -79,13 +79,13 @@ TYPE
       Protected, not private: the TAppData descendants live in other units (LightVcl.Visual.AppData, LightFmx.Common.AppData) and call these from inside their own methods, where Self is a live object and the global AppDataCore may not be assigned yet - during Create - or may already be NIL - during Destroy. }
     procedure doLogEmptyRow;
     procedure doLogBold  (CONST Msg: string);
-    procedure doLogError (CONST Msg: string);
+    procedure doLogError (CONST Msg: string; PopUp: TLogAutoPop= laAuto);
     procedure doLogHint  (CONST Msg: string);
     procedure doLogImpo  (CONST Msg: string);
     procedure doLogInfo  (CONST Msg: string);
     procedure doLogMsg   (CONST Msg: string);
     procedure doLogVerb  (CONST Msg: string);
-    procedure doLogWarn  (CONST Msg: string);
+    procedure doLogWarn  (CONST Msg: string; PopUp: TLogAutoPop= laAuto);
     procedure doLogClear;
 
     procedure setHideHint(const Value: Integer); virtual;
@@ -182,13 +182,13 @@ TYPE
       The cost of static is that these can never be virtual. None of them ever was. }
     class procedure LogEmptyRow;                   static;
     class procedure LogBold  (CONST Msg: string);  static;
-    class procedure LogError (CONST Msg: string);  static;
+    class procedure LogError (CONST Msg: string; PopUp: TLogAutoPop= laAuto);  static;   // PopUp = laNever: the log window stays closed, whatever ShowLogOnError says. For code that shows its own message box about the same failure: one window, not two.
     class procedure LogHint  (CONST Msg: string);  static;
     class procedure LogImpo  (CONST Msg: string);  static;
     class procedure LogInfo  (CONST Msg: string);  static;
     class procedure LogMsg   (CONST Msg: string);  static;
     class procedure LogVerb  (CONST Msg: string);  static;
-    class procedure LogWarn  (CONST Msg: string);  static;
+    class procedure LogWarn  (CONST Msg: string; PopUp: TLogAutoPop= laAuto);  static;   // PopUp = laNever: see LogError
     class procedure LogClear;                      static;
 
     procedure PopUpLogWindow;
@@ -623,17 +623,17 @@ begin
 end;
 
 
-procedure TAppDataCore.doLogWarn(CONST Msg: string);
+procedure TAppDataCore.doLogWarn(CONST Msg: string; PopUp: TLogAutoPop= laAuto);
 begin
   if RamLog <> NIL
-  then RamLog.AddWarn(Msg);
+  then RamLog.AddWarn(Msg, FALSE, PopUp);
 end;
 
 
-procedure TAppDataCore.doLogError(CONST Msg: string);
+procedure TAppDataCore.doLogError(CONST Msg: string; PopUp: TLogAutoPop= laAuto);
 begin
   if RamLog <> NIL
-  then RamLog.AddError(Msg);
+  then RamLog.AddError(Msg, FALSE, PopUp);
 end;
 
 
@@ -677,9 +677,9 @@ begin
   if AppDataCore <> NIL then AppDataCore.doLogBold(Msg);
 end;
 
-class procedure TAppDataCore.LogError(CONST Msg: string);
+class procedure TAppDataCore.LogError(CONST Msg: string; PopUp: TLogAutoPop= laAuto);
 begin
-  if AppDataCore <> NIL then AppDataCore.doLogError(Msg);
+  if AppDataCore <> NIL then AppDataCore.doLogError(Msg, PopUp);
 end;
 
 class procedure TAppDataCore.LogHint(CONST Msg: string);
@@ -707,9 +707,9 @@ begin
   if AppDataCore <> NIL then AppDataCore.doLogVerb(Msg);
 end;
 
-class procedure TAppDataCore.LogWarn(CONST Msg: string);
+class procedure TAppDataCore.LogWarn(CONST Msg: string; PopUp: TLogAutoPop= laAuto);
 begin
-  if AppDataCore <> NIL then AppDataCore.doLogWarn(Msg);
+  if AppDataCore <> NIL then AppDataCore.doLogWarn(Msg, PopUp);
 end;
 
 class procedure TAppDataCore.LogClear;

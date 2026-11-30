@@ -32,6 +32,11 @@ USES
 TYPE
   TLogVerbLvl= (lvDebug, lvVerbose, lvHints, lvInfos, lvImportant, lvWarnings, lvErrors);
 
+  { Whether a warning or an error may open the log window.
+      laAuto  - Follow ShowOnError (TRamLog) / ShowLogOnError (TAppDataCore): the window opens when that is TRUE. The default.
+      laNever - Never open the window, whatever ShowOnError says. For a caller that shows its own message box about the same failure: the user gets one window, not two. }
+  TLogAutoPop= (laAuto, laNever);
+
 CONST
    DefaultVerbosity= lvInfos;   { Default verbosity threshold for new logs. }
 
