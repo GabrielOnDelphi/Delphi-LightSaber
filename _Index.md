@@ -9,22 +9,20 @@
 > Scope: the reusable library units only (`LightCore.*`, `LightVcl.*`, `LightFmx.*`).
 > Excludes Form*.pas UI plumbing, tests, demos, and External\ 3rd-party code.
 
-## LightCore.AppData (29)
+## LightCore.AppData (27)
 
 ```pascal
 function getLastUsedFolder: string;
 procedure setShowOnError(const Value: Boolean);
 procedure doLogEmptyRow;
 procedure doLogBold (CONST Msg: string);
-procedure doLogError (CONST Msg: string);
+procedure doLogError (CONST Msg: string; PopUp: TLogAutoPop= laAuto);
 procedure doLogHint (CONST Msg: string);
 procedure doLogImpo (CONST Msg: string);
 procedure doLogInfo (CONST Msg: string);
 procedure doLogMsg (CONST Msg: string);
 procedure doLogVerb (CONST Msg: string);
-procedure doLogWarn (CONST Msg: string);
-procedure doLogWarnNoPopUp (CONST Msg: string);
-procedure doLogErrorNoPopUp(CONST Msg: string);
+procedure doLogWarn (CONST Msg: string; PopUp: TLogAutoPop= laAuto);
 procedure doLogClear;
 procedure setHideHint(const Value: Integer); virtual;
 procedure loadSettings; virtual;
@@ -793,7 +791,7 @@ function SnapshotAndClear: TAbstractLogLines; override;
 function DropOldest(Count: Integer): TAbstractLogLines; override;
 ```
 
-## LightCore.LogRam (45)
+## LightCore.LogRam (43)
 
 ```pascal
 procedure Populate;
@@ -823,10 +821,8 @@ procedure AddVerb (CONST Msg: string; Bold: Boolean = FALSE);
 procedure AddHint (CONST Msg: string; Bold: Boolean = FALSE);
 procedure AddInfo (CONST Msg: string; Bold: Boolean = FALSE); { Default level }
 procedure AddImpo (CONST Msg: string; Bold: Boolean = FALSE);
-procedure AddWarn (CONST Msg: string; Bold: Boolean = FALSE);
-procedure AddError (CONST Msg: string; Bold: Boolean = FALSE);
-procedure AddWarnNoPopUp (CONST Msg: string; Bold: Boolean = FALSE);
-procedure AddErrorNoPopUp(CONST Msg: string; Bold: Boolean = FALSE);
+procedure AddWarn (CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop= laAuto);
+procedure AddError (CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop= laAuto);
 function GetAsText: string;
 procedure SaveAsText (CONST FullPath: string);
 function LoadFromStream(Stream: TLightStream): Boolean;
@@ -1713,7 +1709,7 @@ procedure CurrentSysTimeStore(CONST SecretKey: string); { Stores current system 
 function CurrentSysTimeValid(CONST SecretKey: string): Boolean; { Read the last saved system time and compares it with current clock. If current value is smaller than the stored value it means that the clock time was set back }
 ```
 
-## LightCore.Win.Window (16)
+## LightCore.Win.Window (17)
 
 ```pascal
 function IsApplicationRunning (CONST ClassName: string): Boolean;
@@ -1725,6 +1721,7 @@ function GetTextFromHandle(hWND: THandle): string;
 procedure SetWindowPosToFront (WndHandle: HWND); { Set the specified windows in top of all other windows in the system }
 procedure SetWindowPosToBack (WndHandle: HWND);
 procedure MinimizeAllExcept(CONST ExceptApp: HWND);
+function CanMinimizeWnd(Wnd, ExceptApp: HWND): Boolean; { The rule MinimizeAllExcept applies to each window. Ignores visibility and minimized state }
 procedure MinAllWnd_ByShell;
 procedure MinAllWnd_ByShell2; { Minimize All Windows by sending a message to Shelltray }
 procedure MinAllWnd_ByHandle(ApplicationWindow: HWnd); { Minimizes by iterating window handles }
@@ -3355,7 +3352,7 @@ procedure SetZOrder(TopMost: Boolean); override; // Autopilot builds only: Bring
 procedure WMAutopilotUnGate(VAR Msg: TMessage); message WM_AUTOPILOT_UNGATE;
 procedure DoDestroy; override;
 procedure DoClose(VAR Action: TCloseAction); override;
-procedure FormKeyPress(Sender: TObject; var Key: Char); // We can use this later in the destructor to know how to save the form: asPosOnly/asFull
+procedure CMDialogKey(VAR Msg: TCMDialogKey); message CM_DIALOGKEY; { Escape closes the form when CloseOnEscape is TRUE. See the implementation. }
 procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION; { Save form state on Windows logoff/shutdown, but only when Msg.EndSession is TRUE (a canceled logoff must not save). The FFormSaved guard in saveBeforeExit prevents a double-save when CloseQuery already ran via WM_QUERYENDSESSION. }
 function CloseQuery: boolean; override;
 procedure SchedulePostInitialize; // Queue FormPostInitialize to run once the message loop is pumping. Called by TAppData.CreateMainForm. See the implementation for why this is NOT a posted window message.
@@ -4377,4 +4374,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3163 public routines across 241 units._
+_3160 public routines across 241 units._
