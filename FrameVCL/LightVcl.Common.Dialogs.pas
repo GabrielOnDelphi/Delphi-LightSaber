@@ -1,7 +1,7 @@
-﻿UNIT LightVcl.Common.Dialogs;
+UNIT LightVcl.Common.Dialogs;
 
 {=============================================================================================================
-   2026.07.06
+   2026.11.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Easy message boxes (for VCL only)
@@ -18,7 +18,7 @@
      - MessageInfo     : Information message (blue 'i' icon)
      - MessageWarning  : Warning message (yellow triangle icon)
      - MessageError    : Error message (red 'X' icon)
-     - MessageErrorLog : Error message AND a line in the log (AppDataCore.LogError)
+     - MessageErrorLog : Error message AND a line in the log (AppDataCore.LogError with laNever: the log window stays closed)
      - MesajYesNo      : Yes/No question dialog, returns Boolean
      - MesajErrDetail  : Error with "report this bug" text
      - MesajTaskDlg    : Uses modern TTaskDialog (Vista+)
@@ -68,7 +68,7 @@ USES
 IMPLEMENTATION
 
 USES
-   LightCore, LightCore.AppData;
+   LightCore, LightCore.AppData, LightCore.LogTypes;
 
 CONST
    { MessageBox constants - defined here to avoid including Windows.pas }
@@ -151,6 +151,9 @@ end;
   LogText: a short one-line version, for when the dialog text is long and multi-line.
            Left empty, the dialog text itself is logged.
 
+  The line is written with LogError(..., laNever): the message box already tells the user, so the log window
+  does not pop up next to it (ShowLogOnError is ignored here). One window per failure, never two.
+
   TAppDataCore.LogError is safe when AppDataCore is NIL (an application creates it by hand in its DPR,
   and the finalization of LightVcl.Visual.AppData sets it back to NIL during shutdown).
 
@@ -158,8 +161,8 @@ end;
 procedure MessageErrorLog(CONST MessageText: string; CONST LogText: string = ''; CONST Title: string = '');
 begin
   if LogText = ''
-  then TAppDataCore.LogError(MessageText)
-  else TAppDataCore.LogError(LogText);
+  then TAppDataCore.LogError(MessageText, laNever)
+  else TAppDataCore.LogError(LogText, laNever);
 
   MessageError(MessageText, Title);
 end;
