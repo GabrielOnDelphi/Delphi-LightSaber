@@ -24,14 +24,15 @@ INTERFACE
 USES
   System.Classes, System.SysUtils,
   Vcl.Controls, Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Menus,
-  LightCore.AppData, LightVcl.Visual.AppDataForm, LightCore.LogRam, LightVcl.Common.LogViewer, LightVcl.Common.LogFilter;
+  LightCore.AppData, LightVcl.Visual.AppDataForm, LightCore.LogRam, LightVcl.Common.LogViewer, LightVcl.Common.LogFilter,
+  LightVcl.Visual.CheckBox;
 
 TYPE
   TfrmRamLog = class(TLightForm)
     btnClear       : TButton;
-    chkLogOnError  : TCheckBox;
-    chkShowDate    : TCheckBox;
-    chkShowTime    : TCheckBox;
+    chkLogOnError  : TLightCheckBox;
+    chkShowDate    : TLightCheckBox;
+    chkShowTime    : TLightCheckBox;
     Container      : TPanel;
     mnuCopy        : TMenuItem;
     mnuCopyAll     : TMenuItem;
@@ -39,7 +40,7 @@ TYPE
     mnuCopySelected: TMenuItem;
     pnlBottom      : TPanel;
     PopupMenu      : TPopupMenu;
-    chkScrollDown: TCheckBox;
+    chkScrollDown  : TLightCheckBox;
     procedure btnClearClick      (Sender: TObject);
     procedure chkLogOnErrorClick (Sender: TObject);
     procedure chkShowDateClick   (Sender: TObject);
@@ -91,6 +92,10 @@ begin
   LogFilter.Parent:= pnlBottom;
   LogFilter.Align:= alRight;
   LogFilter.Log:= Log;
+
+  { VCL orders alRight controls by their right edge (InsertBefore in Vcl.Controls.pas): the larger right edge goes further right.
+    Without this line the filter can take the rightmost slot and push btnClear under the checkboxes. }
+  btnClear.Left:= LogFilter.Left + LogFilter.Width + 1;
 
   LoadSettings;
   chkLogOnError.Checked:= AppData.RamLog.ShowOnError;
