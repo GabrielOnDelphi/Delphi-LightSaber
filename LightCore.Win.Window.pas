@@ -5,7 +5,7 @@ UNIT LightCore.Win.Window;
 {$ENDIF}
 
 {=============================================================================================================
-   2026.09.30
+   2026.11.28
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -49,6 +49,7 @@ CONST
 
  { Minimize / Restore }
  procedure MinimizeAllExcept(CONST ExceptApp: HWND);
+ function  CanMinimizeWnd(Wnd, ExceptApp: HWND): Boolean;                            { The rule MinimizeAllExcept applies to each window. Ignores visibility and minimized state }
  procedure MinAllWnd_ByShell;
  procedure MinAllWnd_ByShell2;                                                       { Minimize All Windows by sending a message to Shelltray }
  procedure MinAllWnd_ByHandle(ApplicationWindow: HWnd);                              { Minimizes by iterating window handles }
@@ -212,19 +213,81 @@ end;
 {--------------------------------------------------------------------------------------------------
                               MinimizeAllWindows
 --------------------------------------------------------------------------------------------------}
-procedure MinimizeAllExcept(const ExceptApp : HWND);
-VAR h: HWND;
-begin
-  { Minimize all visible top-level windows except ExceptApp.
-    Uses WM_SYSCOMMAND+SC_MINIMIZE per window instead of Shell.Application.MinimizeAll,
-    which minimizes the calling app too (race condition with the restore call). }
-  h:= GetTopWindow(0);  { Topmost Z-order window }
-  while h <> 0 do
-  begin
-    if (h <> ExceptApp) AND IsWindowVisible(h) AND NOT IsIconic(h)
-    then PostMessage(h, WM_SYSCOMMAND, SC_MINIMIZE, 0);
-    h:= GetNextWindow(h, GW_HWNDNEXT);
+TYPE
+  { The top-level windows that EnumWindows reports, collected before any of them is minimized }
+  TTopWindowList = class
+    Handles: array of HWND;
   end;
+
+
+function collectTopWindow(Wnd: HWND; Param: LPARAM): BOOL; stdcall;
+VAR List: TTopWindowList;
+begin
+  List:= TTopWindowList(Pointer(Param));
+  List.Handles:= List.Handles + [Wnd];
+  Result:= TRUE;   { Continue the enumeration }
+end;
+
+
+{ Minimize all visible top-level windows that have a taskbar button, except the windows of the program that owns ExceptApp.
+  Uses WM_SYSCOMMAND+SC_MINIMIZE per window instead of Shell.Application.MinimizeAll,
+  which minimizes the calling app too (race condition with the restore call).
+  The windows are collected with EnumWindows first, and minimized afterwards: Microsoft warns that a GetWindow loop
+  "risks being caught in an infinite loop or referencing a handle to a window that has been destroyed"
+  (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindow). }
+procedure MinimizeAllExcept(const ExceptApp : HWND);
+VAR
+  TopWindows: TTopWindowList;
+  Wnd: HWND;
+begin
+  TopWindows:= TTopWindowList.Create;
+  TRY
+    EnumWindows(@collectTopWindow, LPARAM(TopWindows));
+    for Wnd in TopWindows.Handles DO
+      if IsWindowVisible(Wnd) AND NOT IsIconic(Wnd) AND CanMinimizeWnd(Wnd, ExceptApp)
+      then PostMessage(Wnd, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+  FINALLY
+    FreeAndNil(TopWindows);
+  END;
+end;
+
+
+{ The rule MinimizeAllExcept applies to one top-level window. Visibility and the minimized state are checked by the caller.
+  FALSE for every window of the process that owns ExceptApp, not only for ExceptApp itself:
+    a VCL program with Application.MainFormOnTaskbar = FALSE has its taskbar button on the TApplication window, which owns
+    the main form. Minimizing that window hides the whole program.
+  FALSE for a window with no taskbar button: Windows hides a minimized window only when it has a taskbar button;
+    any other minimized window stays on screen as a small title bar above the taskbar.
+  The taskbar-button rule:
+    https://learn.microsoft.com/en-us/windows/win32/shell/taskbar - "The Shell creates a button on the taskbar whenever an
+      application creates a window that isn't owned"; WS_EX_APPWINDOW forces the button, WS_EX_TOOLWINDOW prevents it.
+    https://learn.microsoft.com/en-us/windows/win32/winmsg/extended-window-styles - a WS_EX_NOACTIVATE window
+      "does not appear on the taskbar by default". }
+function CanMinimizeWnd(Wnd, ExceptApp: HWND): Boolean;
+VAR
+  ExStyle: NativeInt;
+  WndPid, ExceptPid: DWORD;
+begin
+  if Wnd = ExceptApp
+  then EXIT(FALSE);
+
+  if ExceptApp <> 0 then
+    begin
+      ExceptPid:= 0;
+      WndPid:= 0;
+      GetWindowThreadProcessId(ExceptApp, @ExceptPid);
+      GetWindowThreadProcessId(Wnd, @WndPid);
+      if (ExceptPid <> 0) AND (WndPid = ExceptPid)
+      then EXIT(FALSE);
+    end;
+
+  ExStyle:= GetWindowLongPtr(Wnd, GWL_EXSTYLE);
+  if (ExStyle AND WS_EX_APPWINDOW) <> 0
+  then EXIT(TRUE);
+
+  Result:= (GetWindow(Wnd, GW_OWNER) = 0)
+       AND ((ExStyle AND WS_EX_TOOLWINDOW) = 0)
+       AND ((ExStyle AND WS_EX_NOACTIVATE) = 0);
 end;
 
 
