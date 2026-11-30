@@ -39,7 +39,7 @@ UNIT LightCore.Win.Download;
 --------------------------------------------------------------------------------------------------------------
 
   Alternatives:
-     LightVcl.Internet.Common, LightCore.InternetDIndy.pas - OK
+     LightCore.Download.pas (System.Net.HttpClient, every platform), LightVcl.Internet.Download.Indy.pas (Indy) - OK
      HTTPGet.pas
      UrlMon  -  UrlMon.UrlDownloadToFile (nil, <url>, <file destination path (PChar)>, 0, nil);  Don't know if it is thread-safe, UrlMon.pas is just an interface for calling UrlMon.dll, a Microsoft API. And yes, is a Borland unit \delphi6\source\rtl\Win\UrlMon.pas
      mORMot  - TSQLHttpClientWinSock.InternalRequest in mORMotHttpClient.pas. But that function is almost impossible to extract from that library
