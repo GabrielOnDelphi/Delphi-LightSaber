@@ -193,12 +193,11 @@ procedure AddVerb    (CONST Msg: string);
 procedure AddHint    (CONST Msg: string);
 procedure AddInfo    (CONST Msg: string);    // default
 procedure AddImpo    (CONST Msg: string);
-procedure AddWarn    (CONST Msg: string);    // also notifies observer to pop window
-procedure AddError   (CONST Msg: string);    // also notifies observer to pop window
-procedure AddWarnNoPopUp (CONST Msg: string);  // same line as AddWarn, never pops the window (ShowOnError ignored)
-procedure AddErrorNoPopUp(CONST Msg: string);  // same line as AddError, never pops the window
-// For code that shows its own message box about the same failure: one window, never two.
-// TAppDataCore.LogWarnNoPopUp / LogErrorNoPopUp reach them; MessageErrorLog (VCL and FMX) uses LogErrorNoPopUp.
+procedure AddWarn    (CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop = laAuto);  // laAuto: pops the window when ShowOnError is TRUE
+procedure AddError   (CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop = laAuto);  // laNever: never pops the window (ShowOnError ignored)
+// laNever is for code that shows its own message box about the same failure: one window, never two.
+// TAppDataCore.LogWarn / LogError take the same PopUp parameter; MessageErrorLog (VCL and FMX) uses LogError(..., laNever).
+// TLogAutoPop is declared in LightCore.LogTypes.pas.
 
 // Convenience
 procedure AddBold    (CONST Msg: string);
