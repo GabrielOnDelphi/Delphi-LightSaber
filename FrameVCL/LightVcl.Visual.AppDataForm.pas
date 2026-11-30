@@ -96,7 +96,7 @@ TYPE
 
     procedure DoDestroy; override;
     procedure DoClose(VAR Action: TCloseAction); override;
-    procedure FormKeyPress(Sender: TObject; var Key: Char);  // We can use this later in the destructor to know how to save the form: asPosOnly/asFull
+    procedure CMDialogKey(VAR Msg: TCMDialogKey); message CM_DIALOGKEY;   { Escape closes the form when CloseOnEscape is TRUE. See the implementation. }
     procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION;  { Save form state on Windows logoff/shutdown, but only when Msg.EndSession is TRUE (a canceled logoff must not save). The FFormSaved guard in saveBeforeExit prevents a double-save when CloseQuery already ran via WM_QUERYENDSESSION. }
   public
     constructor Create(AOwner: TComponent; AutoSaveForm: TAutoState); reintroduce; overload; virtual;
@@ -487,11 +487,25 @@ begin
 end;
 
 
-procedure TLightForm.FormKeyPress(Sender: TObject; var Key: Char);
+{ CloseOnEscape: Escape closes the form (a modal form returns mrCancel).
+
+  Escape reaches the form as CM_DIALOGKEY, so the form's KeyPreview and OnKeyPress stay the application's own.
+  TWinControl.CNKeyDown (Vcl.Controls.pas) sends CM_DIALOGKEY for Escape to the parent form of the focused control, or to the form itself when no control has the focus.
+  It does not send it when the focused control wants the key itself (WM_GETDLGCODE answers DLGC_WANTALLKEYS, for example a TMemo with WantReturns), so Escape does not close the form from such a control.
+
+  inherited first: TCustomForm.CMDialogKey broadcasts the message to the controls, so a button with Cancel = TRUE takes Escape before we do (TCustomButton.CMDialogKey in Vcl.StdCtrls.pas). }
+procedure TLightForm.CMDialogKey(VAR Msg: TCMDialogKey);
 begin
-  if CloseOnEscape
-  AND (Ord(Key) = VK_ESCAPE)
-  then Close;
+  inherited;
+
+  if (Msg.Result = 0)
+  AND CloseOnEscape
+  AND (Msg.CharCode = VK_ESCAPE)
+  AND (KeyDataToShiftState(Msg.KeyData) = []) then
+    begin
+      Close;
+      Msg.Result:= 1;
+    end;
 end;
 
 
