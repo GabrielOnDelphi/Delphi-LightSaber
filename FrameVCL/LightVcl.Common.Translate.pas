@@ -460,6 +460,8 @@ begin
    begin
     ReadProperty(Component, '', 'Hint',     Section, Ini);
     ReadProperty(Component, '', 'TextHint', Section, Ini);
+    ReadProperty(Component, '', 'Caption1', Section, Ini);   { The two label texts of a TCubicSpinEditSplit, found by property name, so this unit does not name the class }
+    ReadProperty(Component, '', 'Caption2', Section, Ini);
 
     // Translate Caption for controls, but not for TForm (form title bar may contain version info etc.)
     if NOT Component.InheritsFrom(TCustomForm)
@@ -488,6 +490,8 @@ begin
 
     WriteProperty(Component, '', 'Hint'    , Section, Ini);
     WriteProperty(Component, '', 'TextHint', Section, Ini);
+    WriteProperty(Component, '', 'Caption1', Section, Ini);  { The two label texts of a TCubicSpinEditSplit }
+    WriteProperty(Component, '', 'Caption2', Section, Ini);
 
     // Save Caption for controls, but not for TForm (form title bar may contain version info etc.)
     if NOT Component.InheritsFrom(TCustomForm)
