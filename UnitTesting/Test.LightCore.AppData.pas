@@ -166,7 +166,7 @@ type
     procedure TestShowLogOnError;
 
     [Test]
-    procedure TestLogNoPopUp_LogsWithoutPopUp;
+    procedure TestLogNeverPop_LogsWithoutPopUp;
 
     [Test]
     procedure TestHintType;
@@ -633,9 +633,9 @@ begin
 end;
 
 
-{ LogWarnNoPopUp / LogErrorNoPopUp: the line reaches the application log at its level, and the log window
+{ LogWarn / LogError with laNever: the line reaches the application log at its level, and the log window
   does not pop up although ShowLogOnError is TRUE. The LogWarn at the end proves the counter sees a pop-up. }
-procedure TTestAppDataCore.TestLogNoPopUp_LogsWithoutPopUp;
+procedure TTestAppDataCore.TestLogNeverPop_LogsWithoutPopUp;
 VAR
   Counter: TPopUpCounter;
   CounterRef: ILogObserver;
@@ -654,14 +654,14 @@ begin
     WarnsBefore := AppDataCore.RamLog.Count(True, lvWarnings);   { Warnings and errors }
     ErrorsBefore:= AppDataCore.RamLog.Count(True, lvErrors);
 
-    TAppDataCore.LogWarnNoPopUp ('TestLogNoPopUp warning');
-    TAppDataCore.LogErrorNoPopUp('TestLogNoPopUp error');
+    TAppDataCore.LogWarn ('TestLogNeverPop warning', laNever);
+    TAppDataCore.LogError('TestLogNeverPop error',   laNever);
 
     Assert.AreEqual(WarnsBefore+ 2, AppDataCore.RamLog.Count(True, lvWarnings), 'Both lines must be in the log at warning level or above');
     Assert.AreEqual(ErrorsBefore+ 1, AppDataCore.RamLog.Count(True, lvErrors), 'The error line must have the error level');
-    Assert.AreEqual(0, Counter.PopUps, 'LogWarnNoPopUp / LogErrorNoPopUp must not pop up the log window');
+    Assert.AreEqual(0, Counter.PopUps, 'LogWarn / LogError with laNever must not pop up the log window');
 
-    TAppDataCore.LogWarn('TestLogNoPopUp control');
+    TAppDataCore.LogWarn('TestLogNeverPop control');
     Assert.AreEqual(1, Counter.PopUps, 'Control: LogWarn pops up the log window');
   finally
     AppDataCore.RamLog.UnregisterLogObserver(CounterRef);

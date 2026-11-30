@@ -84,6 +84,8 @@ type
     procedure DeleteFolder_FolderIsJunction_RemovesOnlyTheLink;
     [Test]
     procedure EmptyDirectory_FolderIsJunction_Raises;
+    [Test]
+    procedure DeleteFolder_BrokenJunction_RemovesTheLink;
 
     { MoveFolder deletes the source after the copy, inside FRoot only }
     [Test]
@@ -454,6 +456,24 @@ begin
 
   Assert.IsTrue(FileExists(FKeep), 'The file of the junction target must survive: '+ FKeep);
   Assert.IsTrue(isReparsePoint(FRootLink), 'The refused junction must stay in place');
+end;
+
+
+{ A junction whose target is gone: DirectoryExists with FollowLink TRUE opens the target, fails, and answers FALSE.
+  DeleteFolder must still remove the link }
+procedure TTestDeleteGuard.DeleteFolder_BrokenJunction_RemovesTheLink;
+begin
+  Assert.IsTrue(System.SysUtils.ForceDirectories(FTarget), 'Precondition: cannot create '+ FTarget);
+  Assert.IsTrue(makeJunction(FRootLink, FTarget), 'Precondition: mklink /J must create the junction '+ FRootLink);
+  assertInsideRoot(FTarget);
+  Assert.IsTrue(System.SysUtils.RemoveDir(FTarget), 'Precondition: cannot remove the empty target '+ FTarget);   { RemoveDir fails on a folder that is not empty }
+  Assert.IsTrue(isReparsePoint(FRootLink), 'Precondition: '+ FRootLink+ ' must be a junction');
+  Assert.IsFalse(System.SysUtils.DirectoryExists(FRootLink, TRUE), 'Precondition: the target of '+ FRootLink+ ' must be gone');
+  assertInsideRoot(FRootLink);
+
+  DeleteFolder(FRootLink);
+
+  Assert.IsFalse(isReparsePoint(FRootLink), 'DeleteFolder must remove a junction whose target is gone: '+ FRootLink);
 end;
 
 

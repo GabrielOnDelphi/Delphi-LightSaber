@@ -122,6 +122,15 @@ type
     [Test]
     procedure TestCorrectCtrlPosition_WithParent_NilParentRaisesException;
 
+    [Test]
+    procedure TestCorrectCtrlPosition_NegativeParentWidth_Raises;
+
+    [Test]
+    procedure TestCorrectCtrlPosition_NegativeParentHeight_Raises;
+
+    [Test]
+    procedure TestCorrectCtrlPosition_ZeroParentSize_DoesNotRaise;
+
     { CenterInvalidChild Tests }
     [Test]
     procedure TestCenterInvalidChild_ValidPosition_NoChange;
@@ -655,6 +664,69 @@ begin
       CorrectCtrlPosition(FButton, NIL);
     end,
     Exception);
+end;
+
+
+{ A negative parent size is a caller bug (every caller passes a client size, which is never negative).
+  -1 is one past the edge 0. The control must keep its bounds: the routine raises before it changes anything. }
+procedure TTestCenterControl.TestCorrectCtrlPosition_NegativeParentWidth_Raises;
+var
+  Shape: TShape;
+begin
+  Shape:= TShape.Create(NIL);
+  try
+    Shape.SetBounds(10, 20, 30, 40);
+    Assert.WillRaise(
+      procedure
+      begin
+        CorrectCtrlPosition(Shape, -1, 300);
+      end,
+      EArgumentOutOfRangeException);
+    Assert.AreEqual(30, Shape.Width, 'The control must keep its width');
+    Assert.AreEqual(10, Shape.Left,  'The control must keep its Left');
+  finally
+    FreeAndNil(Shape);
+  end;
+end;
+
+
+procedure TTestCenterControl.TestCorrectCtrlPosition_NegativeParentHeight_Raises;
+var
+  Shape: TShape;
+begin
+  Shape:= TShape.Create(NIL);
+  try
+    Shape.SetBounds(10, 20, 30, 40);
+    Assert.WillRaise(
+      procedure
+      begin
+        CorrectCtrlPosition(Shape, 300, -1);
+      end,
+      EArgumentOutOfRangeException);
+    Assert.AreEqual(40, Shape.Height, 'The control must keep its height');
+    Assert.AreEqual(20, Shape.Top,    'The control must keep its Top');
+  finally
+    FreeAndNil(Shape);
+  end;
+end;
+
+
+{ 0 is the edge itself: a parent with no client area is legal, and the control shrinks to 0 x 0 at 0,0 }
+procedure TTestCenterControl.TestCorrectCtrlPosition_ZeroParentSize_DoesNotRaise;
+var
+  Shape: TShape;
+begin
+  Shape:= TShape.Create(NIL);
+  try
+    Shape.SetBounds(10, 20, 30, 40);
+    CorrectCtrlPosition(Shape, 0, 0);
+    Assert.AreEqual(0, Shape.Width,  'Width');
+    Assert.AreEqual(0, Shape.Height, 'Height');
+    Assert.AreEqual(0, Shape.Left,   'Left');
+    Assert.AreEqual(0, Shape.Top,    'Top');
+  finally
+    FreeAndNil(Shape);
+  end;
 end;
 
 

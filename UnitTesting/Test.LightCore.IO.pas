@@ -315,6 +315,23 @@ type
     procedure TestFileMoveToDir_ExistingTarget_Overwrite;
 
     [Test]
+    procedure TestFileMoveTo_Overwrite_MissingSource_KeepsTarget;
+
+    [Test]
+    procedure TestFileMoveReplace_ExistingTarget_Replaced;
+
+    [Test]
+    procedure TestFileMoveReplace_NoTarget_Moved;
+
+    [Test]
+    procedure TestFileMoveReplace_MissingSource_KeepsTarget;
+
+    {$IFDEF MSWINDOWS}
+    [Test]
+    procedure TestFileMoveReplace_LockedSource_KeepsTarget;
+    {$ENDIF}
+
+    [Test]
     procedure TestGetFileSize;
 
     [Test]
@@ -397,7 +414,11 @@ implementation
 uses
   System.Masks,
   System.StrUtils,
-  System.Types;
+  System.Types,
+  Test.RunFolder;
+
+CONST
+  MoveReplacePrefix = 'FileMoveReplace';   { FileMoveReplace deletes files (its renamed-aside old target), so its tests work under C:\test delete\ }
 
 
 procedure TTestLightCoreIO.Setup;
@@ -1254,6 +1275,122 @@ begin
   Assert.IsFalse(FileExists(SrcFile), 'The source must be gone');
   Assert.AreEqual('new content', TFile.ReadAllText(DestFile), 'The target must hold the content of the source');
 end;
+
+
+{ Overwrite = TRUE and a source that does not exist: the move fails and the existing target stays as it was }
+procedure TTestLightCoreIO.TestFileMoveTo_Overwrite_MissingSource_KeepsTarget;
+var
+  Folder, SrcFile, DestFile: string;
+begin
+  Folder:= NewDeleteTestFolder(MoveReplacePrefix);
+  try
+    SrcFile := Folder + 'missing_src.txt';
+    DestFile:= Folder + 'dest.txt';
+    TFile.WriteAllText(DestFile, 'old content');
+
+    Assert.IsFalse(FileMoveTo(SrcFile, DestFile, TRUE), 'A missing source must give FALSE');
+    Assert.AreEqual('old content', TFile.ReadAllText(DestFile), 'The existing target must not change');
+    Assert.AreEqual(1, Length(TDirectory.GetFiles(Folder)), 'Only the target may be left in the folder');
+  finally
+    DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
+  end;
+end;
+
+
+{ FileMoveReplace replaces an existing target, and leaves no renamed-aside copy of the old target behind.
+  On Windows RenameFile refuses an existing target, so this test runs the rename-aside path of FileMoveReplace (step 2). }
+procedure TTestLightCoreIO.TestFileMoveReplace_ExistingTarget_Replaced;
+var
+  Folder, SrcFile, DestFile: string;
+begin
+  Folder:= NewDeleteTestFolder(MoveReplacePrefix);
+  try
+    SrcFile := Folder + 'src.txt';
+    DestFile:= Folder + 'dest.txt';
+    TFile.WriteAllText(SrcFile,  'new content');
+    TFile.WriteAllText(DestFile, 'old content');
+
+    Assert.IsTrue(FileMoveReplace(SrcFile, DestFile));
+    Assert.IsFalse(FileExists(SrcFile), 'The source must be gone');
+    Assert.AreEqual('new content', TFile.ReadAllText(DestFile), 'The target must hold the content of the source');
+    Assert.AreEqual(1, Length(TDirectory.GetFiles(Folder)), 'The renamed-aside old target must be deleted');
+  finally
+    DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
+  end;
+end;
+
+
+procedure TTestLightCoreIO.TestFileMoveReplace_NoTarget_Moved;
+var
+  Folder, SrcFile, DestFile: string;
+begin
+  Folder:= NewDeleteTestFolder(MoveReplacePrefix);
+  try
+    SrcFile := Folder + 'src.txt';
+    DestFile:= Folder + 'dest.txt';
+    TFile.WriteAllText(SrcFile, 'new content');
+
+    Assert.IsTrue(FileMoveReplace(SrcFile, DestFile));
+    Assert.IsFalse(FileExists(SrcFile), 'The source must be gone');
+    Assert.AreEqual('new content', TFile.ReadAllText(DestFile));
+    Assert.AreEqual(1, Length(TDirectory.GetFiles(Folder)), 'Only the moved file may be left in the folder');
+  finally
+    DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
+  end;
+end;
+
+
+procedure TTestLightCoreIO.TestFileMoveReplace_MissingSource_KeepsTarget;
+var
+  Folder, SrcFile, DestFile: string;
+begin
+  Folder:= NewDeleteTestFolder(MoveReplacePrefix);
+  try
+    SrcFile := Folder + 'missing_src.txt';
+    DestFile:= Folder + 'dest.txt';
+    TFile.WriteAllText(DestFile, 'old content');
+
+    Assert.IsFalse(FileMoveReplace(SrcFile, DestFile), 'A missing source must give FALSE');
+    Assert.AreEqual('old content', TFile.ReadAllText(DestFile), 'The existing target must not change');
+    Assert.AreEqual(1, Length(TDirectory.GetFiles(Folder)), 'Only the target may be left in the folder');
+  finally
+    DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
+  end;
+end;
+
+
+{$IFDEF MSWINDOWS}
+{ The move itself fails AFTER the old target was renamed aside: the source is open without FILE_SHARE_DELETE
+  (fmShareDenyNone gives FILE_SHARE_READ or FILE_SHARE_WRITE only, System.SysUtils.FileOpen), so Windows refuses to rename it.
+  FileMoveReplace must put the old target back under its own name. }
+procedure TTestLightCoreIO.TestFileMoveReplace_LockedSource_KeepsTarget;
+var
+  Folder, SrcFile, DestFile: string;
+  Lock: TFileStream;
+begin
+  Folder:= NewDeleteTestFolder(MoveReplacePrefix);
+  try
+    SrcFile := Folder + 'src.txt';
+    DestFile:= Folder + 'dest.txt';
+    TFile.WriteAllText(SrcFile,  'new content');
+    TFile.WriteAllText(DestFile, 'old content');
+
+    Lock:= TFileStream.Create(SrcFile, fmOpenRead OR fmShareDenyNone);
+    try
+      Assert.IsFalse(FileMoveReplace(SrcFile, DestFile), 'A source that cannot be moved must give FALSE');
+    finally
+      FreeAndNil(Lock);
+    end;
+
+    Assert.IsTrue(FileExists(SrcFile), 'The source must stay where it was');
+    Assert.AreEqual('old content', TFile.ReadAllText(DestFile), 'The old target must be back under its own name');
+    Assert.AreEqual(2, Length(TDirectory.GetFiles(Folder)), 'No renamed-aside copy of the old target may be left');
+  finally
+    DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
+  end;
+end;
+{$ENDIF}
+
 
 procedure TTestLightCoreIO.TestCompareFiles;
 var

@@ -62,6 +62,12 @@ type
     [Test]
     procedure TestTruncateToWord_ShortString;
 
+    [Test]
+    procedure TestTruncateToWord_KeepsEveryWordThatFits;
+
+    [Test]
+    procedure TestTruncateToWord_OtherSeparators;
+
     { UnWrapString Tests }
     [Test]
     procedure TestUnWrapString_Basic;
@@ -245,6 +251,38 @@ var
 begin
   Output:= TruncateToWord('Hi', 100);
   Assert.AreEqual('Hi', Output);
+end;
+
+
+procedure TTestWrapString.TestTruncateToWord_KeepsEveryWordThatFits;
+begin
+  { 'Hello World' is exactly 11 characters and a space follows it, so both words fit.
+    The RTL WrapText breaks a line that reaches MaxCol at the space before it, so a WrapText-based body returned 'Hello '. }
+  Assert.AreEqual('Hello World', TruncateToWord('Hello World Test', 11), 'A word that ends exactly at MaxChars must be kept');
+
+  { One character more: the separator after 'World' fits too and stays }
+  Assert.AreEqual('Hello World ', TruncateToWord('Hello World Test', 12));
+
+  { Zero or negative MaxChars: nothing fits }
+  Assert.AreEqual('', TruncateToWord('Hello World', 0));
+  Assert.AreEqual('', TruncateToWord('Hello World', -5));
+end;
+
+
+procedure TTestWrapString.TestTruncateToWord_OtherSeparators;
+begin
+  { A tab after the cut ends the word, like a space }
+  Assert.AreEqual('Hello', TruncateToWord('Hello'#9'World', 5));
+
+  { A hyphen is a break point; it stays with the first part }
+  Assert.AreEqual('well-', TruncateToWord('well-known fact', 7));
+
+  { A line break inside the kept text is not removed }
+  Assert.AreEqual('Hello'#13#10'World', TruncateToWord('Hello'#13#10'World', 100));
+  Assert.AreEqual('Hello'#13#10, TruncateToWord('Hello'#13#10'World', 9));
+
+  { A cut between the CR and the LF of one line break must not keep a lone CR }
+  Assert.AreEqual('Hello', TruncateToWord('Hello'#13#10'World', 6));
 end;
 
 

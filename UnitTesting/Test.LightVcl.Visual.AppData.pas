@@ -63,8 +63,9 @@ type
     { FormLog Tests }
     [Test]
     procedure TestFormLogExists;
-    { No "FormLog is not the main form" test: TAppData.getGlobalLog asserts it itself on every read,
-      and a second read of FormLog shows the log window, which this suite never does. }
+    [Test]
+    procedure TestFormLogRead_DoesNotShowIt;
+    { No "FormLog is not the main form" test: TAppData.getGlobalLog asserts it itself on every read. }
 
     { Font Tests }
     [Test]
@@ -141,7 +142,8 @@ implementation
 
 uses
   System.Win.Registry,
-  Vcl.Graphics;
+  Vcl.Graphics,
+  LightVcl.Visual.LogForm;
 
 
 procedure TTestAppDataVcl.Setup;
@@ -301,6 +303,20 @@ procedure TTestAppDataVcl.TestFormLogExists;
 begin
   // Accessing FormLog creates it if needed
   Assert.IsNotNull(AppData.FormLog, 'FormLog should be created on access');
+end;
+
+
+{ Only an explicit FormLog.Show shows the log form: no read of the property does, the first or a later one.
+  Hide first, because an error logged by another test may have shown it (ShowLogOnError). }
+procedure TTestAppDataVcl.TestFormLogRead_DoesNotShowIt;
+var
+  Log: TfrmRamLog;
+begin
+  Log:= AppData.FormLog;
+  Log.Hide;
+  Assert.IsTrue(AppData.FormLog = Log, 'Every read must give the same form');
+  Assert.IsTrue(AppData.FormLog = Log, 'Every read must give the same form');
+  Assert.IsFalse(Log.Visible, 'A read of FormLog must not show the log form');
 end;
 
 

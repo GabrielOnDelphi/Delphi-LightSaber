@@ -7,6 +7,7 @@ unit Test.LightCore.Win.Window;
    Note: Many functions interact with the Windows shell and other applications.
    Tests are designed to verify basic functionality without modifying system state.
    Functions that minimize/restore other applications are NOT tested to avoid disruption.
+   MinimizeAllExcept is tested through CanMinimizeWnd, the rule it applies to each window, on hidden windows.
 =============================================================================================================}
 
 interface
@@ -76,6 +77,47 @@ type
 
     [Test]
     procedure Test_SetWindowPosToBack_ValidHandle_ClearsTopmost;
+  end;
+
+
+  { MinimizeAllExcept must minimize only the windows that have a taskbar button, and no window of the excepted program.
+    The windows of these tests are never shown: CanMinimizeWnd ignores visibility, so nothing appears on screen and nothing is minimized. }
+  [TestFixture]
+  TTestCanMinimizeWnd = class
+  private
+    FWindows: array of HWND;
+    FOtherProgram: HWND;
+    function newWindow(ExStyle: DWORD; Owner: HWND): HWND;
+  public
+    [Setup]
+    procedure Setup;
+
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure Test_UnownedNormalWindow_IsMinimized;
+
+    [Test]
+    procedure Test_ToolWindow_IsNotMinimized;
+
+    [Test]
+    procedure Test_NoActivateWindow_IsNotMinimized;
+
+    [Test]
+    procedure Test_OwnedWindow_IsNotMinimized;
+
+    [Test]
+    procedure Test_OwnedAppWindow_IsMinimized;
+
+    [Test]
+    procedure Test_OtherWindowOfTheExceptedProgram_IsNotMinimized;
+
+    [Test]
+    procedure Test_ExceptedWindowItself_IsNotMinimized;
+
+    [Test]
+    procedure Test_NoExceptedWindow_NormalWindowIsMinimized;
   end;
 {$ENDIF}
 
@@ -298,8 +340,101 @@ begin
 end;
 
 
+
+
+{ TTestCanMinimizeWnd }
+
+procedure TTestCanMinimizeWnd.Setup;
+begin
+  FWindows:= NIL;
+  FOtherProgram:= FindWindow('Shell_TrayWnd', NIL);   { The taskbar: a window of another process (explorer.exe) }
+  Assert.IsTrue(FOtherProgram <> 0, 'Precondition: the taskbar window Shell_TrayWnd must exist');
+end;
+
+
+procedure TTestCanMinimizeWnd.TearDown;
+begin
+  { Owned windows first: DestroyWindow of an owner also destroys the windows it owns }
+  for VAR i:= High(FWindows) downto 0 DO
+    if IsWindow(FWindows[i])
+    then DestroyWindow(FWindows[i]);
+  FWindows:= NIL;
+end;
+
+
+{ A hidden top-level window of this process. WS_POPUP plus an Owner makes an owned window. }
+function TTestCanMinimizeWnd.newWindow(ExStyle: DWORD; Owner: HWND): HWND;
+begin
+  Result:= CreateWindowEx(ExStyle, 'STATIC', 'LightSaber CanMinimizeWnd test', WS_POPUP, 0, 0, 10, 10, Owner, 0, HInstance, NIL);
+  if Result = 0
+  then RaiseLastOSError;
+  FWindows:= FWindows + [Result];
+  Assert.IsFalse(IsWindowVisible(Result), 'Precondition: the test window must stay hidden');
+end;
+
+
+procedure TTestCanMinimizeWnd.Test_UnownedNormalWindow_IsMinimized;
+begin
+  Assert.IsTrue(CanMinimizeWnd(newWindow(0, 0), FOtherProgram), 'An unowned window that is no tool window has a taskbar button, so it must be minimized');
+end;
+
+
+procedure TTestCanMinimizeWnd.Test_ToolWindow_IsNotMinimized;
+begin
+  Assert.IsFalse(CanMinimizeWnd(newWindow(WS_EX_TOOLWINDOW, 0), FOtherProgram), 'A tool window has no taskbar button: minimized, it would stay on screen as a small title bar');
+end;
+
+
+procedure TTestCanMinimizeWnd.Test_NoActivateWindow_IsNotMinimized;
+begin
+  Assert.IsFalse(CanMinimizeWnd(newWindow(WS_EX_NOACTIVATE, 0), FOtherProgram), 'A WS_EX_NOACTIVATE window has no taskbar button: minimized, it would stay on screen as a small title bar');
+end;
+
+
+procedure TTestCanMinimizeWnd.Test_OwnedWindow_IsNotMinimized;
+VAR Owner: HWND;
+begin
+  Owner:= newWindow(0, 0);
+  Assert.IsFalse(CanMinimizeWnd(newWindow(0, Owner), FOtherProgram), 'An owned window has no taskbar button; Windows hides it with its owner');
+end;
+
+
+procedure TTestCanMinimizeWnd.Test_OwnedAppWindow_IsMinimized;
+VAR Owner: HWND;
+begin
+  Owner:= newWindow(0, 0);
+  Assert.IsTrue(CanMinimizeWnd(newWindow(WS_EX_APPWINDOW, Owner), FOtherProgram), 'WS_EX_APPWINDOW forces a taskbar button, so the window must be minimized');
+end;
+
+
+{ The case of BioniX: Application.MainFormOnTaskbar = FALSE, so the TApplication window (unowned, with the taskbar button) owns the main form.
+  Minimizing the TApplication window hides the whole program. }
+procedure TTestCanMinimizeWnd.Test_OtherWindowOfTheExceptedProgram_IsNotMinimized;
+VAR MainWnd, AppWnd: HWND;
+begin
+  MainWnd:= newWindow(0, 0);
+  AppWnd := newWindow(0, 0);
+  Assert.IsFalse(CanMinimizeWnd(AppWnd, MainWnd), 'A window of the same process as the excepted window must not be minimized');
+end;
+
+
+procedure TTestCanMinimizeWnd.Test_ExceptedWindowItself_IsNotMinimized;
+VAR Wnd: HWND;
+begin
+  Wnd:= newWindow(0, 0);
+  Assert.IsFalse(CanMinimizeWnd(Wnd, Wnd), 'The excepted window must not be minimized');
+end;
+
+
+procedure TTestCanMinimizeWnd.Test_NoExceptedWindow_NormalWindowIsMinimized;
+begin
+  Assert.IsTrue(CanMinimizeWnd(newWindow(0, 0), 0), 'With no excepted window, a window with a taskbar button must be minimized');
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestWindow);
+  TDUnitX.RegisterTestFixture(TTestCanMinimizeWnd);
 {$ENDIF}
 
 end.

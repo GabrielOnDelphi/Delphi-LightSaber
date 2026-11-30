@@ -47,6 +47,7 @@ uses
   Test.FormUpdaterSettings in 'Test.FormUpdaterSettings.pas',
   Test.FormUniversalEula in 'Test.FormUniversalEula.pas',
   Test.FrameExplorer in 'Test.FrameExplorer.pas',
+  Test.LightVcl.Common.Translate in 'Test.LightVcl.Common.Translate.pas',
   LightVcl.Common.IO in '..\FrameVCL\LightVcl.Common.IO.pas',
   FormAbout in '..\FrameVCL\FormAbout.pas',
   FormAsyncMessage in '..\FrameVCL\FormAsyncMessage.pas',

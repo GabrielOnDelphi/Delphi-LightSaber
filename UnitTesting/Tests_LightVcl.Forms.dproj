@@ -109,6 +109,7 @@
         <DCCReference Include="Test.FormTranslSelector.pas"/>
         <DCCReference Include="Test.FormUniversalEula.pas"/>
         <DCCReference Include="Test.FrameExplorer.pas"/>
+        <DCCReference Include="Test.LightVcl.Common.Translate.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Common.IO.pas"/>
         <DCCReference Include="..\FrameVCL\FormAbout.pas"/>
         <DCCReference Include="..\FrameVCL\FormAsyncMessage.pas"/>

@@ -286,7 +286,7 @@ type
 
 
   { Regression tests for the bugs that the review runs of the effort test found.
-    The list: C:\Projects\LightSaber\ToDo\Effort test - real bugs, live check.md.
+    The list: C:\Projects\LightSaber\ToDo\Done\Effort test - real bugs, live check.md.
     Every expected value is traced by hand from what the URL means (RFC 3986), never from the code under test. }
   [TestFixture]
   TTestInternetRegression = class
