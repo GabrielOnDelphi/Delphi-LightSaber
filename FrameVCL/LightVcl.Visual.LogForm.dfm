@@ -6,7 +6,7 @@ object frmRamLog: TfrmRamLog
   BorderIcons = [biSystemMenu, biMaximize]
   Caption = 'Log'
   ClientHeight = 507
-  ClientWidth = 643
+  ClientWidth = 740
   Color = clBtnFace
   DoubleBuffered = True
   Font.Charset = DEFAULT_CHARSET
@@ -24,7 +24,7 @@ object frmRamLog: TfrmRamLog
   object Container: TPanel
     Left = 0
     Top = 0
-    Width = 643
+    Width = 740
     Height = 507
     Align = alClient
     BevelOuter = bvNone
@@ -33,13 +33,13 @@ object frmRamLog: TfrmRamLog
     object pnlBottom: TPanel
       Left = 0
       Top = 476
-      Width = 643
+      Width = 740
       Height = 31
       Align = alBottom
       BevelOuter = bvNone
       ParentColor = True
       TabOrder = 0
-      object chkLogOnError: TCheckBox
+      object chkLogOnError: TLightCheckBox
         AlignWithMargins = True
         Left = 204
         Top = 3
@@ -47,6 +47,7 @@ object frmRamLog: TfrmRamLog
         Height = 25
         Hint = 'Show this Log window when it displays error or warning messages.'
         Align = alLeft
+        AutoSize = True
         Caption = 'Show log on error'
         Checked = True
         State = cbChecked
@@ -55,7 +56,7 @@ object frmRamLog: TfrmRamLog
       end
       object btnClear: TButton
         AlignWithMargins = True
-        Left = 572
+        Left = 669
         Top = 1
         Width = 68
         Height = 29
@@ -67,29 +68,31 @@ object frmRamLog: TfrmRamLog
         TabOrder = 1
         OnClick = btnClearClick
       end
-      object chkShowTime: TCheckBox
+      object chkShowTime: TLightCheckBox
         AlignWithMargins = True
         Left = 103
         Top = 3
         Width = 95
         Height = 25
         Align = alLeft
+        AutoSize = True
         Caption = 'Show time'
         TabOrder = 3
         OnClick = chkShowTimeClick
       end
-      object chkShowDate: TCheckBox
+      object chkShowDate: TLightCheckBox
         AlignWithMargins = True
         Left = 3
         Top = 3
         Width = 94
         Height = 25
         Align = alLeft
+        AutoSize = True
         Caption = 'Show date'
         TabOrder = 2
         OnClick = chkShowDateClick
       end
-      object chkScrollDown: TCheckBox
+      object chkScrollDown: TLightCheckBox
         AlignWithMargins = True
         Left = 348
         Top = 3
@@ -97,6 +100,7 @@ object frmRamLog: TfrmRamLog
         Height = 25
         Hint = 'This will take a tiny bit more CPU if you have lots of messages.'
         Align = alLeft
+        AutoSize = True
         Caption = 'Scroll down'
         Checked = True
         State = cbChecked
