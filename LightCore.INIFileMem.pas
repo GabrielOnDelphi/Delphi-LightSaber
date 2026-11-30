@@ -10,7 +10,7 @@ UNIT LightCore.INIFileMem;
      A program that writes many values to one INI file in one go, for example all its settings at close.
      TIniFile on Windows writes the file at every WriteString (one WritePrivateProfileString call per value),
      and each such write costs about 4 ms in a folder that the antivirus scans
-     (measured with Windows Defender: C:\Projects\LightSaber\ToDo\Verdict - slow INI write fix.md, finding F1).
+     (measured with Windows Defender: C:\Projects\LightSaber\ToDo\Parked - TIniFileEx as TMemIniFile\Verdict - slow INI write fix.md, finding F1).
      TMemIniFileEx writes the file once for all its values.
      It has the Read/Write overloads of TIniFileEx (LightCore.INIFile.pas): the section name is given only to the constructor.
 
