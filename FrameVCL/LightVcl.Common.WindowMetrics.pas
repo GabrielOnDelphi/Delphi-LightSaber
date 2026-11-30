@@ -192,8 +192,8 @@ begin
   if ScrollBar = NIL
   then raise Exception.Create('SetProportionalThumbV: ScrollBar parameter cannot be nil');
 
-  MinHeight:= GetSystemMetrics(SM_CYVTHUMB);                                                       { Save the default size. }
-  TrackHeight:= OwnerClientHeight - 2 * GetSystemMetrics(SM_CYVSCROLL);                            { Subtract both arrow buttons }
+  MinHeight:= ScrollBar.GetSystemMetrics(SM_CYVTHUMB);                                             { Save the default size. TControl.GetSystemMetrics gives the metric for the scroll bar's monitor DPI }
+  TrackHeight:= OwnerClientHeight - 2 * ScrollBar.GetSystemMetrics(SM_CYVSCROLL);                  { Subtract both arrow buttons }
   ScrollRange:= ScrollBar.Max - ScrollBar.Min + 1;
 
   if ScrollRange <= 0
@@ -215,8 +215,8 @@ begin
   if ScrollBar = NIL
   then raise Exception.Create('SetProportionalThumbH: ScrollBar parameter cannot be nil');
 
-  MinWidth:= GetSystemMetrics(SM_CXHTHUMB);                                                        { Save the default size. }
-  TrackWidth:= OwnerClientWidth - 2 * GetSystemMetrics(SM_CXHSCROLL);                              { Subtract both arrow buttons }
+  MinWidth:= ScrollBar.GetSystemMetrics(SM_CXHTHUMB);                                              { Save the default size. TControl.GetSystemMetrics gives the metric for the scroll bar's monitor DPI }
+  TrackWidth:= OwnerClientWidth - 2 * ScrollBar.GetSystemMetrics(SM_CXHSCROLL);                    { Subtract both arrow buttons }
   ScrollRange:= (ScrollBar.Max - ScrollBar.Min + 1);
 
   if TrackWidth <= 0
