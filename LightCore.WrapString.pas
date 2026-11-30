@@ -91,40 +91,34 @@ begin
 end;
 
 
-{ Truncates string to full words, ensuring result never exceeds MaxChars.
-  If no word boundary found within MaxChars, performs hard truncation. }
+{ Truncates s to whole words. The result never exceeds MaxChars.
+  Every whole word that fits is kept: ('Hello World Test', 11) gives 'Hello World'.
+  A cut inside a word ends after the last space, tab, line break or hyphen before it, and that separator stays: ('Hello World Test', 13) gives 'Hello World '.
+  No separator within MaxChars: hard cut at MaxChars.
+  Line breaks inside the kept text stay unchanged. }
 function TruncateToWord(const s: string; MaxChars: Integer): string;
+CONST
+  WhiteSpace = [' ', #9, #13, #10];
+  WordBreak  = [' ', #9, #13, #10, '-'];
 var
-  CurSize: Integer;
-  TSL: TStringList;
-  Ln: string;
+  i: Integer;
 begin
-  Result:= '';
-  CurSize:= 0;
+  if MaxChars < 1 then EXIT('');
+  if Length(s) <= MaxChars then EXIT(s);
 
-  TSL:= TStringList.Create;
-  try
-    { WrapText breaks at word boundaries; if no separator found, text isn't wrapped }
-    TSL.Text:= System.SysUtils.WrapText(s, MaxChars);
+  { The character right after the cut is white space, so the cut falls between two words }
+  if CharInSet(s[MaxChars + 1], WhiteSpace) then
+    if (s[MaxChars] = #13) AND (s[MaxChars + 1] = #10)
+    then EXIT(Copy(s, 1, MaxChars - 1))     { The cut falls inside a CRLF pair: drop its CR too }
+    else EXIT(Copy(s, 1, MaxChars));
 
-    for Ln in TSL do
-    begin
-      CurSize:= CurSize + Ln.Length;
-      if CurSize > MaxChars
-      then Break
-      else Result:= Result + Ln;
-    end;
+  { The cut falls inside a word: end after the last separator before it }
+  for i:= MaxChars downto 1 do
+    if CharInSet(s[i], WordBreak)
+    then EXIT(Copy(s, 1, i));
 
-    { Fallback: hard truncate if no words fit }
-    if Result.Length < 1
-    then Result:= Copy(s, 1, MaxChars);
-
-    { Safety check - should never fail given the logic above }
-    if Result.Length > MaxChars
-    then Result:= Copy(Result, 1, MaxChars);
-  finally
-    FreeAndNil(TSL);
-  end;
+  { No separator within MaxChars }
+  Result:= Copy(s, 1, MaxChars);
 end;
 
 
