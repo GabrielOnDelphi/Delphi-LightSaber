@@ -1,14 +1,16 @@
 UNIT FormSkinsDisk;
 
 {=============================================================================================================
-   2026.11.02
+   2026.12.01
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    UNIVERSAL VCL STYLE LOADER (from disk)
 
    Loads VCL style files (.vsf) from AppSysDir\Skins\ and shows a visual selector dialog.
    LoadLastStyle MUST run before AppData.CreateMainForm - it RAISES otherwise.
-   This dialog never applies a style live; it saves the choice and asks the user to restart.
+   This dialog saves the choice and asks the user to restart.
+   Exception, for beta testers only: when the file AppSysDir\BetaAllowChangeSkin exists, the dialog applies
+   the style live and shows a warning, because a live style change can crash the main menu (BUG 5).
 
    Ordering contract, the RTL trace behind it, the 5 known VCL bugs, INI key history and the consumer list:
      Docs\Skins-VCL.md
@@ -41,6 +43,7 @@ TYPE
   private
     FOnDefaultstyle: TNotifyEvent;
     procedure PopulateStyles;
+    procedure applyStyleLive(const DiskShortName: string);
   public
     procedure FormPreRelease; override;
     class procedure ShowAsModal; static;
@@ -54,6 +57,7 @@ CONST
    DefWinTheme     = 'Windows default theme';
    IniKeyStyle     = 'LastStyle';
    IniKeyStyleOld  = 'LastSkin';   { Pre-2026-02-23 key. Read-only fallback so INIs written before the rename still migrate forward. Docs\Skins-VCL.md }
+   BetaLiveSkinFile= 'BetaAllowChangeSkin';  { Marker file in AppSysDir. When it exists, the selector applies the style live (beta testers only). }
 
 { Loads the last used style from INI. Call during app initialization.
   DefaultStyle: style filename used on first run (e.g. 'Graphite Green.vsf'). Empty string = default Windows theme.
@@ -281,7 +285,30 @@ begin
 end;
 
 
-{ Persists the chosen skin and asks for a restart. Deliberately NEVER calls SetStyle: every live
+{ Beta testers only (the BetaLiveSkinFile marker). Applies the style to the running app, then warns.
+  Every live SetStyle leaks the main form's TMainMenuBarStyleHook, which AVs on the next menu click (BUG 5 in Docs\Skins-VCL.md).
+  SetStyle also recreates this modal dialog's window behind its disabled owner: TOPMOST + NOTOPMOST brings it back (BUG 1). }
+procedure TfrmStyleDisk.applyStyleLive(const DiskShortName: string);
+begin
+  AppDataCore.LogWarn('Beta: applying skin live, without a restart: ' + DiskShortName);
+
+  if DiskShortName = DefWinTheme
+  then TStyleManager.SetStyle(TStyleManager.SystemStyleName)
+  else
+    if NOT LoadStyleFromFile(DiskShortName)
+    then EXIT;   { LoadStyleFromFile already logged and showed the error }
+
+  SetWindowPos(Handle, HWND_TOPMOST,   0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE);
+  SetWindowPos(Handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE);
+  SetForegroundWindow(Handle);
+
+  MessageWarning('Beta tester mode: the new skin was applied now, without a restart.' + CRLF + CRLF +
+                 'Known VCL bug: after a live skin change, the main menu may crash on the next click.' + CRLF +
+                 'Restart ' + Application.Title + ' before you report a crash.');
+end;
+
+
+{ Persists the chosen skin and asks for a restart. Calls SetStyle only for beta testers (applyStyleLive): every live
   SetStyle leaks the main form's TMainMenuBarStyleHook, which AVs on the next menu click (BUG 5 in Docs\Skins-VCL.md).
   A file that is not a valid style is never saved: the current skin stays the one used at the next start. }
 procedure TfrmStyleDisk.lBoxClick(Sender: TObject);
@@ -306,8 +333,11 @@ begin
 
   CurrentStyleName:= NewStyleName;
   LightCore.INIFileQuick.WriteString(IniKeyStyle, CurrentStyleName);
-  MesajGeneric('The new skin will be applied the next time you start ' + Application.Title + '.' + CRLF + CRLF +
-               'Close and reopen the application to see the change.');
+
+  if FileExists(AppData.AppSysDir + BetaLiveSkinFile)
+  then applyStyleLive(CurrentStyleName)
+  else MesajGeneric('The new skin will be applied the next time you start ' + Application.Title + '.' + CRLF + CRLF +
+                    'Close and reopen the application to see the change.');
 end;
 
 
