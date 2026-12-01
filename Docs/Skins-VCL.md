@@ -54,7 +54,7 @@ For an ordinary form that condition is TRUE, so the recreation always happens:
 
 `CM_RECREATEWND` lands in `TWinControl.CMRecreateWnd`, which calls `DestroyHandle` (`Vcl.Controls.pas:10759-10771`). **The window handle is replaced.** Three consequences, in the order they bite:
 
-1. **The main menu style hook leaks and crashes later.** See [BUG 5](#bug-5--tmainmenubarstylehook-leak-on-any-live-setstyle) — this is the shipped BioniX v15.30 crash.
+1. **The style hook of the main form is freed, and menu code that is still running crashes.** See BUG 5 in section 4 — this is the shipped BioniX v15.30 crash.
 2. **Anything bound to the old handle is silently lost.** `DragAcceptFiles` is the type case: the VCL never re-registers it — `DragAcceptFiles` has **zero** hits in the whole of `c:\Delphi\Delphi 13\source\vcl\`. Drag & drop just stops working, with no error.
 3. ~~**The queued `WM_POSTINIT` dies with the handle.**~~ **FIXED 2026-08-20 at the source** — the post-init step is no longer a posted window message. `TAppData.CreateMainForm` calls `TLightForm.SchedulePostInitialize`, which uses `TThread.ForceQueue`; that entry lives in the RTL queue, which no window owns, so no handle recreation can lose it (drained by `CheckSynchronize` from both `TApplication.WndProc` `WM_NULL` and `TApplication.Idle`). What used to happen: `CreateMainForm` posted `WM_POSTINIT` to the main form, and with `Application.ShowMainForm := FALSE` the form was invisible, so the broadcast took the `SendMessage` branch and the handle died **synchronously** — before the loop ever pumped. `FormPostInitialize` never fired and everything it was supposed to initialize stayed NIL. **Consequences 1 and 2 above are NOT fixed, so the guard stays.**
 
@@ -138,10 +138,9 @@ Moved here from the `FormSkinsDisk.pas` / `FormSkinsRes.pas` headers.
 The old workaround (`Application.ProcessMessages` + `BringToFront`) does not work: `BringToFront` is only `SetWindowPos(HWND_TOP)`, which cannot repair broken window ownership.
 
 - Fix 1 — `PopupMode = pmAuto` in the DFM (`FrameVCL\FormSkinsDisk.dfm:22`, `FrameVCL\FormSkinsRes.dfm:18`). VCL then sets the correct `WndParent` in `CreateParams` during the recreation. Set it at design time; changing it at runtime triggers an extra `RecreateWnd`.
-- Fix 2 — `TfrmSkinRes.ReassertZOrder` (`FrameVCL\FormSkinsRes.pas:212-217`): `HWND_TOPMOST` then `HWND_NOTOPMOST` forces Windows to recompute z-order, then `SetForegroundWindow` restores focus.
-- Fix 3 — the `DefWinTheme` branch (`SetStyle('Windows')`) also recreates handles and originally had no z-order repair. It now calls `ReassertZOrder` too (`FrameVCL\FormSkinsRes.pas:236`).
+- Fix 2 — `TfrmSkinRes.ReassertZOrder` (`FrameVCL\FormSkinsRes.pas`): `HWND_TOPMOST` then `HWND_NOTOPMOST` forces Windows to recompute z-order, then `SetForegroundWindow` restores focus. `TResSkinApplier.appIdle` calls it after `SetStyle`, for a non-modal selector that is still open; a modal selector is closed by then.
 
-In `FormSkinsDisk` this fires only on the beta path (`applyStyleLive`, see BUG 5), which repeats Fix 2 inline. `LoadLastStyle` runs before any form exists. `PopupMode = pmAuto` is kept there too.
+In `FormSkinsDisk` this cannot fire: `LoadLastStyle` runs before any form exists, and the beta path calls `SetStyle` only when no modal form is open (`TSkinApplier`, see BUG 5). `PopupMode = pmAuto` is kept there too.
 
 Source: https://blogs.embarcadero.com/popupmode-and-popupparent/
 
@@ -163,24 +162,35 @@ Fix: **do not post a second `RecreateWnd`.** The single `CM_CUSTOMSTYLECHANGED` 
 
 Related: RSP-38114, RSP-39197 (partially fixed in 11.3; the menu-bar variant persists in 13.1). HeidiSQL #465 hit the same family.
 
-### BUG 5 — `TMainMenuBarStyleHook` leak on any live `SetStyle`
+### BUG 5 — the style hook of the main form is freed while its menu code is still running
 
-**This is the one that cost months.** Confirmed with FastMM on 2026-05-14/15, Delphi 13.1.
+**This is the one that cost months.** Delphi 13.1. Rebuilt and measured in `Demo\VCL\Template App Full` on 2026-12-01; the runs, with every proving line: `ToDo\T67 - Live skin change without menu crash\Result.md`.
 
-Once a main form owning a `TMainMenu` exists, **every** `SetStyle` leaks a `TMainMenuBarStyleHook`. The leaked hook sits in freed memory while the form's private `FMainMenuBarHook` still points at it. The AV does not fire inside `SetStyle` — it fires later, on the next main-menu click, far away from the cause. One single live `SetStyle` is enough. This is the shipped BioniX v15.30 crash.
+What happens:
 
-`RecreateWnd` does **not** reliably rebuild that hook. An older comment in `FormSkinsRes.pas` claimed it did; that claim was wrong and has been removed.
+1. The user clicks an item of the main menu. With a styled border, the menu is not the menu of Windows: `TFormStyleHook.TMainMenuBarStyleHook` (`Vcl.Forms.pas`) draws it and runs it. Its routine `TrackMenuFromItem` calls the `OnClick` of the item, and its own message loop, `ProcessMenuLoop`, also runs a call queued with `TThread.ForceQueue`. So `ForceQueue` does NOT move a dialog out of the menu code.
+2. The handler opens a modal dialog, and the dialog calls `TStyleManager.SetStyle`.
+3. `SetStyle` makes every form build a new window. With the old window, the form frees its style hook (`TStyleEngine.DoRemoveControl`, `Vcl.Styles.pas`), and the menu bar hook inside it (`TFormStyleHook.Destroy`). The routines of step 1 are still on the call stack.
+4. The dialog closes. The menu routines go on in freed memory: they read fields of the freed hook and write into them.
 
-Two mitigations, and only these two work:
+The result depends on what took the freed memory. Nothing took it: no symptom at all (why the fault looked rare). Other data took it: an access violation in `TMainMenuBarStyleHook.Invalidate` (the shipped BioniX v15.30 crash) or in `TStyleHook.GetHandle`, or a silent write into a block of another owner, or a main menu that no longer answers a click. All four were measured.
 
-1. **Load the style before the main form exists** — `LoadLastStyle` runs before `CreateMainForm`, so no `TMainMenuBarStyleHook` exists yet. The startup `SetStyle` is safe.
-2. **Never call `SetStyle` at runtime.** `TfrmStyleDisk.lBoxClick` only writes the choice to the INI and tells the user to close and reopen the app. Same UX as HeidiSQL #465.
+Nothing is leaked, and the fault is not "on the next menu click": the hook is freed too early, and the damage is done when the dialog closes. (This file said "leak" until 2026-12-01. `FMainMenuBarHook` is a field of `TFormStyleHook`, not of the form.)
 
-**The one deliberate exception: beta testers.** When the marker file `AppSysDir\BetaAllowChangeSkin` exists (for BioniX: `C:\Projects\BioniX\SourceCode\System\BetaAllowChangeSkin`), `lBoxClick` calls `TfrmStyleDisk.applyStyleLive`. It applies the style at once, repairs the dialog's z-order (BUG 1) and shows a warning that the main menu may crash on the next click. BUG 5 is NOT fixed on this path: it is accepted, for testers who want to compare skins fast. Never ship the marker file in an installer.
+What does NOT help, measured: taking the menu off the form around `SetStyle` (`MainForm.Menu:= NIL`); setting `FMainMenuBarHook` to NIL through RTTI (same crash, plus a leaked hook); opening the dialog through `TThread.ForceQueue`.
+
+What works:
+
+1. **Load the style before the main form exists** — `LoadLastStyle` runs before `CreateMainForm`, so no style hook exists yet. The startup `SetStyle` is safe.
+2. **Call `SetStyle` only from the main message loop, with no modal form open.** Then no hook code is on the stack. This is what `TSkinApplier` in `FrameVCL\FormSkinsDisk.pas` does: it applies the chosen skin in `TApplicationEvents.OnIdle` when `Application.ModalLevel = 0`. `TApplication.Idle` is called only by `TApplication.HandleMessage`, never by `ProcessMenuLoop`.
+   ⚠ Two traps of way 2. A program that assigns `Application.OnIdle:=` itself cuts `TSkinApplier` off (it listens through a `TApplicationEvents`): the skin then comes at the next start only, with no error. And a loop of `Application.HandleMessage` that a program runs inside an event handler gets the idle call with that handler's callers on the stack. Neither exists in `FrameVCL\`, in the demo or in BioniX (checked 2026-12-01).
+3. A main form without `seBorder` in `StyleElements` has no menu bar hook at all, so the routine that crashed never runs. Cost: Windows draws the title bar and the menu bar, light grey and white on a dark skin too. Not used.
+
+**Who gets way 2: beta testers only, for now.** A normal user: `TfrmStyleDisk.lBoxClick` writes the choice to the INI and asks for a restart (same UX as HeidiSQL #465). When the marker file `AppSysDir\BetaAllowChangeSkin` exists (for BioniX: `C:\Projects\BioniX\SourceCode\System\BetaAllowChangeSkin`), `lBoxClick` calls `TfrmStyleDisk.applyStyleLive`, which hands the skin to `TSkinApplier` and tells the user that it comes as soon as every dialog window is closed. Gabriel decides when the marker gate goes. Never ship the marker file in an installer.
 
 Auto-restart via `AppData.Restart` was **rejected**: it races the host app's window-based single-instance check. `FindWindow` on the class name still finds the dying window during finalization, so the new instance resurrects the old one and exits.
 
-`FormSkinsRes` was deliberately **not** converted — it still applies styles live (`FrameVCL\FormSkinsRes.pas:222-249`). Its consumers are small apps without a styled main menu. Do not "fix" it by copying `FormSkinsDisk`'s guard (see §3).
+`FormSkinsRes` was deliberately **not** converted to save-and-restart - it still applies styles without a restart. Since T73 its `lBoxClick` no longer calls `SetStyle`: `TResSkinApplier` (the twin of `TSkinApplier` in `FormSkinsDisk.pas`) calls it from the idle event of the application when `Application.ModalLevel = 0`. A non-modal selector shows the new skin at once; a modal one shows it when it closes, and says so in its top label. ⚠ The fault itself was never reproduced with `FormSkinsRes` (no application in this repo drives it); the fix rests on the cause measured in T67. Do not "fix" it by copying `FormSkinsDisk`'s guard (see §3).
 
 Diagnostic notes: `c:\Delphi\Styles & resources\Known bugs in VCL styles\02 - TMainMenuBarStyleHook use-after-free.md`
 
@@ -272,12 +282,12 @@ They cover, per unit:
 - graceful degradation — missing file, invalid file, `DefWinTheme`, empty INI + empty default;
 - `TStyleManager.ActiveStyle.Name` actually changing after a successful load — the assertion that proves the style was applied, not merely that no exception fired;
 - the selector writing the INI and **not** applying the style live — the BUG 5 regression net;
-- with the beta marker file `BetaAllowChangeSkin`, the selector applying the style live (run with no main form, so no menu hook can leak). This test carries `[Ignore]`: any live `SetStyle` while a form has a handle leaks 48 bytes inside the VCL, and the FastMM log would mark every run as not green. Measured: a bare `TStyleManager.SetStyle` in place of `lBoxClick` leaks the same 48 bytes. Run it by hand after a change to `applyStyleLive`;
+- with the beta marker file `BetaAllowChangeSkin`: the click itself does NOT change the style, and the next idle of the application does (the test fires `Application.OnIdle`, because a console runner has no message loop). The test carried `[Ignore]` until 2026-12-01 for a 48-byte FastMM leak. The 48 bytes are a call that `SetStyle` queues with `TThread.ForceQueue` on the way back to the Windows style, and that a console runner never runs; one `CheckSynchronize` at the end of the test runs it. Measured: 18 of 18 tests, no FastMM log;
 - the selector preselecting the configured skin (see §9).
 
 The test fixture frees the dummy main form to reach the "MainForm is NIL" state and recreates it afterwards; `TApplication.ControlDestroyed` clears `FMainForm` on destruction (`Vcl.Forms.pas:12477-12479`), which is what makes that possible. For the same reason the test project must NOT free its own main form (`UnitTesting\Tests_LightVcl.Forms.dpr` — `Application` owns it and frees it at shutdown).
 
-**The tests were mutation-proven on 2026-08-06.** Three deliberate defects were injected into `FormSkinsDisk.pas` and the suite rebuilt: removing the ordering guard failed 2 tests, making `lBoxClick` apply the style live failed 1 test (and produced a memory leak at shutdown — BUG 5 showing itself), and removing the legacy-key fallback failed 2 tests. A test that survives its own defect is fake; these did not survive.
+**The tests were mutation-proven on 2026-08-06.** Three deliberate defects were injected into `FormSkinsDisk.pas` and the suite rebuilt: removing the ordering guard failed 2 tests, making `lBoxClick` apply the style live failed 1 test (and produced a 48-byte FastMM leak at shutdown: the queued call of `SetStyle` that a console runner never runs, not BUG 5), and removing the legacy-key fallback failed 2 tests. A test that survives its own defect is fake; these did not survive.
 
 ### End-to-end run
 
@@ -288,6 +298,8 @@ The test fixture frees the dummy main form to reach the "MainForm is NIL" state 
 3. The dialog shows the restart prompt, writes `LastStyle=Light AmethystKamri.vsf`, leaves `LastSkin=CyanDusk.vsf` untouched, and the running app **keeps the old skin** — no live `SetStyle`.
 4. Restart → the new skin is active.
 5. Open the main menu (real `SC_KEYMENU` path, so the styled `TMainMenuBarStyleHook` paints) → no AV; the app then closed cleanly.
+
+The beta path (marker file `System\BetaAllowChangeSkin` beside the demo) was run on 2026-12-01 with posted window messages, no Autopilot: 3 skin changes without a restart, each from the selector opened by a click on the main menu, then one more menu click and a close through the main form. Once with the menu opened by a mouse message, once through `SC_KEYMENU`, once with 4 changes to and from "Windows default theme": no access violation, no FastMM log, the new skin on screen. The same scenario with a `SetStyle` inside the dialog crashes when other data takes the freed memory. All runs: `ToDo\T67 - Live skin change without menu crash\Result.md`.
 
 ## 9. Fixed while writing this file (2026-08-06)
 

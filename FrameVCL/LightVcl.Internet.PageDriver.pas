@@ -55,6 +55,28 @@ UNIT LightVcl.Internet.PageDriver;
      The destructor turns auto-attach off: "When turned off, automatically detaches from all currently attached targets" (Target.pdl, setAutoAttach), so no new target waits for a driver that is gone.
      An empty UserAgentOverride sends nothing; it does not undo an override sent before.
 
+   DOCUMENT SCRIPT (opt-in; off by default)
+     DocumentScript holds JavaScript that the browser runs in every new document before the document's own first script, through ICoreWebView2.AddScriptToExecuteOnDocumentCreated:
+     it "runs on all top-level document and child frame page navigations", "after the global object has been created, but before the HTML document has been parsed"
+     (https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2, saved in
+     c:\Projects\Projects AI\Social Robot\Issues\Bot detection - measurements\Sources E\02_learn.microsoft.com_en-us_microsoft-edge_webview2_reference_win32_icorewebview2.txt).
+     Run registers it before the user-agent override and before the first step, and waits for the browser's answer. A failure fails the run with StepDocumentScript.
+     It is registered once per value: a changed DocumentScript is added beside the script registered before, which stays.
+     Measured in WebView2 158 with a script that deletes window.chrome.webview (c:\Projects\Projects AI\Social Robot\Issues\Bot detection - measurements\Output - T50 - probe with doc script.txt):
+     the object was gone for the page's first script, in frames made by script and read in the same task (about:blank, srcdoc), in a frame of the same site, in a frame of another site,
+     and in the page after a navigation. A worker and a service worker have no window.chrome, with or without the script. Not measured: a window the page opens (window.open).
+
+   ISOLATED WORLD
+     RunScript runs in the page's own script world (ICoreWebView2.ExecuteScript), so a script of the page can read every global it makes.
+     RunIsolated runs the script in a second script world of the same document: it sees the same DOM, and the page's scripts do not see its globals.
+     Three DevTools calls per step: Page.getFrameTree (the id of the main frame), Page.createIsolatedWorld with that frameId and a worldName
+     ("Creates an isolated world for the given frame", it answers the executionContextId), and Runtime.evaluate with that contextId and returnByValue
+     ("Specifies in which execution context to perform evaluation").
+     Protocol text: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Page.pdl and .../pdl/js_protocol.pdl, saved in
+     c:\Projects\Projects AI\Social Robot\Issues\Bot detection - measurements\Sources E\ (files 01 and 04).
+     A navigation ends the world with its document. So no context id is kept: every step asks for the world again, and after a navigation it gets a new, empty one.
+     The result is stored as RunScript stores it: a string as it is, any other value as JSON text, undefined as "null". A script that raises fails the step.
+
    ATTACH FILE
      AttachFile gives one file to a file input (input type="file"), as if a user had picked it in the file dialog. No dialog opens.
      A page script cannot fill a file input; the DevTools call DOM.setFileInputFiles can. The step sends two DevTools calls:
@@ -174,7 +196,8 @@ CONST
   BrowserStartTimeOut = 60000;             { ms for the WebView2 browser to start }
   StepBrowserStart    = 'browser start';   { the StepName that OnFailed passes when the WebView2 browser does not start }
   StepUserAgent       = 'user agent override';   { the StepName that OnFailed passes when Emulation.setUserAgentOverride or its Target.setAutoAttach fails }
-  UserAgentTimeOut    = 10000;             { ms for the answer to Emulation.setUserAgentOverride, and again to Target.setAutoAttach }
+  UserAgentTimeOut    = 10000;             { ms for the answer to Emulation.setUserAgentOverride, and again to Target.setAutoAttach and to the document script }
+  StepDocumentScript  = 'document script';   { the StepName that OnFailed passes when AddScriptToExecuteOnDocumentCreated fails }
 
 TYPE
   TClickMode  = (cmMouse,        { DevTools mouse events at the centre of the element: a real, trusted click }
@@ -199,7 +222,7 @@ TYPE
   TPageDriver = class(TObject)
   private type
     TStepKind    = (skNavigate, skWaitFor, skWaitGone, skWaitUntil, skWaitClickable, skRunScript, skReadText, skInsertText, skTypeText, skTypeKeys, skClick, skMovePointer, skPressPointer,
-                    skWheel, skPressKey, skPause, skFocus, skAttachFile, skDevTools);
+                    skWheel, skPressKey, skPause, skFocus, skAttachFile, skDevTools, skRunIsolated);
     TDelayAction = (daNone, daNextStep, daPoll, daPauseEnd, daNextCall);
 
     TDriverStep = class
@@ -243,7 +266,8 @@ TYPE
     FNavToken   : EventRegistrationToken;
     FUaSending  : Boolean;       { Emulation.setUserAgentOverride is in flight; no step runs yet }
     FUaSent     : string;        { the parameters of the last override the browser accepted }
-    FUaCall     : string;        { the DevTools method in flight while FUaSending: Emulation.setUserAgentOverride or Target.setAutoAttach }
+    FUaCall     : string;        { the call in flight while FUaSending: Emulation.setUserAgentOverride, Target.setAutoAttach or DocScriptCall }
+    FDocSent    : string;        { the DocumentScript the browser registered last. See DOCUMENT SCRIPT in the header. }
     FAttachOn   : Boolean;       { Target.setAutoAttach is on in the page session. See USER AGENT OVERRIDE in the header. }
     FAttachRecv : ICoreWebView2DevToolsProtocolEventReceiver;   { the receiver of Target.attachedToTarget; NIL until the handler is registered }
     FAttachToken: EventRegistrationToken;
@@ -267,6 +291,7 @@ TYPE
     procedure answerArrived(Ticket: Integer; ErrorCode: HResult; CONST Json: string);
 
     procedure startQueue;
+    procedure sendDocumentScript;
     procedure sendUserAgent;
     procedure userAgentAnswered(ErrorCode: HResult; CONST Json: string);
     procedure failUserAgent(CONST Info: string);
@@ -287,6 +312,8 @@ TYPE
     procedure addCall(CONST Method, Params: string; WaitMs: Integer= 0);
     procedure queueKey(CONST Key: string; WaitMs: Integer= 0);
     procedure sendNextCall;
+    procedure sendIsolatedCall(CONST Method, Params: string);
+    procedure isolatedAnswered(CONST Json: string);
     procedure insertFocused(CONST Json: string);
     procedure typeFocused(CONST Json: string);
     procedure typeKeysFocused(CONST Json: string);
@@ -312,6 +339,7 @@ TYPE
     OnFailed    : TDriverFailEvent;
     OnLog       : TDriverLogEvent;
     UserAgentOverride: string;   { the JSON parameters of Emulation.setUserAgentOverride. '' (the default) = the browser's own user agent. See USER AGENT OVERRIDE in the header. }
+    DocumentScript   : string;   { JavaScript that runs in every new document before the document's own first script. '' (the default) = none. See DOCUMENT SCRIPT in the header. }
 
     constructor Create(ABrowser: TCustomEdgeBrowser);
     destructor Destroy; override;
@@ -324,6 +352,7 @@ TYPE
     procedure WaitUntil (CONST Name, JsCondition: string; TimeOut: Integer= 15000);       { a JavaScript expression that becomes true }
     procedure WaitClickable(CONST Selector: string; TimeOut: Integer= 5000);             { the element exists, is enabled, and nothing covers its centre: a Click with cmMouse would land on it. Clicks nothing. On a time-out the reason names what covers it. }
     procedure RunScript (CONST Name, JavaScript: string; TimeOut: Integer= 10000);        { stores the unwrapped result under Name }
+    procedure RunIsolated(CONST Name, JavaScript: string; TimeOut: Integer= 10000);       { as RunScript, but in a script world of its own: the page's scripts cannot read its globals. See ISOLATED WORLD in the header. }
     procedure ReadText  (CONST Name, Selector: string; TimeOut: Integer= 10000);          { innerText of the first match, stored under Name; fails if none }
     procedure InsertText(CONST Selector, Text: string; Mode: TInsertMode= imKeyboard; TimeOut: Integer= 15000);
     procedure TypeText  (CONST Selector: string; CONST Texts: TStringDynArray; CONST PausesMs: TIntegerDynArray; TimeOut: Integer= 15000);   { imKeyboard in parts, with a pause before each part. See TYPE TEXT in the header. }
@@ -357,6 +386,8 @@ CONST
   BrowserHint = 'Is the WebView2 runtime installed, and is WebView2Loader.dll x64 beside the exe?';
   PressKeyTimeOut = 5000;
   AutoAttachMethod = 'Target.setAutoAttach';   { see USER AGENT OVERRIDE in the header }
+  DocScriptCall    = 'AddScriptToExecuteOnDocumentCreated';   { see DOCUMENT SCRIPT in the header }
+  IsolatedWorldName = 'util';   { see ISOLATED WORLD in the header. Only DevTools sees the name; it names no program. }
   AutoAttachOn     = '{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}';
   AutoAttachOff    = '{"autoAttach":false,"waitForDebuggerOnStart":false}';
 
@@ -374,8 +405,11 @@ TYPE
     destructor Destroy; override;
   end;
 
-  { One class answers both a script and a DevTools call: the two Invoke methods have the same signature (c:\Delphi\Delphi 13\source\rtl\win\Winapi.WebView2.pas lines 1859 and 1902). }
-  TAnswerHandler = class(TDriverHandler, ICoreWebView2ExecuteScriptCompletedHandler, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler)
+  { One class answers a script, a DevTools call and the registration of a document script: the three Invoke methods have the same signature
+    (c:\Delphi\Delphi 13\source\rtl\win\Winapi.WebView2.pas, ICoreWebView2ExecuteScriptCompletedHandler, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,
+    ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler). For the document script the text is the id of the script. }
+  TAnswerHandler = class(TDriverHandler, ICoreWebView2ExecuteScriptCompletedHandler, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,
+                         ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler)
   public
     function Invoke(ErrorCode: HResult; ResultJson: PWideChar): HResult; stdcall;
   end;
@@ -1208,6 +1242,12 @@ begin
 end;
 
 
+procedure TPageDriver.RunIsolated(CONST Name, JavaScript: string; TimeOut: Integer= 10000);
+begin
+  addStep(skRunIsolated, Name, JavaScript, TimeOut);
+end;
+
+
 procedure TPageDriver.ReadText(CONST Name, Selector: string; TimeOut: Integer);
 begin
   addStep(skReadText, Name, Selector, TimeOut);
@@ -1525,9 +1565,39 @@ end;
   The override call itself is sent at once; its answer arrives later, in its own handler. }
 procedure TPageDriver.startQueue;
 begin
-  if (UserAgentOverride <> '') AND ((UserAgentOverride <> FUaSent) OR NOT FAttachOn)
-  then sendUserAgent
-  else delay(0, daNextStep);
+  if (DocumentScript <> '') AND (DocumentScript <> FDocSent)
+  then sendDocumentScript   { its answer calls startQueue again }
+  else
+    if (UserAgentOverride <> '') AND ((UserAgentOverride <> FUaSent) OR NOT FAttachOn)
+    then sendUserAgent
+    else delay(0, daNextStep);
+end;
+
+
+{ DOCUMENT SCRIPT in the header. It shares the state of the user-agent override (FUaSending), because no step is current yet. }
+procedure TPageDriver.sendDocumentScript;
+VAR
+  Handler: ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler;
+  HR: HResult;
+begin
+  if FBrowser.DefaultInterface = NIL then
+    begin
+      doLog('FAILED: ' + StepDocumentScript + ': the browser has no WebView');
+      failRun(StepDocumentScript, 'the browser has no WebView');
+      EXIT;
+    end;
+
+  FUaSending:= TRUE;
+  FUaCall   := DocScriptCall;
+  FStepStart:= GetTickCount64;
+  Inc(FTicket);
+  doLog('Registering the document script (' + IntToStr(Length(DocumentScript)) + ' characters)');
+  restartTimer(FStepTimer, UserAgentTimeOut);
+
+  Handler:= TAnswerHandler.Create(Self, FTicket);   { held in a variable, never passed as a temporary }
+  HR:= FBrowser.DefaultInterface.AddScriptToExecuteOnDocumentCreated(PWideChar(DocumentScript), Handler);
+  if Winapi.Windows.Failed(HR)
+  then failUserAgent(DocScriptCall + ' was refused. HRESULT $' + IntToHex(HR, 8));
 end;
 
 
@@ -1569,6 +1639,16 @@ begin
       EXIT;
     end;
 
+  if FUaCall = DocScriptCall then
+    begin
+      FDocSent  := DocumentScript;
+      FUaSending:= FALSE;
+      Inc(FTicket);
+      doLog('The document script is registered after ' + elapsedMs + ' ms. Its id: ' + Json);
+      startQueue;   { the user-agent override, or the first step }
+      EXIT;
+    end;
+
   if FUaCall = AutoAttachMethod then
     begin
       FAttachOn:= TRUE;
@@ -1592,10 +1672,14 @@ end;
 
 
 procedure TPageDriver.failUserAgent(CONST Info: string);
+VAR StepName: string;
 begin
+  if FUaCall = DocScriptCall
+  then StepName:= StepDocumentScript
+  else StepName:= StepUserAgent;
   FUaSending:= FALSE;
-  doLog('FAILED: ' + StepUserAgent + ': ' + Info);
-  failRun(StepUserAgent, Info);
+  doLog('FAILED: ' + StepName + ': ' + Info);
+  failRun(StepName, Info);
 end;
 
 
@@ -1876,6 +1960,7 @@ begin
                     addCall(Step.Target, Step.Text);
                     sendNextCall;
                   end;
+    skRunIsolated: sendIsolatedCall('Page.getFrameTree', '{}');
   end;
 end;
 
@@ -1990,6 +2075,88 @@ begin
 end;
 
 
+{ One DevTools call of a RunIsolated step, whose answer isolatedAnswered reads (sendNextCall drops its answers) }
+procedure TPageDriver.sendIsolatedCall(CONST Method, Params: string);
+VAR
+  Handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
+  HR: HResult;
+begin
+  FLastCall:= Method + ' ' + Copy(Params, 1, 200);
+
+  if FBrowser.DefaultInterface = NIL then
+    begin
+      failStep('the browser has no WebView');
+      EXIT;
+    end;
+
+  Handler:= TAnswerHandler.Create(Self, FTicket);   { held in a variable, never passed as a temporary }
+  HR:= FBrowser.DefaultInterface.CallDevToolsProtocolMethod(PWideChar(Method), PWideChar(Params), Handler);
+  if Winapi.Windows.Failed(HR)
+  then failStep('CallDevToolsProtocolMethod refused ' + FLastCall + '. HRESULT $' + IntToHex(HR, 8));
+end;
+
+
+{ ISOLATED WORLD in the header. FPhase 0: Page.getFrameTree answered, 1: Page.createIsolatedWorld answered, 2: Runtime.evaluate answered. }
+procedure TPageDriver.isolatedAnswered(CONST Json: string);
+VAR
+  Value, Inner: TJSONValue;
+  FrameId, Text: string;
+  ContextId: Integer;
+begin
+  Value:= TJSONObject.ParseJSONValue(Json);
+  TRY
+    if NOT (Value is TJSONObject) then
+      begin
+        failStep('the answer to ' + FLastCall + ' is not a JSON object: ' + Copy(Json, 1, 300));
+        EXIT;
+      end;
+
+    case FPhase of
+      0: begin
+           if NOT Value.TryGetValue<string>('frameTree.frame.id', FrameId) OR (FrameId = '') then
+             begin
+               failStep('Page.getFrameTree gave no frame id: ' + Copy(Json, 1, 300));
+               EXIT;
+             end;
+           FPhase:= 1;
+           sendIsolatedCall('Page.createIsolatedWorld', '{"frameId":' + JsString(FrameId) + ',"worldName":' + JsString(IsolatedWorldName) + '}');
+         end;
+
+      1: begin
+           if NOT Value.TryGetValue<Integer>('executionContextId', ContextId) then
+             begin
+               failStep('Page.createIsolatedWorld gave no executionContextId: ' + Copy(Json, 1, 300));
+               EXIT;
+             end;
+           FPhase:= 2;
+           sendIsolatedCall('Runtime.evaluate', '{"expression":' + JsString(current.Target) + ',"contextId":' + IntToStr(ContextId) + ',"returnByValue":true}');
+         end;
+
+      2: begin
+           if TJSONObject(Value).GetValue('exceptionDetails') <> NIL then
+             begin
+               failStep('the script raised in the isolated world: ' + Copy(Json, 1, 400));
+               EXIT;
+             end;
+           Inner:= TJSONObject(Value).FindValue('result.value');
+           if Inner = NIL
+           then Text:= 'null'            { undefined: as ExecuteScript answers it }
+           else
+             if Inner is TJSONString
+             then Text:= TJSONString(Inner).Value
+             else Text:= Inner.ToJSON;
+           FResults.AddOrSetValue(current.Name, Text);
+           finishStep;
+         end;
+    else
+      Assert(FALSE, 'isolatedAnswered: no such phase');
+    end;
+  FINALLY
+    FreeAndNil(Value);
+  END;
+end;
+
+
 { Every script and DevTools answer of the current step lands here. }
 procedure TPageDriver.answerArrived(Ticket: Integer; ErrorCode: HResult; CONST Json: string);
 VAR
@@ -2100,6 +2267,9 @@ begin
     skPressKey,
     skDevTools:
       sendNextCall;
+
+    skRunIsolated:
+      isolatedAnswered(Json);
 
     skFocus:
       begin

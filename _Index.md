@@ -3212,7 +3212,7 @@ procedure SetFieldValue (aForm: IHTMLFormElement; const fieldName: string; const
 function GetFormByNumber (Document: IHTMLDocument2; formNumber: integer): IHTMLFormElement;
 ```
 
-## LightVcl.Internet.PageDriver (66)
+## LightVcl.Internet.PageDriver (70)
 
 ```pascal
 function addStep(Kind: TStepKind; CONST Name, Target: string; TimeOut: Integer): TDriverStep;
@@ -3228,6 +3228,10 @@ procedure startQueue;
 procedure sendUserAgent;
 procedure userAgentAnswered(ErrorCode: HResult; CONST Json: string);
 procedure failUserAgent(CONST Info: string);
+procedure sendAutoAttach;
+procedure targetAttached(CONST Json: string);
+procedure sendToSession(CONST WebView11: ICoreWebView2_11; CONST SessionId, What, Method, Params: string);
+procedure sessionAnswered(CONST Method, What: string; ErrorCode: HResult; CONST Json: string);
 procedure delay(Ms: Integer; Action: TDelayAction);
 procedure delayFire(Sender: TObject);
 procedure stepTimeOut(Sender: TObject);
@@ -4258,7 +4262,7 @@ procedure Change; override;
 procedure Register;
 ```
 
-## LightVcl.Visual.SvgSpeedButton (28)
+## LightVcl.Visual.SvgSpeedButton (29)
 
 ```pascal
 procedure SetSvgText(CONST Value: string);
@@ -4287,6 +4291,7 @@ function StyleToolButtonColor(Control: TControl = NIL): TColor;
 function StyleButtonGlyphColor(Control: TControl = NIL): TColor;
 function GlyphOutlineColor(GlyphColor: TColor): TColor;
 procedure SvgToImageList(ImageList: TCustomImageList; Index: Integer; CONST SvgText: string; Color: TColor; OutlineColor: TColor = clNone);
+procedure SvgPairToImageList(ImageList: TCustomImageList; Index: Integer; CONST BackSvg: string; BackColor: TColor; CONST FrontSvg: string; FrontColor: TColor);
 procedure SetButtonSvg(Button: TButton; CONST SvgText: string; Color: TColor; GlyphSize: Integer = 0; OutlineColor: TColor = clNone);
 procedure Register;
 ```
@@ -4388,4 +4393,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3174 public routines across 241 units._
+_3179 public routines across 241 units._

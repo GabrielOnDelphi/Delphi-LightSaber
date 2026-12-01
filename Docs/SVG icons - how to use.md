@@ -75,6 +75,7 @@ BioniX creates these buttons in code, not in the DFM: a bad `SvgText` stored in 
 | Target | Routine |
 |---|---|
 | A `TImageList` (menus, `TToolBar`, `TActionList`) | `SvgToImageList(ImageList, Index, SvgText, Color, OutlineColor)`. The list must have `ColorDepth = cd32Bit`. The picture is drawn at `Min(Width, Height)` of the list and centred. `Index < Count` replaces that picture, `Index = Count` appends one, any other index raises `ESvgRenderError`. |
+| A `TImageList`, two colours (a brand logo: white sign on a coloured tile) | `SvgPairToImageList(ImageList, Index, BackSvg, BackColor, FrontSvg, FrontColor)`. Draws FrontSvg over BackSvg, each in its own fixed colour, no outline. Same list and index rules as `SvgToImageList`. BioniX draws its Reddit and X buttons with it (`ApplySvgIcons` in `BxSvgIcons.pas`), white on the Facebook blue `#4166B2`. The one exception to rule 1: a brand logo keeps a fixed colour, whatever the skin. |
 | A `TButton` | `SetButtonSvg(Button, SvgText, Color, GlyphSize, OutlineColor)`. Creates an image list owned by the button: picture 0 is the glyph (`ImageIndex`), picture 1 the same glyph at 40 % (`DisabledImageIndex`). `GlyphSize` 0 = 64 % of the smaller button side. A second call replaces both pictures. Raises when the button already uses an image list that `SetButtonSvg` did not create. |
 | A bitmap of your own | `RenderSvgGlyph(ParseSvg(SvgText), Size, Color, OutlineColor)` returns a `pf32bit` bitmap with premultiplied alpha. The caller frees it. |
 
