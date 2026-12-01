@@ -141,7 +141,7 @@ The old workaround (`Application.ProcessMessages` + `BringToFront`) does not wor
 - Fix 2 — `TfrmSkinRes.ReassertZOrder` (`FrameVCL\FormSkinsRes.pas:212-217`): `HWND_TOPMOST` then `HWND_NOTOPMOST` forces Windows to recompute z-order, then `SetForegroundWindow` restores focus.
 - Fix 3 — the `DefWinTheme` branch (`SetStyle('Windows')`) also recreates handles and originally had no z-order repair. It now calls `ReassertZOrder` too (`FrameVCL\FormSkinsRes.pas:236`).
 
-In `FormSkinsDisk` this can no longer fire at all: that dialog never calls `SetStyle` (see BUG 5), and `LoadLastStyle` runs before any form exists. `PopupMode = pmAuto` is kept there as a legacy precaution.
+In `FormSkinsDisk` this fires only on the beta path (`applyStyleLive`, see BUG 5), which repeats Fix 2 inline. `LoadLastStyle` runs before any form exists. `PopupMode = pmAuto` is kept there too.
 
 Source: https://blogs.embarcadero.com/popupmode-and-popupparent/
 
@@ -174,7 +174,9 @@ Once a main form owning a `TMainMenu` exists, **every** `SetStyle` leaks a `TMai
 Two mitigations, and only these two work:
 
 1. **Load the style before the main form exists** — `LoadLastStyle` runs before `CreateMainForm`, so no `TMainMenuBarStyleHook` exists yet. The startup `SetStyle` is safe.
-2. **Never call `SetStyle` at runtime.** `TfrmStyleDisk.lBoxClick` only writes the choice to the INI and tells the user to close and reopen the app (`FrameVCL\FormSkinsDisk.pas:266-279`). Same UX as HeidiSQL #465.
+2. **Never call `SetStyle` at runtime.** `TfrmStyleDisk.lBoxClick` only writes the choice to the INI and tells the user to close and reopen the app. Same UX as HeidiSQL #465.
+
+**The one deliberate exception: beta testers.** When the marker file `AppSysDir\BetaAllowChangeSkin` exists (for BioniX: `C:\Projects\BioniX\SourceCode\System\BetaAllowChangeSkin`), `lBoxClick` calls `TfrmStyleDisk.applyStyleLive`. It applies the style at once, repairs the dialog's z-order (BUG 1) and shows a warning that the main menu may crash on the next click. BUG 5 is NOT fixed on this path: it is accepted, for testers who want to compare skins fast. Never ship the marker file in an installer.
 
 Auto-restart via `AppData.Restart` was **rejected**: it races the host app's window-based single-instance check. `FindWindow` on the class name still finds the dying window during finalization, so the new instance resurrects the old one and exits.
 
@@ -270,6 +272,7 @@ They cover, per unit:
 - graceful degradation — missing file, invalid file, `DefWinTheme`, empty INI + empty default;
 - `TStyleManager.ActiveStyle.Name` actually changing after a successful load — the assertion that proves the style was applied, not merely that no exception fired;
 - the selector writing the INI and **not** applying the style live — the BUG 5 regression net;
+- with the beta marker file `BetaAllowChangeSkin`, the selector applying the style live (run with no main form, so no menu hook can leak);
 - the selector preselecting the configured skin (see §9).
 
 The test fixture frees the dummy main form to reach the "MainForm is NIL" state and recreates it afterwards; `TApplication.ControlDestroyed` clears `FMainForm` on destruction (`Vcl.Forms.pas:12477-12479`), which is what makes that possible. For the same reason the test project must NOT free its own main form (`UnitTesting\Tests_LightVcl.Forms.dpr` — `Application` owns it and frees it at shutdown).
