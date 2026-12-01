@@ -1,7 +1,7 @@
 UNIT LightVcl.Visual.SvgSpeedButton;
 
 {=============================================================================================================
-   2026.10.30
+   2026.12.01
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    TLightSvgSpeedButton - a TSpeedButton that draws a solid one-colour SVG icon on top of its face.
@@ -53,6 +53,8 @@ UNIT LightVcl.Visual.SvgSpeedButton;
                         light highlight bar. An image list holds one picture per index, so there is no hot colour.
                         Wrap many calls in ImageList.BeginUpdate / EndUpdate: every call fires OnChange.
                           SvgToImageList(imgList, 5, SvgText, Color, clBlack);
+     SvgPairToImageList - the same, in two colours: one SVG drawn over another (a white sign on a blue tile).
+                          SvgPairToImageList(imgList, 5, SvgTile, $B26641, SvgSign, clWhite);
      SetButtonSvg     - gives a TButton an SVG picture, in an image list that the button owns: picture 0 is the
                         glyph (ImageIndex), picture 1 the same glyph at 40% opacity (DisabledImageIndex), the
                         disabled look of TLightSvgSpeedButton. A second call replaces both pictures.
@@ -154,6 +156,10 @@ function GlyphOutlineColor(GlyphColor: TColor): TColor;
 { Draws SvgText into picture Index of ImageList (cd32Bit only), fitted into Min(Width, Height) and centred.
   Index < Count replaces the picture, Index = Count appends one. OutlineColor: see RenderSvgGlyph. }
 procedure SvgToImageList(ImageList: TCustomImageList; Index: Integer; CONST SvgText: string; Color: TColor; OutlineColor: TColor = clNone);
+
+{ A two-colour picture for SvgToImageList's Index: FrontSvg in FrontColor drawn over BackSvg in BackColor, both fitted into
+  the same square. For a brand logo: a white sign (FrontSvg) on a coloured tile (BackSvg). No outline. }
+procedure SvgPairToImageList(ImageList: TCustomImageList; Index: Integer; CONST BackSvg: string; BackColor: TColor; CONST FrontSvg: string; FrontColor: TColor);
 
 { Shows SvgText on Button, from a cd32Bit image list owned by the button: picture 0 normal, picture 1 at 40% opacity
   for the disabled state. GlyphSize 0 = 64% of the smaller button side. OutlineColor: see RenderSvgGlyph. }
@@ -768,59 +774,110 @@ TYPE
   TSvgButtonImageList = class(TImageList);
 
 
-{ Opacity scales the alpha of every pixel: 255 = as drawn, DefaultDisabledOpacity = the disabled look of TLightSvgSpeedButton }
-procedure SvgImageToImageList(ImageList: TCustomImageList; Index: Integer; CONST Img: TSvgImage; Color: TColor; Opacity: Byte = 255; OutlineColor: TColor = clNone);
-VAR
-  Glyph, Frame: TBitmap;
-  Side, OffX, OffY, x, y: Integer;
-  Px: PByte;
+{ Checks ImageList and Index for SvgToImageList and SvgPairToImageList. Returns the glyph side: Min(Width, Height). }
+function imageListSide(ImageList: TCustomImageList; Index: Integer): Integer;
 begin
   if ImageList = NIL then raise ESvgRenderError.Create('SvgToImageList: ImageList is NIL');
   if ImageList.ColorDepth <> cd32Bit
   then raise ESvgRenderError.Create('SvgToImageList: ' + ImageList.Name + ' must have ColorDepth = cd32Bit. Without an alpha channel the picture would be a solid square.');
   if (Index < 0) OR (Index > ImageList.Count)
   then raise ESvgRenderError.Create('SvgToImageList: Index ' + IntToStr(Index) + ' is outside 0..' + IntToStr(ImageList.Count) + ' (Count = ' + IntToStr(ImageList.Count) + ')');
+  Result:= Min(ImageList.Width, ImageList.Height);
+end;
 
-  Side:= Min(ImageList.Width, ImageList.Height);
-  Glyph:= RenderSvgGlyph(Img, Side, Color, OutlineColor);
+
+{ Puts Glyph (premultiplied, imageListSide square) centred into picture Index of ImageList.
+  Opacity scales the alpha of every pixel: 255 = as drawn, DefaultDisabledOpacity = the disabled look of TLightSvgSpeedButton }
+procedure glyphToImageList(ImageList: TCustomImageList; Index: Integer; Glyph: TBitmap; Opacity: Byte);
+VAR
+  Frame: TBitmap;
+  Side, OffX, OffY, x, y: Integer;
+  Px: PByte;
+begin
+  Side:= Glyph.Width;
+  Frame:= TBitmap.Create;
   try
-    Frame:= TBitmap.Create;
-    try
-      Frame.PixelFormat:= pf32bit;
-      Frame.SetSize(ImageList.Width, ImageList.Height);
-      Frame.AlphaFormat:= afPremultiplied;
+    Frame.PixelFormat:= pf32bit;
+    Frame.SetSize(ImageList.Width, ImageList.Height);
+    Frame.AlphaFormat:= afPremultiplied;
+    for y:= 0 to Frame.Height - 1 do
+      FillChar(Frame.ScanLine[y]^, Frame.Width * 4, 0);
+
+    { # Glyph in the centre of the frame }
+    OffX:= (Frame.Width  - Side) DIV 2;
+    OffY:= (Frame.Height - Side) DIV 2;
+    for y:= 0 to Side - 1 do
+      Move(Glyph.ScanLine[y]^, (PByte(Frame.ScanLine[OffY + y]) + OffX * 4)^, Side * 4);
+
+    { # Opacity. The pixels are premultiplied, so all four bytes scale together. }
+    if Opacity < 255 then
       for y:= 0 to Frame.Height - 1 do
-        FillChar(Frame.ScanLine[y]^, Frame.Width * 4, 0);
+        begin
+          Px:= Frame.ScanLine[y];
+          for x:= 0 to Frame.Width * 4 - 1 do
+            begin
+              Px^:= (Px^ * Opacity + 127) DIV 255;
+              Inc(Px);
+            end;
+        end;
 
-      { # Glyph in the centre of the frame }
-      OffX:= (Frame.Width  - Side) DIV 2;
-      OffY:= (Frame.Height - Side) DIV 2;
-      for y:= 0 to Side - 1 do
-        Move(Glyph.ScanLine[y]^, (PByte(Frame.ScanLine[OffY + y]) + OffX * 4)^, Side * 4);
+    { # Straight alpha, the form TCustomImageList.CopyImages (Vcl.ImgList.pas) hands to Add.
+        Changing to afIgnored un-premultiplies the pixels (TBitmap.SetAlphaFormat, Vcl.Graphics.pas). }
+    Frame.AlphaFormat:= afIgnored;
+    if Index = ImageList.Count
+    then ImageList.Add(Frame, NIL)
+    else ImageList.Replace(Index, Frame, NIL);
+  finally
+    FreeAndNil(Frame);
+  end;
+end;
 
-      { # Opacity. The pixels are premultiplied, so all four bytes scale together. }
-      if Opacity < 255 then
-        for y:= 0 to Frame.Height - 1 do
-          begin
-            Px:= Frame.ScanLine[y];
-            for x:= 0 to Frame.Width * 4 - 1 do
-              begin
-                Px^:= (Px^ * Opacity + 127) DIV 255;
-                Inc(Px);
-              end;
-          end;
 
-      { # Straight alpha, the form TCustomImageList.CopyImages (Vcl.ImgList.pas) hands to Add.
-          Changing to afIgnored un-premultiplies the pixels (TBitmap.SetAlphaFormat, Vcl.Graphics.pas). }
-      Frame.AlphaFormat:= afIgnored;
-      if Index = ImageList.Count
-      then ImageList.Add(Frame, NIL)
-      else ImageList.Replace(Index, Frame, NIL);
-    finally
-      FreeAndNil(Frame);
-    end;
+procedure SvgImageToImageList(ImageList: TCustomImageList; Index: Integer; CONST Img: TSvgImage; Color: TColor; Opacity: Byte = 255; OutlineColor: TColor = clNone);
+VAR Glyph: TBitmap;
+begin
+  Glyph:= RenderSvgGlyph(Img, imageListSide(ImageList, Index), Color, OutlineColor);
+  try
+    glyphToImageList(ImageList, Index, Glyph, Opacity);
   finally
     FreeAndNil(Glyph);
+  end;
+end;
+
+
+procedure SvgPairToImageList(ImageList: TCustomImageList; Index: Integer; CONST BackSvg: string; BackColor: TColor; CONST FrontSvg: string; FrontColor: TColor);
+VAR
+  Back, Front: TBitmap;
+  Side, x, y, Keep: Integer;
+  B, F: PRGBQuad;
+begin
+  Side:= imageListSide(ImageList, Index);
+  Back:= RenderSvgGlyph(ParseSvg(BackSvg), Side, BackColor);
+  try
+    Front:= RenderSvgGlyph(ParseSvg(FrontSvg), Side, FrontColor);
+    try
+      { # Front over back. Both are premultiplied: out = front + back * (255 - front alpha) / 255 }
+      for y:= 0 to Side - 1 do
+        begin
+          B:= Back.ScanLine[y];
+          F:= Front.ScanLine[y];
+          for x:= 0 to Side - 1 do
+            begin
+              Keep:= 255 - F.rgbReserved;
+              B.rgbBlue    := F.rgbBlue     + (B.rgbBlue     * Keep + 127) DIV 255;
+              B.rgbGreen   := F.rgbGreen    + (B.rgbGreen    * Keep + 127) DIV 255;
+              B.rgbRed     := F.rgbRed      + (B.rgbRed      * Keep + 127) DIV 255;
+              B.rgbReserved:= F.rgbReserved + (B.rgbReserved * Keep + 127) DIV 255;
+              Inc(B);
+              Inc(F);
+            end;
+        end;
+    finally
+      FreeAndNil(Front);
+    end;
+    glyphToImageList(ImageList, Index, Back, 255);
+  finally
+    FreeAndNil(Back);
   end;
 end;
 
