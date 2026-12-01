@@ -540,7 +540,7 @@ procedure OpenURL(const URL: string); { Opens URL in the default browser. Cross-
 Procedure CreateUrl (CONST FullFileName, sFullURL: string); { Creates an .URL file }
 ```
 
-## LightCore.IO (143)
+## LightCore.IO (144)
 
 ```pascal
 function TrailLinuxPathEx (CONST Path: string): string; { Adds / in front and at the end of the path }
@@ -647,6 +647,7 @@ function BytesToFile (CONST FileName: string; CONST Data: TBytes; CONST Overwrit
 function CopyFile (CONST SourceName, DestName: string): Boolean;
 function FileCopyQuick (CONST From_FullPath, To_DestFolder: string): boolean; { in this function you don't have to provide the full path for the second parameter but only the destination folder }
 function FileMoveTo (CONST From_FullPath, To_FullPath : string; Overwrite: Boolean= FALSE): Boolean; { Overwrite=FALSE: an existing target is not touched and the result is FALSE }
+function FileMoveReplace (CONST From_FullPath, To_FullPath : string): Boolean; { Off Windows, FileMoveTo(Overwrite=TRUE) calls it. When the move fails, an existing To_FullPath stays as it was }
 function FileMoveToDir (CONST From_FullPath, To_DestFolder: string; Overwrite: Boolean= FALSE): Boolean;
 function AtomicReplaceFile (CONST TempName, FinalName: string): Boolean; { Atomically swap an already-written TempName into FinalName — for crash-safe "write to temp then rename" saves. See body. }
 function CopyFolder (CONST FromFolder, ToFolder : String; Overwrite: Boolean= True; CONST FileType: string= '*.*'): integer; { copy a folder and all its files and subfolders }
@@ -3160,10 +3161,12 @@ function HasGrayscalePalette(const FileName: string): Boolean; overload;
 function HasGrayscalePalette(BMP: TBitmap): Boolean; overload;
 ```
 
-## LightVcl.Internet.Browser (12)
+## LightVcl.Internet.Browser (14)
 
 ```pascal
 function HookNavigation: Boolean;
+function applyUserAgent: Boolean;
+procedure errorPageRead(CONST Text: string);
 procedure BrowserCreated (Sender: TCustomEdgeBrowser; AResult: HResult);
 procedure NavigationStarting (Sender: TCustomEdgeBrowser; Args: TNavigationStartingEventArgs);
 procedure NavigationCompleted(IsSuccess: Boolean; WebErrorStatus: COREWEBVIEW2_WEB_ERROR_STATUS; HttpStatus: Integer);
@@ -3209,7 +3212,7 @@ procedure SetFieldValue (aForm: IHTMLFormElement; const fieldName: string; const
 function GetFormByNumber (Document: IHTMLDocument2; formNumber: integer): IHTMLFormElement;
 ```
 
-## LightVcl.Internet.PageDriver (55)
+## LightVcl.Internet.PageDriver (66)
 
 ```pascal
 function addStep(Kind: TStepKind; CONST Name, Target: string; TimeOut: Integer): TDriverStep;
@@ -3238,8 +3241,15 @@ procedure queueKey(CONST Key: string; WaitMs: Integer= 0);
 procedure sendNextCall;
 procedure insertFocused(CONST Json: string);
 procedure typeFocused(CONST Json: string);
+procedure typeKeysFocused(CONST Json: string);
+procedure queueKeyPart(CONST Part: string; GapMs, HoldMs: Integer);
 procedure insertAnswered(CONST Json: string);
 procedure clickLocated(CONST Json: string);
+procedure pointerLocated(CONST Json: string);
+procedure pathEnded;
+procedure startPress;
+procedure pressLocated(CONST Json: string);
+procedure wheelLocated(CONST Json: string);
 procedure startAttach;
 procedure attachLocated(CONST Json: string);
 procedure finishStep;
@@ -3257,7 +3267,11 @@ procedure RunScript (CONST Name, JavaScript: string; TimeOut: Integer= 10000); {
 procedure ReadText (CONST Name, Selector: string; TimeOut: Integer= 10000); { innerText of the first match, stored under Name; fails if none }
 procedure InsertText(CONST Selector, Text: string; Mode: TInsertMode= imKeyboard; TimeOut: Integer= 15000);
 procedure TypeText (CONST Selector: string; CONST Texts: TStringDynArray; CONST PausesMs: TIntegerDynArray; TimeOut: Integer= 15000); { imKeyboard in parts, with a pause before each part. See TYPE TEXT in the header. }
+procedure TypeKeys (CONST Selector: string; CONST Keys: TStringDynArray; CONST GapsMs, HoldsMs: TIntegerDynArray; TimeOut: Integer= 15000); { one key press per part, with a gap before it and a hold inside it. See TYPE KEYS in the header. }
 procedure Click (CONST Selector: string; Mode: TClickMode= cmMouse; TimeOut: Integer= 10000);
+procedure MovePointer (CONST Selector: string; XPermille, YPermille, BendPermille: Integer; CONST WaitsMs: TIntegerDynArray; TimeOut: Integer= 10000); { a mouse path to a point inside the element, no click. See MOVE POINTER in the header. }
+procedure PressPointer(CONST Selector: string; HoldMs: Integer; TimeOut: Integer= 10000); { press, hold, release where the last MovePointer to Selector ended. See MOVE POINTER in the header. }
+procedure Wheel (CONST DeltasY, WaitsMs: TIntegerDynArray; TimeOut: Integer= 10000); { mouse wheel turns at the pointer's place, no move, no click. See WHEEL in the header. }
 procedure Focus (CONST Selector: string; TimeOut: Integer= 10000); { focuses the first match and puts the caret at its end; fails if none }
 procedure PressKey (CONST Key: string); { 'Enter', 'Escape', 'Tab', 'Backspace', 'SelectAll' (Ctrl+A) - sent to the focused element through Input.dispatchKeyEvent. Another key raises EArgumentException. }
 procedure AttachFile(CONST Selector, FilePath: string; TimeOut: Integer= 10000); { gives the file to the ONE file input that matches Selector, hidden or not; fails if none or more than one match, or if the file does not exist. See ATTACH FILE in the header. }
@@ -4374,4 +4388,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3160 public routines across 241 units._
+_3174 public routines across 241 units._
