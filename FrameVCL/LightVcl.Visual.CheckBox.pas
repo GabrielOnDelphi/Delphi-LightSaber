@@ -121,7 +121,9 @@ begin
     TRY
       Canvas.Handle:= DC;
       Canvas.Font:= Font;
-      DPI:= GetDeviceCaps(DC, LOGPIXELSX);
+      { The DPI the control is scaled to. VCL sets Font.PixelsPerInch when it scales the control (TFont.ChangeScale).
+        Not GetDeviceCaps(DC, LOGPIXELSX): the desktop DC gives the system DPI, so on a monitor with another scale (per-monitor v2) the glyph was measured at the wrong size and the text was cut. }
+      DPI:= Font.PixelsPerInch;
       CheckWidth:= GetSysCheckWidth(DPI) + MulDiv(GLYPH_GAP, DPI, 96);
       Width:= Canvas.TextWidth(Caption) + CheckWidth;
     FINALLY
