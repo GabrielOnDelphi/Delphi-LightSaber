@@ -1,11 +1,11 @@
 UNIT LightVcl.Internet.PageDriver;
 
 {=============================================================================================================
-   2026.11.20
+   2026.12.01
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Drives ONE web page in a TEdgeBrowser (WebView2) through a queue of steps:
-   open an address, wait for an element, type text into it, click it, read text, run a script, give a file to a file input.
+   open an address, wait for an element, type text into it, click it, turn the mouse wheel, read text, run a script, give a file to a file input.
    It knows no site. The caller (a "recipe") holds the addresses and the CSS selectors of its own site.
    First user: c:\Projects\Projects AI\Social Robot\ (posts to X.com).
    Design: c:\Projects\Projects AI\Social Robot\Issues\Social Robot - design.md, section 5.
@@ -22,7 +22,7 @@ UNIT LightVcl.Internet.PageDriver;
           Driver.Run;
      4. Exactly one OnDone or one OnFailed follows.
         OnFailed names the step that failed and why. A browser that does not start fails with the step name StepBrowserStart.
-        A user-agent override that the browser refuses fails with the step name StepUserAgent (see USER AGENT OVERRIDE).
+        A user-agent override (or its auto-attach) that the browser refuses fails with the step name StepUserAgent (see USER AGENT OVERRIDE).
         ResultOf(Name) returns what a RunScript or ReadText step stored - also after a failure, until Clear.
      5. Free the driver BEFORE the browser (FormPreRelease is the place). The destructor unhooks the driver from the browser.
 
@@ -34,11 +34,25 @@ UNIT LightVcl.Internet.PageDriver;
      UserAgentOverride holds the JSON parameters of the DevTools call Emulation.setUserAgentOverride: userAgent, and optionally acceptLanguage, platform, userAgentMetadata.
      Definition: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Emulation.pdl (saved in c:\Projects\Projects AI\Social Robot\Sources\cdp-Emulation.pdl\).
      "userAgentMetadata must be set for Client Hint headers to be sent" (same file), so a caller that changes the brand list sets it.
-     Run sends the call before the first step whenever UserAgentOverride differs from the parameters sent last, then runs the steps.
+     Run sends the call before the first step whenever UserAgentOverride differs from the parameters sent last (or the auto-attach below is not on yet), then runs the steps.
      A queue with no steps only sends the call, so a caller can apply the override before it adds its first Navigate.
-     Measured in WebView2 157 (c:\Projects\Projects AI\Social Robot\Temp\fix note - L2 bot detection.md): the override holds for later navigations, also to another site, and for dedicated workers.
+     Measured in WebView2 157 (c:\Projects\Projects AI\Social Robot\Issues\Bot detection.md, section 2.4): the override of the page session holds for later navigations, also to another site, and for dedicated workers.
      It does NOT reach a service worker or a frame of another site (an iframe from another host): both keep the browser's own values, in script and in the headers of their own requests.
-     [UNVERIFIED: that attaching to those targets (Target.setAutoAttach) and sending the override in their sessions would cover them.]
+     So, after the first override, the driver turns on Target.setAutoAttach (autoAttach, waitForDebuggerOnStart and flatten all true) in the page session.
+     The browser then pauses each related target (a worker, a service worker, a frame of another site) and sends the event Target.attachedToTarget with a DevTools session of the target's own.
+     In that session the driver sends, one right after the other, Emulation.setUserAgentOverride and Network.setUserAgentOverride (both with the parameters the page got),
+     Target.setAutoAttach (for the targets of that target) and Runtime.runIfWaitingForDebugger, through ICoreWebView2_11.CallDevToolsProtocolMethodForSession.
+     Definitions: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Target.pdl (setAutoAttach, attachedToTarget)
+     and https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_11, both saved in c:\Projects\Projects AI\Social Robot\ToDo\T2 - Bot detection countermeasures\Sources\D7\.
+     Measured in WebView2 158 with SocialRobot.exe --probe on a local test server (c:\Projects\Projects AI\Social Robot\Issues\Bot detection.md, section 8, proposal 5):
+     dedicated workers, a service worker and a frame of another site were attached and resumed, also after a navigation,
+     and then showed the override where they showed "Microsoft Edge WebView2" without it: the service worker in script (its own request carried no sec-ch-ua), the frame in script and in sec-ch-ua.
+     Not measured: a target inside an attached target (a worker of a frame of another site), and the auto-attach off in the destructor.
+     Which of the two override calls a service worker needs was not measured; both are sent.
+     A target waits paused until the UI thread handles its event, because the event handler runs on the UI thread.
+     A change of UserAgentOverride reaches the page and each target attached after it; a target attached before it keeps the parameters it got.
+     A failed Target.setAutoAttach in the page session fails the run with StepUserAgent; a failed call in the session of a target is only logged.
+     The destructor turns auto-attach off: "When turned off, automatically detaches from all currently attached targets" (Target.pdl, setAutoAttach), so no new target waits for a driver that is gone.
      An empty UserAgentOverride sends nothing; it does not undo an override sent before.
 
    ATTACH FILE
@@ -59,7 +73,7 @@ UNIT LightVcl.Internet.PageDriver;
      opened a visible #32770 window "Open" of msedgewebview2.exe. So such a caller sends InterceptFileChooser(TRUE) before that click and InterceptFileChooser(FALSE) when it is done.
      Page.setInterceptFileChooserDialog: "When file chooser interception is enabled, native file chooser dialog is not shown. Instead, a protocol event Page.fileChooserOpened is emitted."
      (https://chromedevtools.github.io/devtools-protocol/tot/Page/, saved in c:\Projects\Projects AI\Social Robot\Sources\cdp pages\02_chromedevtools.github.io_devtools-protocol_tot_Page.txt line 372).
-     The driver receives no DevTools event; the event is not needed, because AttachFile sets the files itself.
+     The driver does not listen for Page.fileChooserOpened; the event is not needed, because AttachFile sets the files itself.
 
    WAIT CLICKABLE
      Click with cmMouse sends its mouse events only after a hit test: document.elementFromPoint at the centre of the element must be the element or inside it.
@@ -71,7 +85,48 @@ UNIT LightVcl.Internet.PageDriver;
      TypeText types like InsertText with imKeyboard (focus the element, caret at its end, Input.insertText), but in parts, and waits PausesMs[i] before part i.
      A part that is exactly LF (#10) is an Enter key press; any other part that holds a CR or a LF raises EArgumentException when the step is added.
      The caller makes the parts and the pauses (Social Robot: c:\Projects\Projects AI\Social Robot\SocialRobot.Timing.pas). The step does not check the text that arrived: the caller reads it back.
-     The waits run on the delay timer between two DevTools calls of the same step, so the step's TimeOut must cover their sum: TypeText adds the sum to the TimeOut it is given.
+     The waits run on the delay timer between two DevTools calls of the same step, so the step's TimeOut must cover their sum: TypeText adds the sum to the TimeOut it is given,
+     and KeyCallMs per DevTools call (1 per part, 2 per Enter) and TimerTickMs per wait above 0, as TypeKeys does.
+
+   TYPE KEYS (and InsertText with imKeyPress)
+     TypeKeys presses one key per character, as a typist does: Input.dispatchKeyEvent keyDown, then keyUp, so the page gets keydown, keypress, beforeinput, input and keyup.
+     Keys[i] is exactly LF (an Enter key press), or one character, or one surrogate pair (an emoji), or a longer text with no line break.
+     A character that a key of a US keyboard types is pressed; an upper-case letter or a shifted symbol is pressed with Shift held around it.
+     Any other part (an emoji, a letter with an accent, a longer text) goes in with one Input.insertText, as Puppeteer's Keyboard.type does for a character that is no key.
+     The wait GapsMs[i] comes before the part, HoldsMs[i] between its key-down and its key-up. A part that goes in with Input.insertText has no hold.
+     InsertText with imKeyPress presses the same keys with no waits at all.
+     The key table and the fields of each event follow Puppeteer, saved in c:\Projects\Projects AI\Social Robot\ToDo\T2 - Bot detection countermeasures\Sources\:
+       01_raw.githubusercontent.com_puppeteer_puppeteer_main_packages_puppeteer-core_src_common_USKeyboardLayo.txt (the US layout: Space line 343, Digit0-9 lines 437-446, KeyA-Z lines 447-472, punctuation lines 543-554, ShiftLeft line 322),
+       02_raw.githubusercontent.com_puppeteer_puppeteer_main_packages_puppeteer-core_src_cdp_Input.ts.txt (CdpKeyboard: keyDown lines 70-82, Shift sets modifiers bit 8 before its own keyDown line 67, keyUp lines 160-168, Input.insertText line 172).
+     Two departures from Puppeteer: * + - / are typed on the main keys (Digit8 and Equal with Shift, Minus, Slash), not on the numpad (Puppeteer lines 595-598),
+     and a shifted character gets a Shift press around it, where Puppeteer's type() sends 'A' with modifiers 0.
+     Each part costs DevTools calls (2 per key, 4 per shifted key, 1 per Input.insertText), and a wait above 0 runs on a TTimer, which fires only on a tick of the system timer.
+     So the step's time-out is the TimeOut given + the waits + KeyCallMs per call + TimerTickMs per wait above 0.
+
+   MOVE POINTER and PRESS POINTER (a click in two steps, as a hand makes it)
+     MovePointer moves the mouse along a curved path to a point inside the element, and clicks nothing.
+     The point is given in 1/1000 of the element's width and height (500,500 is the centre). The step scrolls the element to the centre, checks that it is enabled,
+     and hit-tests THAT point (document.elementFromPoint must be the element or inside it), before any mouse event.
+     The path starts where the last mouse event of this driver went (MovePointer or Click with cmMouse); before the first one, at the centre of the viewport.
+     It is a quadratic curve whose control point lies BendPermille/1000 of the path's length beside the middle of the straight line;
+     the points are spaced by smoothstep (3t^2 - 2t^3), so the pointer speeds up and slows down. The last point is the target point itself.
+     WaitsMs[i] comes before point i. A point that rounds to the pixel of the point sent before it is not sent; its wait goes to the next point sent.
+     PressPointer then presses the left button at the point where the last MovePointer to the SAME selector ended, holds it HoldMs, and releases it.
+     It does not scroll and sends no mouse move: it hit-tests that point again (and checks that the element is enabled), and fails, pressing nothing,
+     when the point is covered, when no MovePointer to that selector ended since the last Navigate, or when a Click with cmMouse moved the pointer or a Wheel scrolled the page since.
+     So a caller can move the pointer before its last checks and press later, on the same point, with no jump of the pointer between.
+     The fields of the three mouse events follow Puppeteer's CdpMouse (the file 02_... named in TYPE KEYS: move lines 304-323, down lines 328-349, up lines 353-374).
+     The time-outs grow as in TYPE KEYS: KeyCallMs per call and TimerTickMs per wait above 0.
+
+   WHEEL (turns of the mouse wheel, as a hand scrolls a page)
+     Wheel sends one Input.dispatchMouseEvent of type mouseWheel per entry of DeltasY, WaitsMs[i] before entry i, with deltaX 0.
+     DeltasY are CSS pixels ("Y delta in CSS pixels for mouse wheel event", c:\Projects\Projects AI\Social Robot\Sources\cdp-Input.pdl lines 200-203); a positive delta scrolls down.
+     Every event goes to the pointer's place: where the last mouse event of this driver went (MovePointer, Click with cmMouse, Wheel), as Puppeteer's CdpMouse.wheel
+     sends it at its own position (the file 02_... named in TYPE KEYS, lines 407-421, whose fields it sends too). Before the first mouse event it is the centre of the viewport,
+     which then becomes the pointer's place. A place outside the viewport is moved to its nearest edge. The step sends no mouse move and clicks nothing.
+     It scrolls whatever the page scrolls under that point; the caller reads the result with a script of its own.
+     A wheel ends the place PressPointer may press on, because the page moved under the pointer: a press needs a new MovePointer after it.
+     The time-out grows as in TYPE KEYS: KeyCallMs per call and TimerTickMs per wait above 0.
 
    ------------------------------------------------------------------------------------------------------
    TRAPS
@@ -105,7 +160,7 @@ UNIT LightVcl.Internet.PageDriver;
 
    The DevTools commands and their parameters: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Input.pdl
    (saved as c:\Projects\Projects AI\Social Robot\Sources\cdp-Input.pdl).
-   The values sent for Enter, Escape and Tab follow Puppeteer [UNVERIFIED: from memory of Puppeteer's keyboard layout, not read from its source].
+   The values sent for Enter, Escape, Tab and Backspace follow Puppeteer's US layout (the file named in TYPE KEYS, lines 319, 340, 303, 302).
 =============================================================================================================}
 
 INTERFACE
@@ -118,19 +173,22 @@ CONST
   DefaultPollInterval = 250;               { ms between two checks of a wait step }
   BrowserStartTimeOut = 60000;             { ms for the WebView2 browser to start }
   StepBrowserStart    = 'browser start';   { the StepName that OnFailed passes when the WebView2 browser does not start }
-  StepUserAgent       = 'user agent override';   { the StepName that OnFailed passes when Emulation.setUserAgentOverride fails }
-  UserAgentTimeOut    = 10000;             { ms for the answer to Emulation.setUserAgentOverride }
+  StepUserAgent       = 'user agent override';   { the StepName that OnFailed passes when Emulation.setUserAgentOverride or its Target.setAutoAttach fails }
+  UserAgentTimeOut    = 10000;             { ms for the answer to Emulation.setUserAgentOverride, and again to Target.setAutoAttach }
 
 TYPE
   TClickMode  = (cmMouse,        { DevTools mouse events at the centre of the element: a real, trusted click }
                  cmScript);      { element.click() in JavaScript }
   TInsertMode = (imKeyboard,     { focus the element, then Input.insertText line by line and an Enter key press between lines }
                  imExecCommand,  { document.execCommand('insertText') line by line, insertParagraph between lines }
-                 imPaste);       { a synthetic paste event that carries the text in a DataTransfer object. The system clipboard is never touched. }
+                 imPaste,        { a synthetic paste event that carries the text in a DataTransfer object. The system clipboard is never touched. }
+                 imKeyPress);    { focus the element, then one key press per character; Input.insertText for a character that no key types. See TYPE KEYS in the header. }
 
 CONST
   ClickModeNames : array[TClickMode]  of string = ('cmMouse', 'cmScript');
-  InsertModeNames: array[TInsertMode] of string = ('imKeyboard', 'imExecCommand', 'imPaste');
+  InsertModeNames: array[TInsertMode] of string = ('imKeyboard', 'imExecCommand', 'imPaste', 'imKeyPress');
+  KeyCallMs   = 20;   { TypeText, TypeKeys, MovePointer, PressPointer, Wheel: ms of time-out per DevTools call. See TYPE KEYS in the header. }
+  TimerTickMs = 16;   { TypeText, TypeKeys, MovePointer, PressPointer, Wheel: ms of time-out per wait above 0, for the timer tick it may wait in addition }
 
 TYPE
   TPageDriver = class;
@@ -140,7 +198,8 @@ TYPE
 
   TPageDriver = class(TObject)
   private type
-    TStepKind    = (skNavigate, skWaitFor, skWaitGone, skWaitUntil, skWaitClickable, skRunScript, skReadText, skInsertText, skTypeText, skClick, skPressKey, skPause, skFocus, skAttachFile, skDevTools);
+    TStepKind    = (skNavigate, skWaitFor, skWaitGone, skWaitUntil, skWaitClickable, skRunScript, skReadText, skInsertText, skTypeText, skTypeKeys, skClick, skMovePointer, skPressPointer,
+                    skWheel, skPressKey, skPause, skFocus, skAttachFile, skDevTools);
     TDelayAction = (daNone, daNextStep, daPoll, daPauseEnd, daNextCall);
 
     TDriverStep = class
@@ -151,8 +210,14 @@ TYPE
       InsertMode: TInsertMode;
       ClickMode : TClickMode;
       TimeOut   : Integer;       { ms. For a Pause: its length }
-      Texts     : TStringDynArray;    { TypeText: the parts, each typed after its pause }
-      Pauses    : TIntegerDynArray;   { TypeText: ms before Texts[i] }
+      Texts     : TStringDynArray;    { TypeText, TypeKeys: the parts, each typed after its pause }
+      Pauses    : TIntegerDynArray;   { TypeText, TypeKeys: ms before Texts[i]. MovePointer: ms before point i. Wheel: ms before Deltas[i]. }
+      Holds     : TIntegerDynArray;   { TypeKeys: ms between the key-down and the key-up of Texts[i] }
+      Deltas    : TIntegerDynArray;   { Wheel: the deltaY of each mouseWheel event, in CSS pixels }
+      PointX    : Integer;       { MovePointer: the target point, in 1/1000 of the element's width... }
+      PointY    : Integer;       { ...and height }
+      Bend      : Integer;       { MovePointer: the control point's distance from the straight line, in 1/1000 of its length; the sign picks the side }
+      HoldMs    : Integer;       { PressPointer: ms between the press and the release }
     end;
   private
     FBrowser    : TCustomEdgeBrowser;
@@ -178,6 +243,17 @@ TYPE
     FNavToken   : EventRegistrationToken;
     FUaSending  : Boolean;       { Emulation.setUserAgentOverride is in flight; no step runs yet }
     FUaSent     : string;        { the parameters of the last override the browser accepted }
+    FUaCall     : string;        { the DevTools method in flight while FUaSending: Emulation.setUserAgentOverride or Target.setAutoAttach }
+    FAttachOn   : Boolean;       { Target.setAutoAttach is on in the page session. See USER AGENT OVERRIDE in the header. }
+    FAttachRecv : ICoreWebView2DevToolsProtocolEventReceiver;   { the receiver of Target.attachedToTarget; NIL until the handler is registered }
+    FAttachToken: EventRegistrationToken;
+    FPointerX   : Integer;       { the viewport point (CSS pixels) of the last mouse event sent; -1 = none sent yet. See MOVE POINTER and WHEEL in the header. }
+    FPointerY   : Integer;
+    FPathX      : Integer;       { the end of the path the current MovePointer sends }
+    FPathY      : Integer;
+    FPressSel   : string;        { the selector of the last MovePointer that ended; '' = none, or the pointer left its end since }
+    FPressX     : Integer;       { the point where that path ended: PressPointer presses there }
+    FPressY     : Integer;
 
     function  addStep(Kind: TStepKind; CONST Name, Target: string; TimeOut: Integer): TDriverStep;
     function  current: TDriverStep;
@@ -194,6 +270,10 @@ TYPE
     procedure sendUserAgent;
     procedure userAgentAnswered(ErrorCode: HResult; CONST Json: string);
     procedure failUserAgent(CONST Info: string);
+    procedure sendAutoAttach;
+    procedure targetAttached(CONST Json: string);
+    procedure sendToSession(CONST WebView11: ICoreWebView2_11; CONST SessionId, What, Method, Params: string);
+    procedure sessionAnswered(CONST Method, What: string; ErrorCode: HResult; CONST Json: string);
 
     procedure delay(Ms: Integer; Action: TDelayAction);
     procedure delayFire(Sender: TObject);
@@ -209,8 +289,15 @@ TYPE
     procedure sendNextCall;
     procedure insertFocused(CONST Json: string);
     procedure typeFocused(CONST Json: string);
+    procedure typeKeysFocused(CONST Json: string);
+    procedure queueKeyPart(CONST Part: string; GapMs, HoldMs: Integer);
     procedure insertAnswered(CONST Json: string);
     procedure clickLocated(CONST Json: string);
+    procedure pointerLocated(CONST Json: string);
+    procedure pathEnded;
+    procedure startPress;
+    procedure pressLocated(CONST Json: string);
+    procedure wheelLocated(CONST Json: string);
     procedure startAttach;
     procedure attachLocated(CONST Json: string);
 
@@ -240,7 +327,11 @@ TYPE
     procedure ReadText  (CONST Name, Selector: string; TimeOut: Integer= 10000);          { innerText of the first match, stored under Name; fails if none }
     procedure InsertText(CONST Selector, Text: string; Mode: TInsertMode= imKeyboard; TimeOut: Integer= 15000);
     procedure TypeText  (CONST Selector: string; CONST Texts: TStringDynArray; CONST PausesMs: TIntegerDynArray; TimeOut: Integer= 15000);   { imKeyboard in parts, with a pause before each part. See TYPE TEXT in the header. }
+    procedure TypeKeys  (CONST Selector: string; CONST Keys: TStringDynArray; CONST GapsMs, HoldsMs: TIntegerDynArray; TimeOut: Integer= 15000);   { one key press per part, with a gap before it and a hold inside it. See TYPE KEYS in the header. }
     procedure Click     (CONST Selector: string; Mode: TClickMode= cmMouse; TimeOut: Integer= 10000);
+    procedure MovePointer (CONST Selector: string; XPermille, YPermille, BendPermille: Integer; CONST WaitsMs: TIntegerDynArray; TimeOut: Integer= 10000);   { a mouse path to a point inside the element, no click. See MOVE POINTER in the header. }
+    procedure PressPointer(CONST Selector: string; HoldMs: Integer; TimeOut: Integer= 10000);   { press, hold, release where the last MovePointer to Selector ended. See MOVE POINTER in the header. }
+    procedure Wheel       (CONST DeltasY, WaitsMs: TIntegerDynArray; TimeOut: Integer= 10000);   { mouse wheel turns at the pointer's place, no move, no click. See WHEEL in the header. }
     procedure Focus     (CONST Selector: string; TimeOut: Integer= 10000);                { focuses the first match and puts the caret at its end; fails if none }
     procedure PressKey  (CONST Key: string);    { 'Enter', 'Escape', 'Tab', 'Backspace', 'SelectAll' (Ctrl+A) - sent to the focused element through Input.dispatchKeyEvent. Another key raises EArgumentException. }
     procedure AttachFile(CONST Selector, FilePath: string; TimeOut: Integer= 10000);  { gives the file to the ONE file input that matches Selector, hidden or not; fails if none or more than one match, or if the file does not exist. See ATTACH FILE in the header. }
@@ -259,12 +350,15 @@ TYPE
 IMPLEMENTATION
 
 USES
-  System.StrUtils, System.JSON,
+  System.StrUtils, System.JSON, Winapi.ActiveX,
   LightCore, LightVcl.Internet.Browser;
 
 CONST
   BrowserHint = 'Is the WebView2 runtime installed, and is WebView2Loader.dll x64 beside the exe?';
   PressKeyTimeOut = 5000;
+  AutoAttachMethod = 'Target.setAutoAttach';   { see USER AGENT OVERRIDE in the header }
+  AutoAttachOn     = '{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}';
+  AutoAttachOff    = '{"autoAttach":false,"waitForDebuggerOnStart":false}';
 
 
 {-------------------------------------------------------------------------------------------------------------
@@ -289,6 +383,22 @@ TYPE
   TNavHandler = class(TDriverHandler, ICoreWebView2NavigationCompletedEventHandler)
   public
     function Invoke(CONST Sender: ICoreWebView2; CONST Args: ICoreWebView2NavigationCompletedEventArgs): HResult; stdcall;
+  end;
+
+  { The event Target.attachedToTarget. See USER AGENT OVERRIDE in the header. }
+  TAttachHandler = class(TDriverHandler, ICoreWebView2DevToolsProtocolEventReceivedEventHandler)
+  public
+    function Invoke(CONST Sender: ICoreWebView2; CONST Args: ICoreWebView2DevToolsProtocolEventReceivedEventArgs): HResult; stdcall;
+  end;
+
+  { The answer to a DevTools call in the session of an attached target. It belongs to no step, so it has no ticket. }
+  TSessionHandler = class(TDriverHandler, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler)
+  private
+    FMethod: string;
+    FWhat  : string;   { the type and the address of the target }
+  public
+    constructor Create(ADriver: TPageDriver; CONST AMethod, AWhat: string);
+    function Invoke(ErrorCode: HResult; ResultJson: PWideChar): HResult; stdcall;
   end;
 
 
@@ -345,6 +455,54 @@ begin
     then Args2.Get_HttpStatusCode(HttpStatus);
 
     FDriver.navigationCompleted(IsSuccess <> 0, WebErrorStatus, HttpStatus);
+  EXCEPT
+    if Assigned(ApplicationHandleException)
+    then ApplicationHandleException(Self)
+    else RAISE;
+  END;
+end;
+
+
+{ The JSON belongs to the caller, who frees it with CoTaskMemFree, as TCustomEdgeBrowser.SubscribeToCDPEvent does (c:\Delphi\Delphi 13\source\internet\Vcl.Edge.pas lines 2198-2201). }
+function TAttachHandler.Invoke(CONST Sender: ICoreWebView2; CONST Args: ICoreWebView2DevToolsProtocolEventReceivedEventArgs): HResult;
+VAR
+  JsonPtr: PWideChar;
+  Json: string;
+begin
+  Result:= S_OK;
+  if FDriver = NIL then EXIT;
+
+  TRY
+    JsonPtr:= NIL;
+    if Winapi.Windows.Succeeded(Args.Get_ParameterObjectAsJson(JsonPtr)) then
+      begin
+        Json:= JsonPtr;
+        CoTaskMemFree(JsonPtr);
+      end;
+    FDriver.targetAttached(Json);
+  EXCEPT
+    if Assigned(ApplicationHandleException)
+    then ApplicationHandleException(Self)
+    else RAISE;
+  END;
+end;
+
+
+constructor TSessionHandler.Create(ADriver: TPageDriver; CONST AMethod, AWhat: string);
+begin
+  inherited Create(ADriver, 0);
+  FMethod:= AMethod;
+  FWhat  := AWhat;
+end;
+
+
+function TSessionHandler.Invoke(ErrorCode: HResult; ResultJson: PWideChar): HResult;
+begin
+  Result:= S_OK;
+  if FDriver = NIL then EXIT;
+
+  TRY
+    FDriver.sessionAnswered(FMethod, FWhat, ErrorCode, string(ResultJson));
   EXCEPT
     if Assigned(ApplicationHandleException)
     then ApplicationHandleException(Self)
@@ -523,8 +681,11 @@ CONST
   { The hit test of cmMouse and WaitClickable: x and y are the centre of e in CSS pixels, rounded, so Delphi never formats a float (a decimal comma would break the JSON).
     When elementFromPoint there is not e or inside e, the answer names what covers it (tag, id, role, data-testid, size, CSS position, text):
     that is how a popup or a transparent click catcher in front of a button shows up in the log. }
-  HitTest =
-    'var r=e.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);'+
+  CentrePoint =
+    'var r=e.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);';
+
+  { The hit test of the point x,y; MovePointer and PressPointer set x and y themselves }
+  HitAt =
     'var h=document.elementFromPoint(x,y);'+
     'if(!h||!(h===e||e.contains(h))){'+
     '  var d="nothing";'+
@@ -533,6 +694,8 @@ CONST
     '      " "+Math.round(q.width)+"x"+Math.round(q.height)+" "+getComputedStyle(h).position+" text="+(h.innerText||"").replace(/\s+/g," ").substring(0,60);}'+
     '  return {ok:false,info:"covered by "+d};'+
     '}';
+
+  HitTest = CentrePoint + HitAt;
 
 
 { cmMouse: the centre of the element, after the hit test. A covered element fails the step before any mouse event is sent. }
@@ -548,6 +711,31 @@ function clickableScript(CONST Selector: string): string;
 begin
   Result:= wrapScript(findElement(Selector) + ScrollToCentre + DisabledCheck + HitTest +
     'return {ok:true,info:"reachable at "+x+","+y};');
+end;
+
+
+{ MovePointer: the point at XPermille, YPermille of the element, hit-tested; w and h are the viewport, for a path that starts before any mouse event }
+function pointerScript(CONST Selector: string; XPermille, YPermille: Integer): string;
+begin
+  Result:= wrapScript(findElement(Selector) + ScrollToCentre + DisabledCheck +
+    'var r=e.getBoundingClientRect(),x=Math.round(r.left+r.width*' + IntToStr(XPermille) + '/1000),y=Math.round(r.top+r.height*' + IntToStr(YPermille) + '/1000);' + HitAt +
+    'return {ok:true,x:x,y:y,w:window.innerWidth,h:window.innerHeight,info:"pointer target "+x+","+y+" in "+Math.round(r.width)+"x"+Math.round(r.height)+" at "+Math.round(r.left)+","+Math.round(r.top)};');
+end;
+
+
+{ PressPointer: the same point again, with no scroll }
+function pressScript(CONST Selector: string; X, Y: Integer): string;
+begin
+  Result:= wrapScript(findElement(Selector) + DisabledCheck +
+    'var x=' + IntToStr(X) + ',y=' + IntToStr(Y) + ';' + HitAt +
+    'return {ok:true,x:x,y:y,info:"press at "+x+","+y};');
+end;
+
+
+{ Wheel: the size of the viewport, for the pointer's place before any mouse event and for the clamp }
+function viewportScript: string;
+begin
+  Result:= wrapScript('return {ok:true,w:window.innerWidth,h:window.innerHeight,info:"viewport "+window.innerWidth+"x"+window.innerHeight};');
 end;
 
 
@@ -601,6 +789,208 @@ begin
               Up  := '';
               Result:= FALSE;
             end;
+end;
+
+
+
+{-------------------------------------------------------------------------------------------------------------
+   KEY PRESSES - see TYPE KEYS in the header
+-------------------------------------------------------------------------------------------------------------}
+TYPE
+  TKeyDef = record
+    Code   : string;    { the "code" of the key: the place on the keyboard }
+    KeyCode: Integer;   { windowsVirtualKeyCode }
+    Plain  : Char;      { what the key types }
+    Shifted: Char;      { what it types with Shift; #0 = nothing else }
+  end;
+
+CONST
+  ShiftBit = 8;   { "modifiers" of Input.dispatchKeyEvent: Alt=1, Ctrl=2, Meta/Command=4, Shift=8 (Puppeteer's #modifierBit, Input.ts lines 85-99) }
+
+  { The keys of a US keyboard that type a character, without the letters (charKey makes those). Puppeteer's USKeyboardLayout: Space line 343, Digit0-9 lines 437-446, punctuation lines 543-554. }
+  KeyDefs: array[0..21] of TKeyDef = (
+    (Code: 'Space';        KeyCode: 32;  Plain: ' ';  Shifted: #0),
+    (Code: 'Digit0';       KeyCode: 48;  Plain: '0';  Shifted: ')'),
+    (Code: 'Digit1';       KeyCode: 49;  Plain: '1';  Shifted: '!'),
+    (Code: 'Digit2';       KeyCode: 50;  Plain: '2';  Shifted: '@'),
+    (Code: 'Digit3';       KeyCode: 51;  Plain: '3';  Shifted: '#'),
+    (Code: 'Digit4';       KeyCode: 52;  Plain: '4';  Shifted: '$'),
+    (Code: 'Digit5';       KeyCode: 53;  Plain: '5';  Shifted: '%'),
+    (Code: 'Digit6';       KeyCode: 54;  Plain: '6';  Shifted: '^'),
+    (Code: 'Digit7';       KeyCode: 55;  Plain: '7';  Shifted: '&'),
+    (Code: 'Digit8';       KeyCode: 56;  Plain: '8';  Shifted: '*'),
+    (Code: 'Digit9';       KeyCode: 57;  Plain: '9';  Shifted: '('),
+    (Code: 'Semicolon';    KeyCode: 186; Plain: ';';  Shifted: ':'),
+    (Code: 'Equal';        KeyCode: 187; Plain: '=';  Shifted: '+'),
+    (Code: 'Comma';        KeyCode: 188; Plain: ',';  Shifted: '<'),
+    (Code: 'Minus';        KeyCode: 189; Plain: '-';  Shifted: '_'),
+    (Code: 'Period';       KeyCode: 190; Plain: '.';  Shifted: '>'),
+    (Code: 'Slash';        KeyCode: 191; Plain: '/';  Shifted: '?'),
+    (Code: 'Backquote';    KeyCode: 192; Plain: '`';  Shifted: '~'),
+    (Code: 'BracketLeft';  KeyCode: 219; Plain: '[';  Shifted: '{'),
+    (Code: 'Backslash';    KeyCode: 220; Plain: '\';  Shifted: '|'),
+    (Code: 'BracketRight'; KeyCode: 221; Plain: ']';  Shifted: '}'),
+    (Code: 'Quote';        KeyCode: 222; Plain: ''''; Shifted: '"'));
+
+  { Puppeteer's ShiftLeft (line 322). Its key-down carries the Shift bit already, its key-up none (Input.ts lines 67 and 158). }
+  ShiftDown = '{"type":"rawKeyDown","modifiers":8,"windowsVirtualKeyCode":16,"code":"ShiftLeft","key":"Shift","autoRepeat":false,"location":1,"isKeypad":false}';
+  ShiftUp   = '{"type":"keyUp","modifiers":0,"windowsVirtualKeyCode":16,"code":"ShiftLeft","key":"Shift","location":1,"isKeypad":false}';
+
+  DispatchKey = 'Input.dispatchKeyEvent';
+
+
+{ The key that types C on a US keyboard, and whether Shift is held for it. FALSE for a character that no key types (an emoji, a letter with an accent, a control character such as Tab). }
+function charKey(C: Char; OUT Code: string; OUT KeyCode: Integer; OUT Shifted: Boolean): Boolean;
+VAR i: Integer;
+begin
+  Code   := '';
+  KeyCode:= 0;
+  Shifted:= FALSE;
+
+  if CharInSet(C, ['a'..'z', 'A'..'Z']) then
+    begin
+      KeyCode:= Ord(UpCase(C));   { KeyA = 65 ... KeyZ = 90 (Puppeteer lines 447-472) }
+      Code   := 'Key' + UpCase(C);
+      Shifted:= CharInSet(C, ['A'..'Z']);
+      EXIT(TRUE);
+    end;
+
+  for i:= Low(KeyDefs) to High(KeyDefs) do
+    if (C = KeyDefs[i].Plain) OR ((KeyDefs[i].Shifted <> #0) AND (C = KeyDefs[i].Shifted)) then
+      begin
+        Code   := KeyDefs[i].Code;
+        KeyCode:= KeyDefs[i].KeyCode;
+        Shifted:= C <> KeyDefs[i].Plain;
+        EXIT(TRUE);
+      end;
+
+  Result:= FALSE;
+end;
+
+
+{ The DevTools calls of one part of TypeKeys, in the order they go out, all to Methods' methods with Params' parameters.
+  HoldAt: the index of the call that waits the hold (the key-up of the character), or -1 for a part that goes in with Input.insertText.
+  Presses: how many of the calls are a key-down. TypeKeys counts with it, and the queue is built with it, so the two cannot differ. }
+procedure keyPartCalls(CONST Part: string; OUT Methods, Params: TStringDynArray; OUT HoldAt, Presses: Integer);
+VAR
+  Code, Key, Fields, Down, Up, Mods: string;
+  KeyCode: Integer;
+  Shifted: Boolean;
+begin
+  if Part = #10 then
+    begin
+      keyEvents('Enter', Down, Up);
+      Methods:= [DispatchKey, DispatchKey];
+      Params := [Down, Up];
+      HoldAt := 1;
+      Presses:= 1;
+      EXIT;
+    end;
+
+  if (Length(Part) = 1) AND charKey(Part[1], Code, KeyCode, Shifted) then
+    begin
+      if Shifted
+      then Mods:= IntToStr(ShiftBit)
+      else Mods:= '0';
+      Key   := TPageDriver.JsString(Part);
+      Fields:= '"windowsVirtualKeyCode":' + IntToStr(KeyCode) + ',"code":"' + Code + '","key":' + Key;
+      Down  := '{"type":"keyDown","modifiers":' + Mods + ',' + Fields + ',"text":' + Key + ',"unmodifiedText":' + Key + ',"autoRepeat":false,"location":0,"isKeypad":false}';
+      Up    := '{"type":"keyUp","modifiers":'   + Mods + ',' + Fields + ',"location":0,"isKeypad":false}';
+      if Shifted then
+        begin
+          Methods:= [DispatchKey, DispatchKey, DispatchKey, DispatchKey];
+          Params := [ShiftDown, Down, Up, ShiftUp];
+          HoldAt := 2;
+          Presses:= 2;
+        end
+      else
+        begin
+          Methods:= [DispatchKey, DispatchKey];
+          Params := [Down, Up];
+          HoldAt := 1;
+          Presses:= 1;
+        end;
+      EXIT;
+    end;
+
+  Methods:= ['Input.insertText'];
+  Params := ['{"text":' + TPageDriver.JsString(Part) + '}'];
+  HoldAt := -1;
+  Presses:= 0;
+end;
+
+
+{ InsertText with imKeyPress: LF for each line break (CR LF, LF or CR), else one character each, a surrogate pair staying together }
+function keyParts(CONST Text: string): TStringDynArray;
+VAR
+  S: string;
+  i, N: Integer;
+begin
+  S:= ReplaceEnters(Text, #10);
+  SetLength(Result, Length(S));
+  N:= 0;
+  i:= 1;
+  while i <= Length(S) do
+    begin
+      if (S[i] >= #$D800) AND (S[i] <= #$DBFF) AND (i < Length(S)) AND (S[i+1] >= #$DC00) AND (S[i+1] <= #$DFFF) then
+        begin
+          Result[N]:= Copy(S, i, 2);
+          Inc(i, 2);
+        end
+      else
+        begin
+          Result[N]:= S[i];
+          Inc(i);
+        end;
+      Inc(N);
+    end;
+  SetLength(Result, N);
+end;
+
+
+
+{-------------------------------------------------------------------------------------------------------------
+   MOUSE PATH - see MOVE POINTER in the header
+-------------------------------------------------------------------------------------------------------------}
+
+{ Count points on the quadratic curve from X0,Y0 to X1,Y1, spaced by smoothstep. The control point lies BendPermille/1000 of the line's length beside its middle.
+  The last point is exactly X1,Y1. }
+function pathPoints(X0, Y0, X1, Y1, BendPermille, Count: Integer): TArray<TPoint>;
+VAR
+  i: Integer;
+  S, T, U, Cx, Cy: Double;
+begin
+  Cx:= (X0 + X1) / 2 - (Y1 - Y0) * BendPermille / 1000;   { (-dy, dx) is the normal of the line, as long as the line }
+  Cy:= (Y0 + Y1) / 2 + (X1 - X0) * BendPermille / 1000;
+  SetLength(Result, Count);
+  for i:= 1 to Count do
+    begin
+      S:= i / Count;
+      T:= S * S * (3 - 2 * S);
+      U:= 1 - T;
+      Result[i-1]:= Point(Round(U*U*X0 + 2*U*T*Cx + T*T*X1), Round(U*U*Y0 + 2*U*T*Cy + T*T*Y1));
+    end;
+  if Count > 0
+  then Result[Count-1]:= Point(X1, Y1);
+end;
+
+
+{ An integer field of a script answer; 0 when there is none }
+function jsonInt(CONST Json, Name: string): Integer;
+VAR Value, Field: TJSONValue;
+begin
+  Result:= 0;
+  Value:= TJSONObject.ParseJSONValue(Json);
+  TRY
+    if Value is TJSONObject then
+      begin
+        Field:= TJSONObject(Value).GetValue(Name);
+        if Field is TJSONNumber
+        then Result:= TJSONNumber(Field).AsInt;
+      end;
+  FINALLY
+    FreeAndNil(Value);
+  END;
 end;
 
 
@@ -690,6 +1080,8 @@ begin
   Assert(ABrowser <> NIL, 'TPageDriver needs a browser!');
   FBrowser:= ABrowser;
   PollInterval:= DefaultPollInterval;
+  FPointerX:= -1;   { no mouse event sent yet }
+  FPointerY:= -1;
 
   FSteps      := TObjectList.Create(TRUE);
   FHandlers   := TObjectList.Create(FALSE);
@@ -712,9 +1104,19 @@ end;
 
 
 destructor TPageDriver.Destroy;
-VAR i: Integer;
+VAR
+  i: Integer;
+  Handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
 begin
   stopAll;
+
+  { # Auto-attach off (USER AGENT OVERRIDE in the header). Before the loop below, so the loop also disarms the handler of its answer. }
+  if FAttachOn AND (FBrowser <> NIL) AND (FBrowser.DefaultInterface <> NIL) then
+    begin
+      Handler:= TAnswerHandler.Create(Self, 0);   { held in a variable, never passed as a temporary }
+      FBrowser.DefaultInterface.CallDevToolsProtocolMethod(AutoAttachMethod, AutoAttachOff, Handler);
+      Handler:= NIL;
+    end;
 
   { See trap 3. The handlers first, so the navigation handler that remove_NavigationCompleted releases below finds a NIL driver. }
   for i:= 0 to FHandlers.Count-1 do
@@ -725,6 +1127,12 @@ begin
       FBrowser.OnCreateWebViewCompleted:= NIL;
       if FNavHooked AND (FBrowser.DefaultInterface <> NIL)
       then FBrowser.DefaultInterface.remove_NavigationCompleted(FNavToken);
+    end;
+
+  if FAttachRecv <> NIL then
+    begin
+      FAttachRecv.remove_DevToolsProtocolEventReceived(FAttachToken);
+      FAttachRecv:= NIL;
     end;
 
   FreeAndNil(FStepTimer);
@@ -819,12 +1227,14 @@ end;
 procedure TPageDriver.TypeText(CONST Selector: string; CONST Texts: TStringDynArray; CONST PausesMs: TIntegerDynArray; TimeOut: Integer);
 VAR
   Step: TDriverStep;
-  i, Sum: Integer;
+  i, Sum, Calls, Waits: Integer;
 begin
   if Length(Texts) <> Length(PausesMs)
   then raise EArgumentException.Create('TPageDriver.TypeText: ' + IntToStr(Length(Texts)) + ' parts but ' + IntToStr(Length(PausesMs)) + ' pauses');
 
   Sum:= 0;
+  Calls:= 0;
+  Waits:= 0;
   for i:= 0 to High(Texts) do
     begin
       if (Texts[i] <> #10) AND ((Pos(#10, Texts[i]) > 0) OR (Pos(#13, Texts[i]) > 0))
@@ -832,11 +1242,61 @@ begin
       if PausesMs[i] < 0
       then raise EArgumentException.Create('TPageDriver.TypeText: pause ' + IntToStr(i) + ' is negative');
       Inc(Sum, PausesMs[i]);
+      if PausesMs[i] > 0 then Inc(Waits);
+      if Texts[i] = #10
+      then Inc(Calls, 2)    { an Enter: keyDown and keyUp }
+      else Inc(Calls);      { Input.insertText }
     end;
 
-  Step:= addStep(skTypeText, 'TypeText ' + Selector + ' in ' + IntToStr(Length(Texts)) + ' parts, ' + IntToStr(Sum) + ' ms of pauses', Selector, TimeOut + Sum);
+  Step:= addStep(skTypeText, 'TypeText ' + Selector + ' in ' + IntToStr(Length(Texts)) + ' parts, ' + IntToStr(Sum) + ' ms of pauses', Selector, TimeOut + Sum + Calls * KeyCallMs + Waits * TimerTickMs);
   Step.Texts := Copy(Texts);
   Step.Pauses:= Copy(PausesMs);
+end;
+
+
+{ TYPE KEYS in the header. The step's name says how many keys go down, so a log can be held against what the page recorded. }
+procedure TPageDriver.TypeKeys(CONST Selector: string; CONST Keys: TStringDynArray; CONST GapsMs, HoldsMs: TIntegerDynArray; TimeOut: Integer);
+VAR
+  Step: TDriverStep;
+  Methods, Params: TStringDynArray;
+  i, HoldAt, Presses, AllPresses, Inserts, Calls, Waits, Sum: Integer;
+begin
+  if (Length(Keys) <> Length(GapsMs)) OR (Length(Keys) <> Length(HoldsMs))
+  then raise EArgumentException.Create('TPageDriver.TypeKeys: ' + IntToStr(Length(Keys)) + ' keys but ' + IntToStr(Length(GapsMs)) + ' gaps and ' + IntToStr(Length(HoldsMs)) + ' holds');
+
+  Sum:= 0;
+  Calls:= 0;
+  Waits:= 0;
+  AllPresses:= 0;
+  Inserts:= 0;
+  for i:= 0 to High(Keys) do
+    begin
+      if Keys[i] = ''
+      then raise EArgumentException.Create('TPageDriver.TypeKeys: key ' + IntToStr(i) + ' is empty');
+      if (Keys[i] <> #10) AND ((Pos(#10, Keys[i]) > 0) OR (Pos(#13, Keys[i]) > 0))
+      then raise EArgumentException.Create('TPageDriver.TypeKeys: key ' + IntToStr(i) + ' holds a line break; a line break is a key of its own (exactly LF)');
+      if (GapsMs[i] < 0) OR (HoldsMs[i] < 0)
+      then raise EArgumentException.Create('TPageDriver.TypeKeys: the gap or the hold of key ' + IntToStr(i) + ' is negative');
+
+      keyPartCalls(Keys[i], Methods, Params, HoldAt, Presses);
+      Inc(Calls, Length(Methods));
+      Inc(AllPresses, Presses);
+      if HoldAt < 0 then Inc(Inserts);
+
+      Inc(Sum, GapsMs[i]);
+      if GapsMs[i] > 0 then Inc(Waits);
+      if HoldAt >= 0 then
+        begin
+          Inc(Sum, HoldsMs[i]);
+          if HoldsMs[i] > 0 then Inc(Waits);
+        end;
+    end;
+
+  Step:= addStep(skTypeKeys, 'TypeKeys ' + Selector + ': ' + IntToStr(Length(Keys)) + ' parts, ' + IntToStr(AllPresses) + ' key presses, ' + IntToStr(Inserts) + ' inserted texts, '
+                 + IntToStr(Calls) + ' calls, ' + IntToStr(Sum) + ' ms of gaps and holds', Selector, TimeOut + Sum + Calls * KeyCallMs + Waits * TimerTickMs);
+  Step.Texts := Copy(Keys);
+  Step.Pauses:= Copy(GapsMs);
+  Step.Holds := Copy(HoldsMs);
 end;
 
 
@@ -845,6 +1305,78 @@ VAR Step: TDriverStep;
 begin
   Step:= addStep(skClick, 'Click ' + Selector + ' ' + ClickModeNames[Mode], Selector, TimeOut);
   Step.ClickMode:= Mode;
+end;
+
+
+procedure TPageDriver.MovePointer(CONST Selector: string; XPermille, YPermille, BendPermille: Integer; CONST WaitsMs: TIntegerDynArray; TimeOut: Integer);
+VAR
+  Step: TDriverStep;
+  W, Sum, Waits: Integer;
+begin
+  if (XPermille < 0) OR (XPermille > 1000) OR (YPermille < 0) OR (YPermille > 1000)
+  then raise EArgumentException.Create('TPageDriver.MovePointer: the point ' + IntToStr(XPermille) + ',' + IntToStr(YPermille) + ' lies outside 0..1000');
+  if Length(WaitsMs) = 0
+  then raise EArgumentException.Create('TPageDriver.MovePointer: a path needs at least one point');
+
+  Sum:= 0;
+  Waits:= 0;
+  for W in WaitsMs do
+    begin
+      if W < 0
+      then raise EArgumentException.Create('TPageDriver.MovePointer: a wait is negative');
+      Inc(Sum, W);
+      if W > 0 then Inc(Waits);
+    end;
+
+  Step:= addStep(skMovePointer, 'MovePointer ' + Selector + ': ' + IntToStr(Length(WaitsMs)) + ' points, ' + IntToStr(Sum) + ' ms', Selector,
+                 TimeOut + Sum + Length(WaitsMs) * KeyCallMs + Waits * TimerTickMs);
+  Step.Pauses:= Copy(WaitsMs);
+  Step.PointX:= XPermille;
+  Step.PointY:= YPermille;
+  Step.Bend  := BendPermille;
+end;
+
+
+procedure TPageDriver.PressPointer(CONST Selector: string; HoldMs: Integer; TimeOut: Integer);
+VAR Step: TDriverStep;
+begin
+  if HoldMs < 0
+  then raise EArgumentException.Create('TPageDriver.PressPointer: the hold is negative');
+
+  Step:= addStep(skPressPointer, 'PressPointer ' + Selector + ': hold ' + IntToStr(HoldMs) + ' ms', Selector, TimeOut + HoldMs + 2 * KeyCallMs + TimerTickMs);
+  Step.HoldMs:= HoldMs;
+end;
+
+
+{ WHEEL in the header. The step's name says how many events go out and how far they scroll, so a log can be held against what the page recorded. }
+procedure TPageDriver.Wheel(CONST DeltasY, WaitsMs: TIntegerDynArray; TimeOut: Integer);
+VAR
+  Step: TDriverStep;
+  i, Sum, Waits, DeltaSum: Integer;
+begin
+  if Length(DeltasY) <> Length(WaitsMs)
+  then raise EArgumentException.Create('TPageDriver.Wheel: ' + IntToStr(Length(DeltasY)) + ' deltas but ' + IntToStr(Length(WaitsMs)) + ' waits');
+  if Length(DeltasY) = 0
+  then raise EArgumentException.Create('TPageDriver.Wheel: no wheel event');
+
+  Sum:= 0;
+  Waits:= 0;
+  DeltaSum:= 0;
+  for i:= 0 to High(DeltasY) do
+    begin
+      if DeltasY[i] = 0
+      then raise EArgumentException.Create('TPageDriver.Wheel: delta ' + IntToStr(i) + ' is 0');
+      if WaitsMs[i] < 0
+      then raise EArgumentException.Create('TPageDriver.Wheel: wait ' + IntToStr(i) + ' is negative');
+      Inc(Sum, WaitsMs[i]);
+      Inc(DeltaSum, DeltasY[i]);
+      if WaitsMs[i] > 0 then Inc(Waits);
+    end;
+
+  Step:= addStep(skWheel, 'Wheel: ' + IntToStr(Length(DeltasY)) + ' events, deltaY sum ' + IntToStr(DeltaSum) + ', ' + IntToStr(Sum) + ' ms', '',
+                 TimeOut + Sum + Length(DeltasY) * KeyCallMs + Waits * TimerTickMs);
+  Step.Deltas:= Copy(DeltasY);
+  Step.Pauses:= Copy(WaitsMs);
 end;
 
 
@@ -988,12 +1520,12 @@ begin
 end;
 
 
-{ The browser exists. The user-agent override goes first when it changed (USER AGENT OVERRIDE in the header), then the first step.
+{ The browser exists. The user-agent override goes first when it changed or its auto-attach is not on yet (USER AGENT OVERRIDE in the header), then the first step.
   The first step always starts through the timer, so it never runs inside the WebView2 handler that called browserCreated.
   The override call itself is sent at once; its answer arrives later, in its own handler. }
 procedure TPageDriver.startQueue;
 begin
-  if (UserAgentOverride <> '') AND (UserAgentOverride <> FUaSent)
+  if (UserAgentOverride <> '') AND ((UserAgentOverride <> FUaSent) OR NOT FAttachOn)
   then sendUserAgent
   else delay(0, daNextStep);
 end;
@@ -1012,6 +1544,7 @@ begin
     end;
 
   FUaSending:= TRUE;
+  FUaCall   := 'Emulation.setUserAgentOverride';
   FStepStart:= GetTickCount64;
   Inc(FTicket);
   doLog('Sending Emulation.setUserAgentOverride ' + UserAgentOverride);
@@ -1028,18 +1561,32 @@ end;
   On a failure WebView2 puts its information about the error into the answer JSON (https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2, CallDevToolsProtocolMethod). }
 procedure TPageDriver.userAgentAnswered(ErrorCode: HResult; CONST Json: string);
 begin
-  FUaSending:= FALSE;
   FStepTimer.Enabled:= FALSE;
 
   if Winapi.Windows.Failed(ErrorCode) then
     begin
-      failUserAgent('WebView2 answered with HRESULT $' + IntToHex(ErrorCode, 8) + ': ' + Json);
+      failUserAgent('WebView2 answered ' + FUaCall + ' with HRESULT $' + IntToHex(ErrorCode, 8) + ': ' + Json);
       EXIT;
     end;
 
-  FUaSent:= UserAgentOverride;
+  if FUaCall = AutoAttachMethod then
+    begin
+      FAttachOn:= TRUE;
+      doLog('Auto-attach is on after ' + elapsedMs + ' ms: each new worker, service worker and frame of another site gets the override too. Answer: ' + Json);
+    end
+  else
+    begin
+      FUaSent:= UserAgentOverride;
+      doLog('The user-agent override is in place after ' + elapsedMs + ' ms. Answer: ' + Json);
+      if NOT FAttachOn then
+        begin
+          sendAutoAttach;   { its answer comes back here }
+          EXIT;
+        end;
+    end;
+
+  FUaSending:= FALSE;
   Inc(FTicket);
-  doLog('The user-agent override is in place after ' + elapsedMs + ' ms. Answer: ' + Json);
   delay(0, daNextStep);
 end;
 
@@ -1049,6 +1596,114 @@ begin
   FUaSending:= FALSE;
   doLog('FAILED: ' + StepUserAgent + ': ' + Info);
   failRun(StepUserAgent, Info);
+end;
+
+
+{ The second part of the override, once per driver (USER AGENT OVERRIDE in the header). FUaSending stays TRUE, so its answer comes back to userAgentAnswered. }
+procedure TPageDriver.sendAutoAttach;
+VAR
+  Handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
+  EventHandler: ICoreWebView2DevToolsProtocolEventReceivedEventHandler;
+  Receiver: ICoreWebView2DevToolsProtocolEventReceiver;
+  WebView11: ICoreWebView2_11;
+  HR: HResult;
+begin
+  FUaCall:= AutoAttachMethod;
+
+  { A target that attaches waits paused until it is resumed in its own session, so no auto-attach without CallDevToolsProtocolMethodForSession. }
+  if NOT Supports(FBrowser.DefaultInterface, ICoreWebView2_11, WebView11) then
+    begin
+      failUserAgent('the WebView2 runtime has no ICoreWebView2_11, so the driver could not resume an attached target');
+      EXIT;
+    end;
+
+  { # The event handler first, so no attach is missed }
+  if FAttachRecv = NIL then
+    begin
+      HR:= FBrowser.DefaultInterface.GetDevToolsProtocolEventReceiver('Target.attachedToTarget', Receiver);
+      if Winapi.Windows.Succeeded(HR) then
+        begin
+          EventHandler:= TAttachHandler.Create(Self, 0);   { held in a variable, never passed as a temporary }
+          HR:= Receiver.add_DevToolsProtocolEventReceived(EventHandler, FAttachToken);
+        end;
+      if Winapi.Windows.Failed(HR) then
+        begin
+          failUserAgent('Cannot register the handler of Target.attachedToTarget. HRESULT $' + IntToHex(HR, 8));
+          EXIT;
+        end;
+      FAttachRecv:= Receiver;
+    end;
+
+  { # The call }
+  FStepStart:= GetTickCount64;
+  Inc(FTicket);
+  doLog('Sending ' + AutoAttachMethod + ' ' + AutoAttachOn);
+  restartTimer(FStepTimer, UserAgentTimeOut);
+
+  Handler:= TAnswerHandler.Create(Self, FTicket);   { held in a variable, never passed as a temporary }
+  HR:= FBrowser.DefaultInterface.CallDevToolsProtocolMethod(AutoAttachMethod, AutoAttachOn, Handler);
+  if Winapi.Windows.Failed(HR)
+  then failUserAgent('CallDevToolsProtocolMethod refused ' + AutoAttachMethod + '. HRESULT $' + IntToHex(HR, 8));
+end;
+
+
+{ Target.attachedToTarget (USER AGENT OVERRIDE in the header).
+  It also arrives between two runs, because the page makes its workers and frames whenever it likes, and each one waits paused until it is resumed here.
+  The four calls go out one right after the other, with no wait for an answer. }
+procedure TPageDriver.targetAttached(CONST Json: string);
+VAR
+  Value: TJSONValue;
+  SessionId, What: string;
+  WebView11: ICoreWebView2_11;
+begin
+  Assert(FUaSent <> '', 'TPageDriver: a target attached before the page had its override!');
+
+  Value:= TJSONObject.ParseJSONValue(Json);
+  TRY
+    if (Value = NIL) OR NOT Value.TryGetValue<string>('sessionId', SessionId) OR (SessionId = '') then
+      begin
+        doLog('FAILED: Target.attachedToTarget names no session: ' + Copy(Json, 1, 300));
+        EXIT;
+      end;
+    What:= Value.GetValue<string>('targetInfo.type', '?') + ' ' + Value.GetValue<string>('targetInfo.url', '');
+  FINALLY
+    FreeAndNil(Value);
+  END;
+
+  if NOT Supports(FBrowser.DefaultInterface, ICoreWebView2_11, WebView11) then
+    begin
+      doLog('FAILED: attached to ' + What + ', but the browser has no ICoreWebView2_11 to resume it');
+      EXIT;
+    end;
+
+  doLog('Attached to ' + What + ': sending the user-agent override, then resuming it');
+  sendToSession(WebView11, SessionId, What, 'Emulation.setUserAgentOverride', FUaSent);
+  sendToSession(WebView11, SessionId, What, 'Network.setUserAgentOverride', FUaSent);
+  sendToSession(WebView11, SessionId, What, AutoAttachMethod, AutoAttachOn);
+  sendToSession(WebView11, SessionId, What, 'Runtime.runIfWaitingForDebugger', '{}');
+end;
+
+
+procedure TPageDriver.sendToSession(CONST WebView11: ICoreWebView2_11; CONST SessionId, What, Method, Params: string);
+VAR
+  Handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
+  HR: HResult;
+begin
+  Handler:= TSessionHandler.Create(Self, Method, What);   { held in a variable, never passed as a temporary }
+  HR:= WebView11.CallDevToolsProtocolMethodForSession(PWideChar(SessionId), PWideChar(Method), PWideChar(Params), Handler);
+  if Winapi.Windows.Failed(HR)
+  then doLog('FAILED: CallDevToolsProtocolMethodForSession refused ' + Method + ' for ' + What + '. HRESULT $' + IntToHex(HR, 8));
+end;
+
+
+{ Only logged: a target may end before its answers arrive, and the run of the page does not depend on it. }
+procedure TPageDriver.sessionAnswered(CONST Method, What: string; ErrorCode: HResult; CONST Json: string);
+begin
+  if Winapi.Windows.Failed(ErrorCode)
+  then doLog('FAILED: ' + Method + ' for ' + What + ': WebView2 answered with HRESULT $' + IntToHex(ErrorCode, 8) + ': ' + Copy(Json, 1, 300))
+  else
+    if Method = 'Runtime.runIfWaitingForDebugger'
+    then doLog('Resumed ' + What);
 end;
 
 
@@ -1144,7 +1799,7 @@ begin
 
   if FUaSending then
     begin
-      failUserAgent('Emulation.setUserAgentOverride got no answer within ' + IntToStr(UserAgentTimeOut) + ' ms');
+      failUserAgent(FUaCall + ' got no answer within ' + IntToStr(UserAgentTimeOut) + ' ms');
       EXIT;
     end;
 
@@ -1196,10 +1851,20 @@ begin
     skReadText  : sendScript(readTextScript(Step.Target));
     skInsertText,
     skTypeText,
+    skTypeKeys,
     skFocus     : sendScript(focusScript(Step.Target));
     skClick     : if Step.ClickMode = cmMouse
                   then sendScript(locateScript(Step.Target))
                   else sendScript(scriptClickScript(Step.Target));
+    skMovePointer: begin
+                    FPressSel:= '';   { a new path: the end of the old one is no longer the pointer's place }
+                    sendScript(pointerScript(Step.Target, Step.PointX, Step.PointY));
+                  end;
+    skPressPointer: startPress;
+    skWheel     : begin
+                    FPressSel:= '';   { the page moves under the pointer: no PressPointer before a new MovePointer }
+                    sendScript(viewportScript);
+                  end;
     skPressKey  : begin
                     FPhase:= 1;
                     queueKey(Step.Target);
@@ -1220,6 +1885,7 @@ VAR HR: HResult;
 begin
   if NOT hookNavigation then EXIT;
 
+  FPressSel  := '';   { a new page: no PressPointer before a new MovePointer }
   FWaitingNav:= TRUE;
   HR:= FBrowser.DefaultInterface.Navigate(PWideChar(current.Target));
   if Winapi.Windows.Failed(HR)
@@ -1401,9 +2067,34 @@ begin
       then typeFocused(Json)
       else sendNextCall;
 
+    skTypeKeys:
+      if FPhase = 0
+      then typeKeysFocused(Json)
+      else sendNextCall;
+
     skClick:
       if FPhase = 0
       then clickLocated(Json)
+      else sendNextCall;
+
+    skMovePointer:
+      if FPhase = 0
+      then pointerLocated(Json)
+      else
+        begin
+          if FCallMethods.Count = 0
+          then pathEnded;   { the last point was answered }
+          sendNextCall;
+        end;
+
+    skPressPointer:
+      if FPhase = 0
+      then pressLocated(Json)
+      else sendNextCall;
+
+    skWheel:
+      if FPhase = 0
+      then wheelLocated(Json)
       else sendNextCall;
 
     skPressKey,
@@ -1440,7 +2131,7 @@ procedure TPageDriver.insertFocused(CONST Json: string);
 VAR
   Step: TDriverStep;
   Ok, Fatal: Boolean;
-  Info: string;
+  Info, Part: string;
   X, Y, i: Integer;
   Lines: TStringDynArray;
 begin
@@ -1470,6 +2161,12 @@ begin
       end;
     imExecCommand: sendScript(execCommandScript(Lines));
     imPaste      : sendScript(pasteScript(ReplaceEnters(Step.Text, #10)));
+    imKeyPress   :
+      begin
+        for Part in keyParts(Step.Text) do
+          queueKeyPart(Part, 0, 0);
+        sendNextCall;
+      end;
   end;
 end;
 
@@ -1502,7 +2199,48 @@ begin
 end;
 
 
-{ imKeyboard: one DevTools call answered. The other two modes: their one script answered.
+{ TypeKeys: the element has the focus and the caret is at its end. Each part goes out after its gap. }
+procedure TPageDriver.typeKeysFocused(CONST Json: string);
+VAR
+  Step: TDriverStep;
+  Ok, Fatal: Boolean;
+  Info: string;
+  X, Y, i: Integer;
+begin
+  readAnswer(Json, Ok, Fatal, Info, X, Y);
+  if NOT Ok then
+    begin
+      failStep(Info);
+      EXIT;
+    end;
+
+  Step:= current;
+  doLog(stepLabel + ': ' + Info);
+  FPhase:= 1;
+  for i:= 0 to High(Step.Texts) do
+    queueKeyPart(Step.Texts[i], Step.Pauses[i], Step.Holds[i]);
+  sendNextCall;
+end;
+
+
+{ The calls of one part (keyPartCalls): GapMs before the first, HoldMs before the key-up of the character }
+procedure TPageDriver.queueKeyPart(CONST Part: string; GapMs, HoldMs: Integer);
+VAR
+  Methods, Params: TStringDynArray;
+  j, HoldAt, Presses, WaitMs: Integer;
+begin
+  keyPartCalls(Part, Methods, Params, HoldAt, Presses);
+  for j:= 0 to High(Methods) do
+    begin
+      WaitMs:= 0;
+      if j = 0      then WaitMs:= GapMs;
+      if j = HoldAt then WaitMs:= HoldMs;
+      addCall(Methods[j], Params[j], WaitMs);
+    end;
+end;
+
+
+{ imKeyboard, imKeyPress: one DevTools call answered. The other two modes: their one script answered.
   The step does not check the text that arrived: the caller reads it back itself (ReadText). }
 procedure TPageDriver.insertAnswered(CONST Json: string);
 VAR
@@ -1510,7 +2248,7 @@ VAR
   Info: string;
   X, Y: Integer;
 begin
-  if current.InsertMode = imKeyboard then
+  if current.InsertMode IN [imKeyboard, imKeyPress] then
     begin
       sendNextCall;
       EXIT;
@@ -1550,10 +2288,159 @@ begin
 
   doLog(stepLabel + ': ' + Info);
   FPhase:= 1;
+  FPointerX:= X;
+  FPointerY:= Y;
+  FPressSel:= '';   { the pointer left the end of the last path }
   Point:= '"x":' + IntToStr(X) + ',"y":' + IntToStr(Y);
   addCall('Input.dispatchMouseEvent', '{"type":"mouseMoved",'   + Point + '}');
   addCall('Input.dispatchMouseEvent', '{"type":"mousePressed",'  + Point + ',"button":"left","buttons":1,"clickCount":1}');
   addCall('Input.dispatchMouseEvent', '{"type":"mouseReleased",' + Point + ',"button":"left","buttons":0,"clickCount":1}');
+  sendNextCall;
+end;
+
+
+{ MovePointer: the target point passed its hit test. The path from the last mouse position goes out, one mouseMoved per point, each after its wait. }
+procedure TPageDriver.pointerLocated(CONST Json: string);
+VAR
+  Step: TDriverStep;
+  Ok, Fatal: Boolean;
+  Info, Sent: string;
+  X, Y, X0, Y0, i, Carry: Integer;
+  Points: TArray<TPoint>;
+  Last: TPoint;
+begin
+  readAnswer(Json, Ok, Fatal, Info, X, Y);
+  if NOT Ok then
+    begin
+      failStep(Info);
+      EXIT;
+    end;
+
+  Step:= current;
+  if FPointerX < 0 then
+    begin
+      X0:= jsonInt(Json, 'w') div 2;   { no mouse event yet: the centre of the viewport }
+      Y0:= jsonInt(Json, 'h') div 2;
+    end
+  else
+    begin
+      X0:= FPointerX;
+      Y0:= FPointerY;
+    end;
+
+  FPhase:= 1;
+  FPathX:= X;
+  FPathY:= Y;
+  Points:= pathPoints(X0, Y0, X, Y, Step.Bend, Length(Step.Pauses));
+  Last  := Point(X0, Y0);
+  Carry := 0;
+  Sent  := '';
+  for i:= 0 to High(Points) do
+    begin
+      Inc(Carry, Step.Pauses[i]);
+      if Points[i] = Last then CONTINUE;   { the same pixel as the point before: its wait goes to the next point }
+      addCall('Input.dispatchMouseEvent', '{"type":"mouseMoved","x":' + IntToStr(Points[i].X) + ',"y":' + IntToStr(Points[i].Y) + ',"button":"none","buttons":0}', Carry);
+      Sent := Sent + ' ' + IntToStr(Points[i].X) + ',' + IntToStr(Points[i].Y);
+      Last := Points[i];
+      Carry:= 0;
+    end;
+  doLog(stepLabel + ': ' + Info + '; path from ' + IntToStr(X0) + ',' + IntToStr(Y0) + ', bend ' + IntToStr(Step.Bend) + ', ' + IntToStr(FCallMethods.Count) + ' points:' + Sent);
+
+  if FCallMethods.Count = 0
+  then pathEnded;   { the pointer is there already }
+  sendNextCall;
+end;
+
+
+{ The path is complete: the pointer is at its end, and PressPointer may press there }
+procedure TPageDriver.pathEnded;
+begin
+  FPointerX:= FPathX;
+  FPointerY:= FPathY;
+  FPressSel:= current.Target;
+  FPressX  := FPathX;
+  FPressY  := FPathY;
+end;
+
+
+{ PressPointer: only on the point where the last MovePointer to the same selector ended }
+procedure TPageDriver.startPress;
+begin
+  if FPressSel = '' then
+    begin
+      failStep('no MovePointer ended here since the last page load, mouse click, wheel or press: nothing pressed');
+      EXIT;
+    end;
+  if FPressSel <> current.Target then
+    begin
+      failStep('the last MovePointer went to ' + FPressSel + ', not to this element: nothing pressed');
+      EXIT;
+    end;
+  sendScript(pressScript(current.Target, FPressX, FPressY));
+end;
+
+
+{ PressPointer: the point is still on the element and the element is enabled. Press, hold, release, with no move between. }
+procedure TPageDriver.pressLocated(CONST Json: string);
+VAR
+  Ok, Fatal: Boolean;
+  Info, Where: string;
+  X, Y: Integer;
+begin
+  readAnswer(Json, Ok, Fatal, Info, X, Y);
+  if NOT Ok then
+    begin
+      failStep(Info);
+      EXIT;
+    end;
+
+  doLog(stepLabel + ': ' + Info);
+  FPhase:= 1;
+  FPressSel:= '';   { one press per path: a second PressPointer needs a new MovePointer }
+  Where:= '"x":' + IntToStr(X) + ',"y":' + IntToStr(Y);
+  addCall('Input.dispatchMouseEvent', '{"type":"mousePressed",'  + Where + ',"button":"left","buttons":1,"clickCount":1}');
+  addCall('Input.dispatchMouseEvent', '{"type":"mouseReleased",' + Where + ',"button":"left","buttons":0,"clickCount":1}', current.HoldMs);
+  sendNextCall;
+end;
+
+
+{ Wheel: the viewport is known. Every event goes to the pointer's place (WHEEL in the header), each after its wait. }
+procedure TPageDriver.wheelLocated(CONST Json: string);
+VAR
+  Step: TDriverStep;
+  Ok, Fatal: Boolean;
+  Info, Where: string;
+  X, Y, W, H, i: Integer;
+begin
+  readAnswer(Json, Ok, Fatal, Info, X, Y);
+  if NOT Ok then
+    begin
+      failStep(Info);
+      EXIT;
+    end;
+
+  Step:= current;
+  W:= jsonInt(Json, 'w');
+  H:= jsonInt(Json, 'h');
+  if (W < 1) OR (H < 1) then
+    begin
+      failStep('the viewport has no size: ' + Info);
+      EXIT;
+    end;
+
+  if FPointerX < 0 then
+    begin
+      FPointerX:= W div 2;   { no mouse event yet: the centre of the viewport }
+      FPointerY:= H div 2;
+    end;
+  if FPointerX > W - 1 then FPointerX:= W - 1;
+  if FPointerY > H - 1 then FPointerY:= H - 1;
+
+  FPhase:= 1;
+  Where:= '"x":' + IntToStr(FPointerX) + ',"y":' + IntToStr(FPointerY);
+  for i:= 0 to High(Step.Deltas) do
+    addCall('Input.dispatchMouseEvent', '{"type":"mouseWheel",' + Where + ',"deltaX":0,"deltaY":' + IntToStr(Step.Deltas[i]) + ',"modifiers":0,"buttons":0,"pointerType":"mouse"}', Step.Pauses[i]);
+  doLog(stepLabel + ': ' + Info + ', wheel at ' + IntToStr(FPointerX) + ',' + IntToStr(FPointerY));
   sendNextCall;
 end;
 
