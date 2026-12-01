@@ -9,8 +9,9 @@ UNIT FormSkinsDisk;
    Loads VCL style files (.vsf) from AppSysDir\Skins\ and shows a visual selector dialog.
    LoadLastStyle MUST run before AppData.CreateMainForm - it RAISES otherwise.
    This dialog saves the choice and asks the user to restart.
-   Exception, for beta testers only: when the file AppSysDir\BetaAllowChangeSkin exists, the dialog applies
-   the style live and shows a warning, because a live style change can crash the main menu (BUG 5).
+   Exception, for beta testers only: when the file AppSysDir\BetaAllowChangeSkin exists, the style is applied
+   without a restart, as soon as no modal form is open (TSkinApplier). Applied while the dialog is still open,
+   it crashes the main menu (BUG 5).
 
    Ordering contract, the RTL trace behind it, the 5 known VCL bugs, INI key history and the consumer list:
      Docs\Skins-VCL.md
@@ -57,7 +58,7 @@ CONST
    DefWinTheme     = 'Windows default theme';
    IniKeyStyle     = 'LastStyle';
    IniKeyStyleOld  = 'LastSkin';   { Pre-2026-02-23 key. Read-only fallback so INIs written before the rename still migrate forward. Docs\Skins-VCL.md }
-   BetaLiveSkinFile= 'BetaAllowChangeSkin';  { Marker file in AppSysDir. When it exists, the selector applies the style live (beta testers only). }
+   BetaLiveSkinFile= 'BetaAllowChangeSkin';  { Marker file in AppSysDir. When it exists, the chosen style is applied without a restart (beta testers only). }
 
 { Loads the last used style from INI. Call during app initialization.
   DefaultStyle: style filename used on first run (e.g. 'Graphite Green.vsf'). Empty string = default Windows theme.
@@ -73,7 +74,26 @@ IMPLEMENTATION {$R *.dfm}
 
 USES
    LightCore.Colors, LightCore.INIFileQuick, LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.ExecuteShell,
-   System.IOUtils, LightCore.IO, LightCore, LightVcl.Common.Dialogs;
+   System.IOUtils, Vcl.AppEvnts, LightCore.IO, LightCore, LightVcl.Common.Dialogs;
+
+TYPE
+  { Applies the chosen skin later, from the main message loop (BUG 5 in Docs\Skins-VCL.md).
+    A live skin change gives every form a new window, and the form frees its style hooks with the old one (TStyleEngine.DoRemoveControl).
+    The selector is modal. When a main menu item opened it, the menu bar hook of the main form is still on the call stack:
+    TMainMenuBarStyleHook.TrackMenuFromItem calls the OnClick of the item, and ProcessMenuLoop dispatches a queued call.
+    That hook then goes on in freed memory when the selector closes: an access violation, or a write into a foreign block. }
+  TSkinApplier = class(TComponent)
+  private
+    FEvents: TApplicationEvents;
+    FPendingSkin: string;
+    procedure appIdle(Sender: TObject; var Done: Boolean);
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Schedule(const DiskShortName: string);
+  end;
+
+CONST
+  SkinApplierName = 'LightSkinApplier';
 
 VAR
   { Unit variable, not a class var: LoadLastStyle runs before any form instance exists.
@@ -142,15 +162,15 @@ end;
 
 procedure LoadLastStyle(const DefaultStyle: string= '');
 begin
-  { Ordering guard. Applying a style with a live main form leaks its TMainMenuBarStyleHook (AV on the
-    next menu click) and replaces the window handle, which silently unregisters DragAcceptFiles.
+  { Ordering guard. Applying a style with a live main form gives the form a new window handle. That frees the
+    style hook of the form (an AV when menu code of that hook is still running, BUG 5) and silently unregisters DragAcceptFiles.
     (It also used to swallow the queued WM_POSTINIT; that one is fixed at the source since 2026-08-20 -
     see TLightForm.SchedulePostInitialize - but the two reasons above still stand.)
     Unconditional on purpose - the contract is "before CreateMainForm",
     not "before CreateMainForm if a style happens to be configured". RAISE, not Assert: assertions are
     compiled out in Release. Full reasoning: Docs\Skins-VCL.md }
   if Application.MainForm <> NIL
-  then RAISE Exception.Create('LoadLastStyle must be called BEFORE AppData.CreateMainForm. Calling it later leaks the main menu style hook, replaces the form handle, and can suppress FormPostInitialize.');
+  then RAISE Exception.Create('LoadLastStyle must be called BEFORE AppData.CreateMainForm. Calling it later frees the style hook of the main form (a crash in its main menu), replaces the form handle, and can suppress FormPostInitialize.');
 
   { Current key first, then the pre-2026-02-23 one, then the caller's default. We only ever WRITE
     IniKeyStyle, so an old INI migrates forward on the first save. }
@@ -285,31 +305,62 @@ begin
 end;
 
 
-{ Beta testers only (the BetaLiveSkinFile marker). Applies the style to the running app, then warns.
-  Every live SetStyle leaks the main form's TMainMenuBarStyleHook, which AVs on the next menu click (BUG 5 in Docs\Skins-VCL.md).
-  SetStyle also recreates this modal dialog's window behind its disabled owner: TOPMOST + NOTOPMOST brings it back (BUG 1). }
-procedure TfrmStyleDisk.applyStyleLive(const DiskShortName: string);
+constructor TSkinApplier.Create(AOwner: TComponent);
 begin
-  AppDataCore.LogWarn('Beta: applying skin live, without a restart: ' + DiskShortName);
-
-  if DiskShortName = DefWinTheme
-  then TStyleManager.SetStyle(TStyleManager.SystemStyleName)
-  else
-    if NOT LoadStyleFromFile(DiskShortName)
-    then EXIT;   { LoadStyleFromFile already logged and showed the error }
-
-  SetWindowPos(Handle, HWND_TOPMOST,   0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE);
-  SetWindowPos(Handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE);
-  SetForegroundWindow(Handle);
-
-  MessageWarning('Beta tester mode: the new skin was applied now, without a restart.' + CRLF + CRLF +
-                 'Known VCL bug: after a live skin change, the main menu may crash on the next click.' + CRLF +
-                 'Restart ' + Application.Title + ' before you report a crash.');
+  inherited Create(AOwner);
+  FEvents:= TApplicationEvents.Create(Self);
 end;
 
 
-{ Persists the chosen skin and asks for a restart. Calls SetStyle only for beta testers (applyStyleLive): every live
-  SetStyle leaks the main form's TMainMenuBarStyleHook, which AVs on the next menu click (BUG 5 in Docs\Skins-VCL.md).
+procedure TSkinApplier.Schedule(const DiskShortName: string);
+begin
+  FPendingSkin:= DiskShortName;
+  FEvents.OnIdle:= appIdle;
+end;
+
+
+{ TApplication.Idle is called by TApplication.HandleMessage, never by the message loop of the VCL menu bar hook
+  (TMainMenuBarStyleHook.ProcessMenuLoop). A modal form runs HandleMessage too, with hook code below it on the stack,
+  so the skin waits while one is open. With ModalLevel = 0 the caller is the loop of TApplication.Run. }
+procedure TSkinApplier.appIdle(Sender: TObject; var Done: Boolean);
+VAR Skin: string;
+begin
+  if Application.ModalLevel > 0 then EXIT;
+
+  FEvents.OnIdle:= NIL;
+  Skin:= FPendingSkin;
+  FPendingSkin:= '';
+
+  AppDataCore.LogWarn('Beta: applying skin live, without a restart: ' + Skin);
+  if Skin = DefWinTheme
+  then TStyleManager.SetStyle(TStyleManager.SystemStyleName)
+  else LoadStyleFromFile(Skin);   { LoadStyleFromFile logs and shows its own error }
+end;
+
+
+{ One applier per application, owned by Application. }
+function skinApplier: TSkinApplier;
+begin
+  Result:= Application.FindComponent(SkinApplierName) as TSkinApplier;
+  if Result = NIL then
+   begin
+    Result:= TSkinApplier.Create(Application);
+    Result.Name:= SkinApplierName;
+   end;
+end;
+
+
+{ Beta testers only (the BetaLiveSkinFile marker). SetStyle is not called here: TSkinApplier calls it when no modal form is open. }
+procedure TfrmStyleDisk.applyStyleLive(const DiskShortName: string);
+begin
+  skinApplier.Schedule(DiskShortName);
+  MesajGeneric('Beta tester mode: the new skin is applied without a restart, as soon as every dialog window is closed.');
+end;
+
+
+{ Persists the chosen skin and asks for a restart. Never calls SetStyle: a SetStyle while this dialog is open frees the
+  style hook of the main form under the menu code that opened the dialog (BUG 5 in Docs\Skins-VCL.md).
+  Beta testers get the skin without a restart, later (applyStyleLive).
   A file that is not a valid style is never saved: the current skin stays the one used at the next start. }
 procedure TfrmStyleDisk.lBoxClick(Sender: TObject);
 VAR NewStyleName: string;
