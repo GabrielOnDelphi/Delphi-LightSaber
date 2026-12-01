@@ -413,7 +413,10 @@ begin
 
  FScrollBar:= TScrollBar.Create(Self);
  FScrollBar.Kind    := sbVertical;                                            { Before the width: TScrollBar.SetKind swaps Width and Height }
- FScrollBar.Width   := GetSystemMetrics(SM_CXVSCROLL);
+ { A new control is at 96 PPI (TControl.Create sets FCurrentPPI to USER_DEFAULT_SCREEN_DPI), and VCL scales this child with the log
+   (form load, SetParent, a monitor with another scale). So the width is the 96 PPI width: here, with no window handle yet,
+   Self.GetSystemMetrics gives the metric at the system DPI (Screen.PixelsPerInch), and that would be scaled a second time. }
+ FScrollBar.Width   := MulDiv(Self.GetSystemMetrics(SM_CXVSCROLL), USER_DEFAULT_SCREEN_DPI, Screen.PixelsPerInch);
  FScrollBar.Align   := alRight;
  FScrollBar.TabStop := FALSE;
  FScrollBar.Visible := FALSE;
