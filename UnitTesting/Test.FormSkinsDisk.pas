@@ -9,7 +9,8 @@ unit Test.FormSkinsDisk;
      * INI: reads 'LastStyle', falls back to the pre-2026-02-23 'LastSkin', writes ONLY 'LastStyle'.
      * Degrades gracefully: missing file, invalid file, DefWinTheme, empty INI + empty default.
      * TStyleManager.ActiveStyle.Name really changes after a successful load.
-     * The selector NEVER applies a style live - it only saves the choice.
+     * The selector never applies a style live - it only saves the choice.
+       Exception: with the beta marker file AppSysDir\BetaAllowChangeSkin it applies the style live.
 
    The fixture frees the process' main form to reach the "MainForm = NIL" state and recreates it
    afterwards; TApplication.ControlDestroyed clears FMainForm on destruction (Vcl.Forms.pas:12477-12479).
@@ -69,6 +70,8 @@ type
     [Test] procedure Selector_PreselectsTheConfiguredStyle;
     [Test] procedure Selector_PreselectsDefaultThemeWhenNothingConfigured;
     [Test] procedure Selector_ClickSavesToIniButDoesNotApplyStyleLive;
+    [Test][Ignore('Leaks 48 bytes in FastMM: any live SetStyle with a form alive does, also a bare TStyleManager.SetStyle - run it by hand')]
+           procedure Selector_ClickWithBetaMarkerAppliesStyleLive;
     [Test] procedure Selector_ClosingSetsCaFree;
   end;
 
@@ -495,6 +498,48 @@ begin
   finally
     FreeAndNil(Form);
   end;
+end;
+
+
+{ With the beta marker file, a pick is applied at once. Runs with no main form, so no TMainMenuBarStyleHook
+  exists to leak (BUG 5), and WithoutMainForm restores the Windows style before a form is created again.
+  Ignored in a normal run: the VCL still leaks 48 bytes (a TThread.Synchronize block) when SetStyle runs while
+  the selector form has a handle. A bare TStyleManager.SetStyle in place of lBoxClick leaks the same, so the
+  leak is not in FormSkinsDisk. The test passes; only the FastMM log beside the EXE marks the run as not green. }
+procedure TTestFormSkinsDisk.Selector_ClickWithBetaMarkerAppliesStyleLive;
+var
+  MarkerFile: string;
+begin
+  ClearIniKeys;
+  MarkerFile:= AppData.AppSysDir + BetaLiveSkinFile;
+  Assert.IsFalse(FileExists(MarkerFile), 'Precondition: the beta marker must not exist before the test - ' + MarkerFile);
+  LightCore.TextFile.StringToFile(MarkerFile, '');
+  try
+    WithoutMainForm(
+      procedure
+      var
+        Form: TfrmStyleDisk;
+      begin
+        FormSkinsDisk.LoadLastStyle('');    { CurrentStyle := '' so the click below is a real change }
+        Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'Precondition: the run must start on the system style');
+
+        Form:= TfrmStyleDisk.Create(NIL);
+        try
+          Form.lBox.ItemIndex:= Form.lBox.Items.IndexOf(FStyleFile);
+          Assert.IsTrue(Form.lBox.ItemIndex >= 0, 'Precondition: the test style must be in the list');
+
+          Form.lBoxClick(Form);
+
+          Assert.AreEqual(FStyleFile, LightCore.INIFileQuick.ReadString(IniKeyStyle, ''), 'The beta path must still persist the choice to the INI');
+          Assert.AreEqual(FStyleName, TStyleManager.ActiveStyle.Name, 'With the beta marker the selector must apply the style live');
+        finally
+          FreeAndNil(Form);
+        end;
+      end);
+  finally
+    System.SysUtils.DeleteFile(MarkerFile);
+  end;
+  Assert.IsFalse(FileExists(MarkerFile), 'The beta marker must be removed, otherwise the no-live-apply test fails in the next run');
 end;
 
 

@@ -539,11 +539,13 @@ begin
     So disable them afterwards: only the GUIChanged call below can enable them again. }
   Frame.chkZoomMax.Enabled:= FALSE;
   Frame.spnZoomMax.Enabled:= FALSE;
+  Frame.lblZoomMaxPct.Enabled:= FALSE;
 
   Frame.GUIChanged(nil);
 
   Assert.IsTrue(Frame.chkZoomMax.Enabled, 'chkZoomMax should be enabled when AutoZoom selected');
   Assert.IsTrue(Frame.spnZoomMax.Enabled, 'spnZoomMax should be enabled when AutoZoom selected');
+  Assert.IsTrue(Frame.lblZoomMaxPct.Enabled, 'lblZoomMaxPct should be enabled when AutoZoom selected');
 end;
 
 
@@ -558,6 +560,7 @@ begin
 
   Assert.IsFalse(Frame.chkZoomMax.Enabled, 'chkZoomMax should be disabled when not AutoZoom');
   Assert.IsFalse(Frame.spnZoomMax.Enabled, 'spnZoomMax should be disabled when not AutoZoom');
+  Assert.IsFalse(Frame.lblZoomMaxPct.Enabled, 'lblZoomMaxPct should be disabled when not AutoZoom');
 end;
 
 
