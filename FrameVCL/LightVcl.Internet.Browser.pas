@@ -1,7 +1,7 @@
 UNIT LightVcl.Internet.Browser;
 
 {=============================================================================================================
-   2026.09.24
+   2026.12.01
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Reads ONE web page with a REAL browser (WebView2) and hands back whatever a JavaScript snippet extracts from the live DOM.
@@ -16,8 +16,11 @@ UNIT LightVcl.Internet.Browser;
      2. Set Browser.UserDataFolder BEFORE the first navigation. See trap 2 below.
      3. Reader:= TWebPageReader.Create(Browser);  Reader.OnPageText:= ...;  Reader.OnFailed:= ...;
      4. Reader.ReadPage(Url, TWebPageReader.BuildExtractScript('', ''));
+     5. Optional: Reader.OnErrorPage:= ...;  to look at a page the server sent with an HTTP error status (a bot check). See NavigationCompleted.
+     6. Optional: Reader.UserAgent:= ...;  to send another browser's name. See applyUserAgent.
 
    The reader is EVENT-DRIVEN. It never blocks and never pumps the message loop itself.
+   Every job ends with exactly one OnPageText or one OnFailed.
 
    ------------------------------------------------------------------------------------------------------
    FOUR TRAPS, all verified in C:\Delphi\Delphi 13\source\internet\Vcl.Edge.pas (Delphi 13)
@@ -63,10 +66,20 @@ CONST
 
 TYPE
   TPageOutcome = (poOK, poNavFailed, poEmpty, poTimeout, poBrowserFailed,
-                  poHttpError);   { the server answered with a status of 400 or above. Info names it: 'HTTP 404 Not Found' }
+                  poHttpError,    { the server answered with a status of 400 or above. Info names it: 'HTTP 404 Not Found' }
+                  poChallenge);   { the OnErrorPage handler called the page on screen a challenge: at once (epWaitsForHuman), or when the guard timer ran out (epChallenge). Info names the HTTP status. }
 
   TPageTextEvent = procedure (Sender: TObject; CONST Text: string) of object;
   TPageFailEvent = procedure (Sender: TObject; Outcome: TPageOutcome; CONST Info: string) of object;
+
+  { What the OnErrorPage handler found on an HTTP error page }
+  TErrorPageVerdict = (epNoChallenge,     { wait on for a later navigation, as a reader without the handler does; the guard timer reports poHttpError }
+                       epChallenge,       { a challenge that may replace itself: wait on; the guard timer reports poChallenge if it is still on screen }
+                       epWaitsForHuman);  { a challenge that waits for a human click and never replaces itself: the job ends at once with poChallenge }
+
+  { Text is the visible text of a page that the server sent with an HTTP error status (not 404 or 410), read after SettleDelay without changing the page.
+    Verdict arrives as epNoChallenge. }
+  TErrorPageEvent = procedure (Sender: TObject; HttpStatus: Integer; CONST Text: string; VAR Verdict: TErrorPageVerdict) of object;
 
   TWebPageReader = class(TObject)
    private
@@ -80,9 +93,14 @@ TYPE
      FNavigated   : Boolean;   { the navigation has been issued - do not issue it twice }
      FLastNavError: string;    { remembered, not acted on. See NavigationCompleted. }
      FLastHttpStatus: Integer; { of that same failed navigation. 0 = no HTTP response arrived }
+     FErrorPage   : Boolean;   { the page on screen came with an HTTP error status, so the settle timer sends ErrorPageProbe, not FScript. See NavigationCompleted. }
+     FProbesSent  : Integer;   { ErrorPageProbe calls whose result has not come back yet }
+     FChallengeShown: Boolean; { the OnErrorPage handler called the page on screen a challenge. A new navigation clears it. }
      FNavHooked   : Boolean;   { TNavCompletedHandler is registered - see HookNavigation }
      FNavToken    : EventRegistrationToken;
      function  HookNavigation: Boolean;
+     function  applyUserAgent: Boolean;
+     procedure errorPageRead(CONST Text: string);
      procedure BrowserCreated     (Sender: TCustomEdgeBrowser; AResult: HResult);
      procedure NavigationStarting (Sender: TCustomEdgeBrowser; Args: TNavigationStartingEventArgs);
      procedure NavigationCompleted(IsSuccess: Boolean; WebErrorStatus: COREWEBVIEW2_WEB_ERROR_STATUS; HttpStatus: Integer);
@@ -98,6 +116,8 @@ TYPE
      TimeOut    : Integer;         { ms. Whole job. Guarantees the caller is never left hanging. }
      OnPageText : TPageTextEvent;
      OnFailed   : TPageFailEvent;
+     OnErrorPage: TErrorPageEvent; { optional }
+     UserAgent  : string;          { optional. The User-Agent header and navigator.userAgent of every page. '' = the browser's own. Set it before ReadPage. }
 
      constructor Create(ABrowser: TCustomEdgeBrowser);
      destructor Destroy; override;
@@ -117,6 +137,9 @@ TYPE
 
 
 IMPLEMENTATION
+
+USES
+  System.StrUtils;
 
 
 {-------------------------------------------------------------------------------------------------------------
@@ -186,6 +209,18 @@ begin
 
   Result:= Trim('HTTP ' + IntToStr(Status) + ' ' + Result);
 end;
+
+
+CONST
+  { Starts every result of ErrorPageProbe. OnExecuteScript carries no call id, so the result names its own script. }
+  ErrorPageTag = '[TWebPageReader.ErrorPageProbe]';
+
+  { Reads the visible text of an HTTP error page. Unlike BuildExtractScript it deletes nothing from the page, because the job may go on waiting on this page. }
+  ErrorPageProbe =
+    '(function(){'+
+    '  try{ return "' + ErrorPageTag + '" + ((document.body && document.body.innerText) || ""); }'+
+    '  catch(e){ return "' + ErrorPageTag + '"; }'+
+    '})();';
 
 
 { A TTimer with Interval 0 never fires: TTimer.UpdateTimer in Vcl.ExtCtrls.pas calls SetTimer only when FInterval <> 0. So --wait 0 would otherwise end every read in a timeout. }
@@ -276,6 +311,35 @@ begin
 end;
 
 
+{ Gives the browser the name in UserAgent, through ICoreWebView2Settings2.UserAgent (Winapi.WebView2.pas line 4746). Only possible once the WebView exists.
+  A browser that refuses it ends the job: no page may see the browser's own name when the caller asked for another one. }
+function TWebPageReader.applyUserAgent: Boolean;
+VAR
+  Settings : ICoreWebView2Settings;
+  Settings2: ICoreWebView2Settings2;
+  HR: HResult;
+begin
+  if UserAgent = '' then EXIT(TRUE);
+  Assert(FBrowser.DefaultInterface <> NIL, 'applyUserAgent: the WebView does not exist yet!');
+
+  HR:= FBrowser.DefaultInterface.Get_Settings(Settings);
+  if Winapi.Windows.Failed(HR) OR NOT Supports(Settings, ICoreWebView2Settings2, Settings2) then
+    begin
+      Fail(poBrowserFailed, 'This WebView2 cannot change its user agent (no ICoreWebView2Settings2). HRESULT $'+ IntToHex(HR, 8));
+      EXIT(FALSE);
+    end;
+
+  HR:= Settings2.Set_UserAgent(PWideChar(UserAgent));
+  if Winapi.Windows.Failed(HR) then
+    begin
+      Fail(poBrowserFailed, 'WebView2 refused the user agent. HRESULT $'+ IntToHex(HR, 8));
+      EXIT(FALSE);
+    end;
+
+  Result:= TRUE;
+end;
+
+
 {-------------------------------------------------------------------------------------------------------------
    THE JOB
 -------------------------------------------------------------------------------------------------------------}
@@ -291,6 +355,9 @@ begin
   FNavigated   := FALSE;
   FLastNavError:= '';
   FLastHttpStatus:= 0;
+  FErrorPage   := FALSE;
+  FProbesSent  := 0;
+  FChallengeShown:= FALSE;
 
   { The guard timer is armed FIRST, so even a browser that never initialises ends the job. }
   RestartTimer(FGuardTimer, TimeOut);
@@ -301,6 +368,7 @@ begin
   then
     begin
       if NOT HookNavigation then EXIT;
+      if NOT applyUserAgent then EXIT;
       FNavigated:= TRUE;
       FBrowser.Navigate(FUrl);
     end
@@ -324,6 +392,7 @@ begin
 
   if NOT FNavigated then
     begin
+      if NOT applyUserAgent then EXIT;
       FNavigated:= TRUE;
       FBrowser.Navigate(FUrl);
     end;
@@ -339,7 +408,10 @@ end;
   The one exception is HTTP 404 and 410: the server itself says the URL is wrong. That failure becomes final after SettleDelay, unless a new navigation starts first (a 404 page may redirect by script - see NavigationStarting).
   Measured 2026-09-15, before this rule: a 404 cost the whole 30 s timeout and the message did not say 404.
   Every other error status keeps the full wait. A page that clears itself - an anti-bot challenge that reloads the real page once its script has run - may be served with one of them.
-  [UNVERIFIED: which status codes the anti-bot services use. Cloudflare's own page on detecting a challenge response names only the cf-mitigated header.] }
+  [UNVERIFIED: which status codes the anti-bot services use. Cloudflare's own page on detecting a challenge response names only the cf-mitigated header.]
+
+  A bot check can also wait for a human click and never replace itself: booklooker.de sends such a page with HTTP 503 (measured: still there after 30 s).
+  Only the caller knows such a page by its text. So, when OnErrorPage is assigned, the settle timer reads an error page (any status of 400 or above but 404 and 410) with ErrorPageProbe and hands the text to OnErrorPage, which may stop the job (errorPageRead). }
 procedure TWebPageReader.NavigationCompleted(IsSuccess: Boolean; WebErrorStatus: COREWEBVIEW2_WEB_ERROR_STATUS; HttpStatus: Integer);
 begin
   if NOT FBusy then EXIT;
@@ -352,9 +424,16 @@ begin
       { The error page has replaced any earlier page, so a settle still pending from that page would read the error page as content. }
       if (HttpStatus = 404) OR (HttpStatus = 410) then
         begin
+          FErrorPage:= FALSE;
           FSettleTimer.Enabled:= FALSE;
           RestartTimer(FGraceTimer, SettleDelay);
-        end;
+        end
+      else
+        if (HttpStatus >= 400) AND Assigned(OnErrorPage) then
+          begin
+            FErrorPage:= TRUE;
+            RestartTimer(FSettleTimer, SettleDelay);
+          end;
       EXIT;
     end;
 
@@ -362,6 +441,7 @@ begin
   FGraceTimer.Enabled:= FALSE;
   FLastNavError      := '';
   FLastHttpStatus    := 0;
+  FErrorPage         := FALSE;
 
   { Let the page finish its deferred scripts before reading it. See the header note about window visibility.
     A later navigation (a redirect that really landed somewhere else) simply restarts the settle, so the page we read is always the LAST one that loaded. }
@@ -369,10 +449,18 @@ begin
 end;
 
 
-{ A new navigation may still replace a 404 page, so the 404 is not final yet. If the new one fails too, NavigationCompleted judges it afresh. }
+{ A new navigation may still replace a 404 page, so the 404 is not final yet. If the new one fails too, NavigationCompleted judges it afresh.
+  The same holds for any other error page: the new navigation replaces it, so it is no longer read, and a challenge on it is no longer on screen. }
 procedure TWebPageReader.NavigationStarting(Sender: TCustomEdgeBrowser; Args: TNavigationStartingEventArgs);
 begin
   FGraceTimer.Enabled:= FALSE;
+  FChallengeShown    := FALSE;
+
+  if FErrorPage then
+    begin
+      FErrorPage:= FALSE;
+      FSettleTimer.Enabled:= FALSE;
+    end;
 end;
 
 
@@ -381,7 +469,14 @@ begin
   FSettleTimer.Enabled:= FALSE;
   if NOT FBusy then EXIT;
 
-  FBrowser.ExecuteScript(FScript);   { asynchronous overload - the result arrives in ScriptCompleted }
+  { Both calls use the asynchronous overload - the result arrives in ScriptCompleted }
+  if FErrorPage then
+    begin
+      Inc(FProbesSent);
+      FBrowser.ExecuteScript(ErrorPageProbe);
+    end
+  else
+    FBrowser.ExecuteScript(FScript);
 end;
 
 
@@ -392,14 +487,48 @@ begin
 
   if Winapi.Windows.Failed(AResult) then
     begin
+      { A failed result carries no ErrorPageTag, so it cannot be matched to its script. While a probe is out, the failure is counted as the probe's and the job waits on.
+        At worst a failed FScript then ends at the guard timer instead of at once. }
+      if FProbesSent > 0 then
+        begin
+          Dec(FProbesSent);
+          EXIT;
+        end;
+
       Fail(poNavFailed, 'The extractor script failed. HRESULT $'+ IntToHex(AResult, 8));
       EXIT;
     end;
 
   Text:= UnwrapEnvelope(AResultObjectAsJson);
+
+  { The text of an error page never reaches OnPageText }
+  if StartsStr(ErrorPageTag, Text) then
+    begin
+      if FProbesSent > 0 then Dec(FProbesSent);
+      errorPageRead(Copy(Text, Length(ErrorPageTag) + 1, MaxInt));
+      EXIT;
+    end;
+
   if Trim(Text) = ''
   then Fail(poEmpty, 'The page returned no text.')
   else Succeed(Text);
+end;
+
+
+{ The text of an HTTP error page, read by ErrorPageProbe. See NavigationCompleted. }
+procedure TWebPageReader.errorPageRead(CONST Text: string);
+VAR Verdict: TErrorPageVerdict;
+begin
+  if NOT FErrorPage then EXIT;              { a navigation started after the probe was sent: this text belongs to a page that is gone }
+  if NOT Assigned(OnErrorPage) then EXIT;
+  if Trim(Text) = '' then EXIT;             { nothing to judge: wait on }
+
+  Verdict:= epNoChallenge;
+  OnErrorPage(Self, FLastHttpStatus, Text, Verdict);
+  FChallengeShown:= Verdict <> epNoChallenge;
+
+  if Verdict = epWaitsForHuman
+  then Fail(poChallenge, FLastNavError);
 end;
 
 
@@ -413,9 +542,12 @@ begin
     end;
 
   Info:= FLastNavError + ' (and no later navigation succeeded within ' + IntToStr(TimeOut) + ' ms)';
-  if FLastHttpStatus >= 400
-  then Fail(poHttpError, Info)
-  else Fail(poNavFailed, Info);
+  if FChallengeShown
+  then Fail(poChallenge, Info)
+  else
+    if FLastHttpStatus >= 400
+    then Fail(poHttpError, Info)
+    else Fail(poNavFailed, Info);
 end;
 
 
