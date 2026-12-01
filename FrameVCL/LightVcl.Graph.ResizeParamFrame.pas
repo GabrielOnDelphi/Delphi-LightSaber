@@ -53,6 +53,7 @@ TYPE
     spnZoomCustom  : TNumberBox;
     spnZoomMax     : TSpinEdit;
     chkZoomMax     : TCheckBox;               // we can add published properties in order to use them in the Object Inspector later.
+    lblZoomMaxPct  : TLabel;                  // The "%" after spnZoomMax. Enabled together with chkZoomMax and spnZoomMax.
     procedure GUIChanged (Sender: TObject);
   public
     procedure GUIFromObject(ResizeParams: PResizeParams);  { Set the GUI according to the values stored in the ResizeParams record }
@@ -139,6 +140,7 @@ procedure TResizeParameters.GUIChanged(Sender: TObject);
 begin
  chkZoomMax.Enabled:= radZoomAuto.Checked;
  spnZoomMax.Enabled:= radZoomAuto.Checked;
+ lblZoomMaxPct.Enabled:= radZoomAuto.Checked;
 end;
 
 
