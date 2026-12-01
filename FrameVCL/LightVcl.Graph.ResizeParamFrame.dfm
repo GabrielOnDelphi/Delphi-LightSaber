@@ -14,13 +14,13 @@ object ResizeParameters: TResizeParameters
   object chkZoomMax: TCheckBox
     Left = 111
     Top = 15
-    Width = 302
+    Width = 158
     Height = 16
-    Hint = 
+    Hint =
       'Very small images will look pixelated if they are enlarged too m' +
       'uch.'#13#10'This feature will prevent this from happening.'
     TabStop = False
-    Caption = 'Enlarge images with no more than                %'
+    Caption = 'Enlarge no more than'
     TabOrder = 1
     OnClick = GUIChanged
   end
@@ -111,18 +111,18 @@ object ResizeParameters: TResizeParameters
   object radZoomFill: TRadioButton
     Left = 15
     Top = 115
-    Width = 378
+    Width = 344
     Height = 16
-    Caption = 'Fill (enlarge so empty spaces around image are removed)'
+    Caption = 'Fill (enlarge until no empty space is left around image)'
     TabOrder = 6
     OnClick = GUIChanged
   end
   object radZoomFit: TRadioButton
     Left = 15
     Top = 81
-    Width = 391
+    Width = 344
     Height = 16
-    Caption = 'Fit (enlarge until one border touches the edges of the screen)'
+    Caption = 'Fit (enlarge until one border touches the screen edge)'
     TabOrder = 5
     OnClick = GUIChanged
   end
@@ -157,8 +157,15 @@ object ResizeParameters: TResizeParameters
     NegativeValueColor = clRed
     OnChange = GUIChanged
   end
+  object lblZoomMaxPct: TLabel
+    Left = 318
+    Top = 15
+    Width = 11
+    Height = 17
+    Caption = '%'
+  end
   object spnZoomMax: TSpinEdit
-    Left = 339
+    Left = 272
     Top = 12
     Width = 43
     Height = 27
