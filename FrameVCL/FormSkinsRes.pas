@@ -1,7 +1,7 @@
 UNIT FormSkinsRes;
 
 {=============================================================================================================
-   2026.08.06
+   2026.12.01
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    UNIVERSAL VCL SKIN LOADER (from resources)
@@ -9,6 +9,8 @@ UNIT FormSkinsRes;
    Loads VCL styles linked into the EXE via an $R directive on the .vsf and shows a visual selector dialog.
    Unlike FormSkinsDisk (which reads .vsf files from disk) this unit stores the style NAME, not a filename.
    It has NO "before CreateMainForm" guard and DOES apply styles live - a different contract on purpose.
+   Live means: without a restart, as soon as no modal form is open (TResSkinApplier). A non-modal selector
+   shows the new skin at once; a modal one shows it when it closes.
 
    Why the two units must not be unified, the z-order fix, and the known VCL bugs:
      Docs\Skins-VCL.md
@@ -75,7 +77,26 @@ USES
   LightVcl.Visual.AppData,
   LightVcl.Visual.INIFile,
   LightVcl.Common. Translate,
-  LightCore.INIFileQuick;
+  LightCore.INIFileQuick,
+  Vcl.AppEvnts;
+
+TYPE
+  { Applies the chosen skin later, from the main message loop (BUG 5 in Docs\Skins-VCL.md).
+    A live skin change gives every form a new window, and the form frees its style hooks with the old one (TStyleEngine.DoRemoveControl).
+    When a main menu item opened a modal selector, the menu bar hook of the main form is still on the call stack and
+    goes on in freed memory when the selector closes. The twin of this class, for skins on disk: TSkinApplier in FormSkinsDisk.pas. }
+  TResSkinApplier = class(TComponent)
+  private
+    FEvents: TApplicationEvents;
+    FPendingSkin: string;
+    procedure appIdle(Sender: TObject; var Done: Boolean);
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Schedule(const StyleName: string);
+  end;
+
+CONST
+  SkinApplierName = 'LightResSkinApplier';
 
 VAR
   { Unit variable, not a class var: LoadLastStyle runs before any form instance exists. Holds the style NAME. }
@@ -207,7 +228,7 @@ begin
 end;
 
 
-{ SetStyle recreates every form's window handle, which drops the modal form behind its disabled owner.
+{ SetStyle recreates every form's window handle, which can drop the selector behind another form.
   TOPMOST + NOTOPMOST forces Windows to recompute z-order (BUG 1 in Docs\Skins-VCL.md). }
 procedure TfrmSkinRes.ReassertZOrder;
 begin
@@ -217,35 +238,71 @@ begin
 end;
 
 
-{ Applies the selected style LIVE. This unit was deliberately NOT converted to FormSkinsDisk's
-  save-and-restart model - see Docs\Skins-VCL.md before changing it either way. }
+constructor TResSkinApplier.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FEvents:= TApplicationEvents.Create(Self);
+end;
+
+
+procedure TResSkinApplier.Schedule(const StyleName: string);
+begin
+  FPendingSkin:= StyleName;
+  FEvents.OnIdle:= appIdle;
+end;
+
+
+{ TApplication.Idle is called by TApplication.HandleMessage, never by the message loop of the VCL menu bar hook
+  (TMainMenuBarStyleHook.ProcessMenuLoop). A modal form runs HandleMessage too, with hook code below it on the stack,
+  so the skin waits while one is open. With ModalLevel = 0 the caller is the loop of TApplication.Run. }
+procedure TResSkinApplier.appIdle(Sender: TObject; var Done: Boolean);
+VAR
+  Skin: string;
+  i: Integer;
+begin
+  if Application.ModalLevel > 0 then EXIT;
+
+  FEvents.OnIdle:= NIL;
+  Skin:= FPendingSkin;
+  FPendingSkin:= '';
+
+  if Skin = DefWinTheme
+  then TStyleManager.SetStyle(TStyleManager.SystemStyleName)
+  else TStyleManager.SetStyle(Skin);
+
+  { A non-modal selector is still open }
+  for i:= 0 to Screen.CustomFormCount-1 do
+    if Screen.CustomForms[i] is TfrmSkinRes
+    then TfrmSkinRes(Screen.CustomForms[i]).ReassertZOrder;
+end;
+
+
+{ One applier per application, owned by Application. }
+function skinApplier: TResSkinApplier;
+begin
+  Result:= Application.FindComponent(SkinApplierName) as TResSkinApplier;
+  if Result = NIL then
+   begin
+    Result:= TResSkinApplier.Create(Application);
+    Result.Name:= SkinApplierName;
+   end;
+end;
+
+
+{ Records the selected style. SetStyle is not called here: TResSkinApplier calls it when no modal form is open.
+  This unit was deliberately NOT converted to FormSkinsDisk's save-and-restart model - see Docs\Skins-VCL.md before changing it either way. }
 procedure TfrmSkinRes.lBoxClick(Sender: TObject);
 begin
   if lBox.ItemIndex < 0 then EXIT;
 
-  { Disable list to prevent double-clicks during style switching }
-  lBox.Enabled:= FALSE;
-  try
-    CurrentStyleName:= lBox.Items[lBox.ItemIndex];
+  CurrentStyleName:= lBox.Items[lBox.ItemIndex];
+  skinApplier.Schedule(CurrentStyleName);
 
-    if CurrentStyleName = DefWinTheme
-    then
-      begin
-        TStyleManager.SetStyle('Windows');
-        CurrentStyleName:= DefWinTheme;
-        ReassertZOrder;
-        if Assigned(FOnDefaultStyle)
-        then FOnDefaultStyle(Self);
-      end
-    else
-    begin
-      TStyleManager.SetStyle(CurrentStyleName);
-      ReassertZOrder;
+  if Application.ModalLevel > 0
+  then lblTop.Caption:= 'The skin is applied when this window is closed';
 
-    end;
-  FINALLY
-    lBox.Enabled:= TRUE;
-  END;
+  if (CurrentStyleName = DefWinTheme) AND Assigned(FOnDefaultStyle)
+  then FOnDefaultStyle(Self);
 end;
 
 
