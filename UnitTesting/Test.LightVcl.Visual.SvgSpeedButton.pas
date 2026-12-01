@@ -70,6 +70,8 @@ type
     [Test]
     procedure Test_SvgToImageList_BadIndexOrColorDepthRaises;
     [Test]
+    procedure Test_SvgPairToImageList_FrontOverBack;
+    [Test]
     procedure Test_SetButtonSvg_SecondCallReplacesPicture;
     [Test]
     procedure Test_SetButtonSvg_DisabledPictureHas40PercentAlpha;
@@ -520,6 +522,48 @@ begin
       FreeAndNil(OnBlack);
     end;
     Assert.AreEqual(RgbBlue, DrawnCentre(L, 0, clWhite), 'Picture 0 is untouched');
+  finally
+    FreeAndNil(L);
+  end;
+end;
+
+
+{ A red square (front) over a full blue tile (back). Inside the square: red. Outside: blue, opaque, so black and white
+  backgrounds give the same pixel. Column 3 of SvgHalfEdge16 is half covered: half red over blue gives R and B both about 128. }
+procedure TTestSvgSpeedButton.Test_SvgPairToImageList_FrontOverBack;
+VAR
+  L: TImageList;
+  OnWhite, OnBlack: TBitmap;
+  Edge: Integer;
+begin
+  L:= NewList32(16, 16);
+  try
+    SvgPairToImageList(L, 0, SvgFull16, clBlue, SvgSquare16, clRed);          { Index = Count appends }
+    SvgPairToImageList(L, 1, SvgFull16, clBlue, SvgHalfEdge16, clRed);
+    Assert.AreEqual(2, L.Count, 'Two pictures appended');
+
+    OnWhite:= DrawOnto(L, 0, clWhite);
+    OnBlack:= DrawOnto(L, 0, clBlack);
+    try
+      Assert.AreEqual(RgbRed,  PixelRGB(OnBlack, 8, 8), 'Centre: the front colour');
+      Assert.AreEqual(RgbBlue, PixelRGB(OnBlack, 1, 1), 'Outside the front shape: the back colour');
+      Assert.AreEqual(RgbBlue, PixelRGB(OnWhite, 1, 1), 'The back is opaque: white does not show through');
+    finally
+      FreeAndNil(OnWhite);
+      FreeAndNil(OnBlack);
+    end;
+
+    OnBlack:= DrawOnto(L, 1, clBlack);
+    try
+      Edge:= PixelRGB(OnBlack, 3, 8);
+      Assert.IsTrue(Abs((Edge AND $FF) - 128) <= 8,           'Half-covered edge: red about 128, not ' + IntToHex(Edge, 6));
+      Assert.IsTrue(Abs(((Edge SHR 16) AND $FF) - 128) <= 8,  'Half-covered edge: blue about 128, not ' + IntToHex(Edge, 6));
+      Assert.IsTrue(((Edge SHR 8) AND $FF) <= 2,              'Half-covered edge: no green, not ' + IntToHex(Edge, 6));
+    finally
+      FreeAndNil(OnBlack);
+    end;
+
+    Assert.WillRaise(procedure begin SvgPairToImageList(L, 5, SvgFull16, clBlue, SvgSquare16, clRed); end, ESvgRenderError, 'Index past Count');
   finally
     FreeAndNil(L);
   end;

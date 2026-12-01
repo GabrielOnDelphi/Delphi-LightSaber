@@ -5,12 +5,13 @@ unit Test.FormSkinsDisk;
 
    Contract under test (full reasoning in Docs\Skins-VCL.md):
      * LoadLastStyle RAISES if Application.MainForm is already assigned. This is the regression that
-       kept coming back and that leaks the main form's TMainMenuBarStyleHook (AV on the next menu click).
+       kept coming back. A style applied with a live main form frees the style hook of that form (BUG 5).
      * INI: reads 'LastStyle', falls back to the pre-2026-02-23 'LastSkin', writes ONLY 'LastStyle'.
      * Degrades gracefully: missing file, invalid file, DefWinTheme, empty INI + empty default.
      * TStyleManager.ActiveStyle.Name really changes after a successful load.
      * The selector never applies a style live - it only saves the choice.
-       Exception: with the beta marker file AppSysDir\BetaAllowChangeSkin it applies the style live.
+       Exception: with the beta marker file AppSysDir\BetaAllowChangeSkin the style is applied without a
+       restart, not by the click but at the next idle of the application with no modal form open.
 
    The fixture frees the process' main form to reach the "MainForm = NIL" state and recreates it
    afterwards; TApplication.ControlDestroyed clears FMainForm on destruction (Vcl.Forms.pas:12477-12479).
@@ -70,8 +71,7 @@ type
     [Test] procedure Selector_PreselectsTheConfiguredStyle;
     [Test] procedure Selector_PreselectsDefaultThemeWhenNothingConfigured;
     [Test] procedure Selector_ClickSavesToIniButDoesNotApplyStyleLive;
-    [Test][Ignore('Leaks 48 bytes in FastMM: any live SetStyle with a form alive does, also a bare TStyleManager.SetStyle - run it by hand')]
-           procedure Selector_ClickWithBetaMarkerAppliesStyleLive;
+    [Test] procedure Selector_ClickWithBetaMarkerAppliesStyleLive;
     [Test] procedure Selector_ClosingSetsCaFree;
   end;
 
@@ -501,11 +501,11 @@ begin
 end;
 
 
-{ With the beta marker file, a pick is applied at once. Runs with no main form, so no TMainMenuBarStyleHook
-  exists to leak (BUG 5), and WithoutMainForm restores the Windows style before a form is created again.
-  Ignored in a normal run: the VCL still leaks 48 bytes (a TThread.Synchronize block) when SetStyle runs while
-  the selector form has a handle. A bare TStyleManager.SetStyle in place of lBoxClick leaks the same, so the
-  leak is not in FormSkinsDisk. The test passes; only the FastMM log beside the EXE marks the run as not green. }
+{ With the beta marker file, a pick is applied without a restart: not by the click, but at the next idle of the
+  application with no modal form open (TSkinApplier in FormSkinsDisk, BUG 5 in Docs\Skins-VCL.md).
+  WithoutMainForm restores the Windows style before a form is created again. On that way back, SetStyle queues a call
+  with TThread.ForceQueue (48 bytes). A console runner has no message loop, so the test runs the queue itself with
+  CheckSynchronize; without that line FastMM reports the 48 bytes as a leak. }
 procedure TTestFormSkinsDisk.Selector_ClickWithBetaMarkerAppliesStyleLive;
 var
   MarkerFile: string;
@@ -519,6 +519,7 @@ begin
       procedure
       var
         Form: TfrmStyleDisk;
+        Done: Boolean;
       begin
         FormSkinsDisk.LoadLastStyle('');    { CurrentStyle := '' so the click below is a real change }
         Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'Precondition: the run must start on the system style');
@@ -531,11 +532,19 @@ begin
           Form.lBoxClick(Form);
 
           Assert.AreEqual(FStyleFile, LightCore.INIFileQuick.ReadString(IniKeyStyle, ''), 'The beta path must still persist the choice to the INI');
-          Assert.AreEqual(FStyleName, TStyleManager.ActiveStyle.Name, 'With the beta marker the selector must apply the style live');
+          Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'The click itself must not call SetStyle - a style hook of the main form can be on the call stack (BUG 5)');
+
+          { The skin waits for TApplication.Idle. A console runner has no message loop, so the test fires the idle event. }
+          Assert.IsTrue(Assigned(Application.OnIdle), 'The click must leave an idle handler that applies the skin');
+          Done:= TRUE;
+          Application.OnIdle(Application, Done);
+          Assert.AreEqual(FStyleName, TStyleManager.ActiveStyle.Name, 'With the beta marker the skin must be applied at the next idle of the application');
         finally
           FreeAndNil(Form);
         end;
       end);
+
+    CheckSynchronize;   { Runs the call that SetStyle queued on the way back to the Windows style }
   finally
     System.SysUtils.DeleteFile(MarkerFile);
   end;

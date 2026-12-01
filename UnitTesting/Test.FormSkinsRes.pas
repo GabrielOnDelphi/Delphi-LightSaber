@@ -217,6 +217,7 @@ end;
 procedure TTestFormSkinsRes.Selector_ClickRecordsTheChoiceAndReEnablesTheList;
 var
   Form: TfrmSkinRes;
+  Done: Boolean;
 begin
   Form:= TfrmSkinRes.Create(NIL);
   try
@@ -226,8 +227,14 @@ begin
     Form.lBoxClick(Form);
 
     Assert.AreEqual(TStyleManager.SystemStyleName, FormSkinsRes.CurrentStyle, 'Clicking an entry must record it as the current choice');
+    Assert.IsTrue(Assigned(Application.OnIdle), 'The click must leave the style change to the idle event of the application (BUG 5 in Docs\Skins-VCL.md)');
+
+    { What the main message loop does when no modal form is open }
+    Done:= TRUE;
+    Application.OnIdle(Application, Done);
+
     Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'This unit applies the style LIVE - the active style must follow the click');
-    Assert.IsTrue(Form.lBox.Enabled, 'The list is disabled during the switch and MUST be re-enabled by the finally block');
+    Assert.IsTrue(Form.lBox.Enabled, 'The list must stay enabled after a click');
   finally
     FreeAndNil(Form);
   end;
