@@ -126,7 +126,7 @@ procedure HeightMap        (src: TBitmap; amount: Integer);                    {
 procedure RippleRandom     (src: TBitmap; amount: Integer);                    { Random noise over image }
 procedure RippleTooth      (src: TBitmap; amount: Integer);                    { Image is split in lines and the lines are moved up/down a bit }
 procedure RippleTriangle   (src: TBitmap; amount: Integer);
-procedure Triangles        (src: TBitmap; amount: Integer);                    { Pure shit! }
+procedure Triangles        (src: TBitmap; amount: Integer);                    { Poor visual result }
 procedure Shake            (src, dst: TBitmap; factor: extended);
 procedure ShakeDown        (src, dst: TBitmap; factor: extended);
 procedure FoldRight        (src1, src2, dst: TBitmap; amount: extended);
@@ -142,7 +142,7 @@ procedure ShadowDownRight  (src: TBitmap);
 procedure shadowUpleft     (src: TBitmap);
 procedure shadowUpright    (src: TBitmap);
 
-{ Marble }                                                                                 { shitty }
+{ Marble }                                                                                 { poor quality }
 procedure marble           (src, dst: TBitmap; scale: extended; turbulence: Integer);      { src = dest }
 procedure marble2          (src, dst: TBitmap; scale: extended; turbulence: Integer);
 procedure marble3          (src, dst: TBitmap; scale: extended; turbulence: Integer);
