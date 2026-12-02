@@ -61,7 +61,7 @@
         <DCC_Alignment>2</DCC_Alignment>
         <DCC_DUPLICATE_CTOR_DTOR>false</DCC_DUPLICATE_CTOR_DTOR>
         <DCC_DcuOutput>..\$(ProductVersion)_$(Platform)_$(Config)</DCC_DcuOutput>
-        <DCC_Define>CCRExif;FastJpg;GR32;Jpg2000;$(DCC_Define)</DCC_Define>
+        <DCC_Define>CCRExif;FastJpg;$(DCC_Define)</DCC_Define>
         <DCC_Description>LightSaber - Graphics lib</DCC_Description>
         <DCC_GARBAGE>false</DCC_GARBAGE>
         <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
@@ -80,12 +80,12 @@
     <PropertyGroup Condition="'$(Base_Win32)'!=''">
         <BT_BuildType>Debug</BT_BuildType>
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;$(DCC_Namespace)</DCC_Namespace>
-        <DCC_UsePackage>vcl;rtl;vclimg;vclwinx;GR32_R;ThirdPartyLibs;LightCore;LightVcl.Common;CCRExif;LightExternal;$(DCC_UsePackage)</DCC_UsePackage>
+        <DCC_UsePackage>vcl;rtl;vclimg;vclwinx;LightCore;LightVcl.Common;CCRExif;LightExternal;$(DCC_UsePackage)</DCC_UsePackage>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64)'!=''">
         <BT_BuildType>Debug</BT_BuildType>
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;$(DCC_Namespace)</DCC_Namespace>
-        <DCC_UsePackage>vcl;rtl;vclimg;vclwinx;GR32_R;ThirdPartyLibs;LightCore;LightVcl.Common;CCRExif;LightExternal;$(DCC_UsePackage)</DCC_UsePackage>
+        <DCC_UsePackage>vcl;rtl;vclimg;vclwinx;LightCore;LightVcl.Common;CCRExif;LightExternal;$(DCC_UsePackage)</DCC_UsePackage>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1)'!=''">
         <DCC_Define>RELEASE;$(DCC_Define)</DCC_Define>
@@ -110,8 +110,6 @@
         <DCCReference Include="LightExternal.dcp"/>
         <DCCReference Include="LightCore.dcp"/>
         <DCCReference Include="LightVcl.Common.dcp"/>
-        <DCCReference Include="GR32_R.dcp"/>
-        <DCCReference Include="ThirdPartyLibs.dcp"/>
         <DCCReference Include="LightVcl.Graph.Alpha.pas"/>
         <DCCReference Include="LightVcl.Graph.GrabAviFrame.pas"/>
         <DCCReference Include="LightVcl.Graph.Bitmap.pas"/>
@@ -123,7 +121,6 @@
         <DCCReference Include="LightVcl.Graph.FX.pas"/>
         <DCCReference Include="LightVcl.Graph.FX.Gradient.pas"/>
         <DCCReference Include="LightVcl.Graph.FX.Rotate.pas"/>
-        <DCCReference Include="LightVcl.Graph.FX.RotateGr32.pas"/>
         <DCCReference Include="LightVcl.Graph.Gif.pas"/>
         <DCCReference Include="LightVcl.Graph.Loader.pas"/>
         <DCCReference Include="LightVcl.Graph.Loader.Resolution.pas"/>
@@ -131,7 +128,6 @@
         <DCCReference Include="LightVcl.Graph.Loader.WB1.pas"/>
         <DCCReference Include="LightVcl.Graph.Loader.WBC.pas"/>
         <DCCReference Include="LightVcl.Graph.Resize.pas"/>
-        <DCCReference Include="LightVcl.Graph.ResizeGr32.pas"/>
         <DCCReference Include="LightVcl.Graph.ResizeParamFrame.pas">
             <Form>ResizeParameters</Form>
             <FormType>dfm</FormType>
