@@ -159,7 +159,8 @@ That's it.
 By the grace of the `$(Auto)` compiler directive, the madness of "one package per Delphi version" is gone now.
 (If you use an older Delphi edition that does not support the `$(Auto)` directive, just delete it and recompile.)
 
-If the compiler complains about missing libraries like GR32, ThirdPartyLibs, janFX, Jpeg2000: these are 3rd party libraries. You can download them from the Internet OR simply ignore them. LightSaber can include or exclude those 3rd party libraries via conditional defines (see External Dependencies below).
+The packages need no 3rd party library outside this repository.
+Graphics32 (GR32) and PasJpeg2000 (Jpg2000) are optional: they are switched on by conditional defines in your own project (see External Dependencies below).
 
 _________________
 
@@ -453,8 +454,9 @@ Some parts (especially the graphic part) of LightSaber depend on these external 
 - jpegdec
 - Graphics32
 
-The dependencies are not disabled by default but you can disable them. So, in the end you can compile without them.
-To enable the support for the above-mentioned features, install the libraries (see links below) and then add these "defines" to your project's settings: `Jpg2000;GR32`.
+These dependencies are disabled by default, so LightSaber compiles without them.
+The package `LightVcl.Graphics` does not contain the two units that always need Graphics32: `LightVcl.Graph.ResizeGr32.pas` and `LightVcl.Graph.FX.RotateGr32.pas`.
+To enable the support for the above-mentioned features, install the libraries (Graphics32: github.com/graphics32/graphics32, PasJpeg2000: github.com/galfar/PasJpeg2000), add these "defines" to your project's settings: `Jpg2000;GR32`, and compile the LightSaber units from source (put `FrameVCL\` on your project's search path).
 The "Conditional defines" field is located in Project Options: Right-click your project, and choose "Project options -> Delphi compiler -> All configurations -> Conditional defines".
 
 _________________
