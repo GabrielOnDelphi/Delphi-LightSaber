@@ -25,7 +25,6 @@ package LightVcl.Visual;
 {$IMAGEBASE $400000}
 {$DEFINE DEBUG}
 {$DEFINE CCRExif}
-{$DEFINE Jpg2000}
 {$DEFINE FastJpg}
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'LightSaber - Visual Controls'}
