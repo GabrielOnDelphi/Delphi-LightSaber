@@ -1,6 +1,6 @@
 # Traps - the LightSaber test suite only
 
-**The general DUnitX and Delphi traps moved on 2026-10-08 to `C:\Users\trei\.claude\skills\light-review-DUnitX\references\traps.md`** (an assertion that checks nothing, `Assert.Pass` versus `FailsOnNoAsserts`, the leak count that is always 0, FastMM logs, FMX and VCL quirks). Read that file first. This file holds only what is true of THIS suite. The traps of the LIBRARY stay in [..\HandOver.md](../HandOver.md), under `## Traps`.
+**The general DUnitX and Delphi traps moved on 2026-10-08 to `references\traps.md` of the Claude Code skill `light-review-DUnitX`, kept outside this repository** (an assertion that checks nothing, `Assert.Pass` versus `FailsOnNoAsserts`, the leak count that is always 0, FastMM logs, FMX and VCL quirks). Read that file first. This file holds only what is true of THIS suite. The traps of the LIBRARY stay in [..\HandOver.md](../HandOver.md), under `## Traps`.
 
 How to build and run the suite is in [..\CLAUDE.md](../CLAUDE.md); what makes a test fake is in `c:\Projects\CLAUDE.md`, section "Unit Testing".
 
