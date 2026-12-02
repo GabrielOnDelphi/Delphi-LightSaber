@@ -205,7 +205,7 @@ begin
  Height           := 280;
  Anchors          := [akLeft, akTop, akRight, akBottom];
  DoubleBuffered   := TRUE;
- Options          := [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRowSelect, goDrawFocusSelected, goColSizing, goRowMoving, goThumbTracking];   { IMPORTANT. BUG: There is a bug in TStringGrid. The first line is fucked when goRowSelect and goEditing are both true. Details: http://stackoverflow.com/questions/24163773/very-odd-behavior-with-tstringgrid-how-to-fix-it }
+ Options          := [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRowSelect, goDrawFocusSelected, goColSizing, goRowMoving, goThumbTracking];   { IMPORTANT. BUG: There is a bug in TStringGrid. The first line is broken when goRowSelect and goEditing are both true. Details: http://stackoverflow.com/questions/24163773/very-odd-behavior-with-tstringgrid-how-to-fix-it }
  ParentShowHint   := FALSE;
  ShowHint         := TRUE;
  FContentHints    := FALSE;
