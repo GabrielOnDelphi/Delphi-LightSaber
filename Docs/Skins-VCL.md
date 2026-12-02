@@ -164,7 +164,7 @@ Related: RSP-38114, RSP-39197 (partially fixed in 11.3; the menu-bar variant per
 
 ### BUG 5 — the style hook of the main form is freed while its menu code is still running
 
-**This is the one that cost months.** Delphi 13.1. Rebuilt and measured in `Demo\VCL\Template App Full` on 2026-12-01; the runs, with every proving line: `ToDo\T67 - Live skin change without menu crash\Result.md`.
+**This is the one that cost months.** Delphi 13.1. Rebuilt and measured in `Demo\VCL\Template App Full` on 2026-12-01; the runs, with every proving line: `ToDo\Done\T67 - Live skin change without menu crash\Result.md`.
 
 What happens:
 
@@ -299,7 +299,7 @@ The test fixture frees the dummy main form to reach the "MainForm is NIL" state 
 4. Restart → the new skin is active.
 5. Open the main menu (real `SC_KEYMENU` path, so the styled `TMainMenuBarStyleHook` paints) → no AV; the app then closed cleanly.
 
-The beta path (marker file `System\BetaAllowChangeSkin` beside the demo) was run on 2026-12-01 with posted window messages, no Autopilot: 3 skin changes without a restart, each from the selector opened by a click on the main menu, then one more menu click and a close through the main form. Once with the menu opened by a mouse message, once through `SC_KEYMENU`, once with 4 changes to and from "Windows default theme": no access violation, no FastMM log, the new skin on screen. The same scenario with a `SetStyle` inside the dialog crashes when other data takes the freed memory. All runs: `ToDo\T67 - Live skin change without menu crash\Result.md`.
+The beta path (marker file `System\BetaAllowChangeSkin` beside the demo) was run on 2026-12-01 with posted window messages, no Autopilot: 3 skin changes without a restart, each from the selector opened by a click on the main menu, then one more menu click and a close through the main form. Once with the menu opened by a mouse message, once through `SC_KEYMENU`, once with 4 changes to and from "Windows default theme": no access violation, no FastMM log, the new skin on screen. The same scenario with a `SetStyle` inside the dialog crashes when other data takes the freed memory. All runs: `ToDo\Done\T67 - Live skin change without menu crash\Result.md`.
 
 ## 9. Fixed while writing this file (2026-08-06)
 
