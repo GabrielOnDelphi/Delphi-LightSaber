@@ -54,7 +54,7 @@ For an ordinary form that condition is TRUE, so the recreation always happens:
 
 `CM_RECREATEWND` lands in `TWinControl.CMRecreateWnd`, which calls `DestroyHandle` (`Vcl.Controls.pas:10759-10771`). **The window handle is replaced.** Three consequences, in the order they bite:
 
-1. **The style hook of the main form is freed, and menu code that is still running crashes.** See BUG 5 in section 4 — this is the shipped BioniX v15.30 crash.
+1. **The style hook of the main form is freed, and menu code that is still running crashes.** See BUG 5 in section 4.
 2. **Anything bound to the old handle is silently lost.** `DragAcceptFiles` is the type case: the VCL never re-registers it — `DragAcceptFiles` has **zero** hits in the whole of `c:\Delphi\Delphi 13\source\vcl\`. Drag & drop just stops working, with no error.
 3. ~~**The queued `WM_POSTINIT` dies with the handle.**~~ **FIXED 2026-08-20 at the source** — the post-init step is no longer a posted window message. `TAppData.CreateMainForm` calls `TLightForm.SchedulePostInitialize`, which uses `TThread.ForceQueue`; that entry lives in the RTL queue, which no window owns, so no handle recreation can lose it (drained by `CheckSynchronize` from both `TApplication.WndProc` `WM_NULL` and `TApplication.Idle`). What used to happen: `CreateMainForm` posted `WM_POSTINIT` to the main form, and with `Application.ShowMainForm := FALSE` the form was invisible, so the broadcast took the `SendMessage` branch and the handle died **synchronously** — before the loop ever pumped. `FormPostInitialize` never fired and everything it was supposed to initialize stayed NIL. **Consequences 1 and 2 above are NOT fixed, so the guard stays.**
 
@@ -164,7 +164,7 @@ Related: RSP-38114, RSP-39197 (partially fixed in 11.3; the menu-bar variant per
 
 ### BUG 5 — the style hook of the main form is freed while its menu code is still running
 
-**This is the one that cost months.** Delphi 13.1. Rebuilt and measured in `Demo\VCL\Template App Full` on 2026-12-01; the runs, with every proving line: `ToDo\Done\T67 - Live skin change without menu crash\Result.md`.
+**This is the one that cost months.** Delphi 13.1. Rebuilt and measured in `Demo\VCL\Template App Full` on 2026-12-01; the measured runs are kept outside this repository.
 
 What happens:
 
@@ -173,7 +173,7 @@ What happens:
 3. `SetStyle` makes every form build a new window. With the old window, the form frees its style hook (`TStyleEngine.DoRemoveControl`, `Vcl.Styles.pas`), and the menu bar hook inside it (`TFormStyleHook.Destroy`). The routines of step 1 are still on the call stack.
 4. The dialog closes. The menu routines go on in freed memory: they read fields of the freed hook and write into them.
 
-The result depends on what took the freed memory. Nothing took it: no symptom at all (why the fault looked rare). Other data took it: an access violation in `TMainMenuBarStyleHook.Invalidate` (the shipped BioniX v15.30 crash) or in `TStyleHook.GetHandle`, or a silent write into a block of another owner, or a main menu that no longer answers a click. All four were measured.
+The result depends on what took the freed memory. Nothing took it: no symptom at all (why the fault looked rare). Other data took it: an access violation in `TMainMenuBarStyleHook.Invalidate` or in `TStyleHook.GetHandle`, or a silent write into a block of another owner, or a main menu that no longer answers a click. All four were measured.
 
 Nothing is leaked, and the fault is not "on the next menu click": the hook is freed too early, and the damage is done when the dialog closes. (This file said "leak" until 2026-12-01. `FMainMenuBarHook` is a field of `TFormStyleHook`, not of the form.)
 
@@ -299,7 +299,7 @@ The test fixture frees the dummy main form to reach the "MainForm is NIL" state 
 4. Restart → the new skin is active.
 5. Open the main menu (real `SC_KEYMENU` path, so the styled `TMainMenuBarStyleHook` paints) → no AV; the app then closed cleanly.
 
-The beta path (marker file `System\BetaAllowChangeSkin` beside the demo) was run on 2026-12-01 with posted window messages, no Autopilot: 3 skin changes without a restart, each from the selector opened by a click on the main menu, then one more menu click and a close through the main form. Once with the menu opened by a mouse message, once through `SC_KEYMENU`, once with 4 changes to and from "Windows default theme": no access violation, no FastMM log, the new skin on screen. The same scenario with a `SetStyle` inside the dialog crashes when other data takes the freed memory. All runs: `ToDo\Done\T67 - Live skin change without menu crash\Result.md`.
+The beta path (marker file `System\BetaAllowChangeSkin` beside the demo) was run on 2026-12-01 with posted window messages, no Autopilot: 3 skin changes without a restart, each from the selector opened by a click on the main menu, then one more menu click and a close through the main form. Once with the menu opened by a mouse message, once through `SC_KEYMENU`, once with 4 changes to and from "Windows default theme": no access violation, no FastMM log, the new skin on screen. The same scenario with a `SetStyle` inside the dialog crashes when other data takes the freed memory. The measured runs are kept outside this repository.
 
 ## 9. Fixed while writing this file (2026-08-06)
 
