@@ -420,7 +420,7 @@ end;
 
 
 { Returns a folder that is app AND user specific.
-  Example: C:\Users\Gabriel\AppData\Roaming\AppName\
+  Example: C:\Users\UserName\AppData\Roaming\AppName\
   Cannot be used at design-time because AppName is not set! }
 class function TAppDataCore.AppDataFolder(ForceDir: Boolean = FALSE): string;
 begin
