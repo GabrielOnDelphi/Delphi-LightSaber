@@ -109,7 +109,7 @@ begin
  IniFile.Write('RainDropParams.MouseDropInterv', MouseDropInterv);
 end;
 
-// The TIniFileEx looks like this: 'C:\Users\trei\AppData\Roaming\BioniX Wallpaper Changer\BioniX Wallpaper Changer.ini', 'MONITOR\LEN61DB\{4d36e96e-e325-11ce-bfc1-08002be10318}\0005'
+// The TIniFileEx looks like this: 'C:\Users\UserName\AppData\Roaming\BioniX Wallpaper Changer\BioniX Wallpaper Changer.ini', 'MONITOR\LEN61DB\{4d36e96e-e325-11ce-bfc1-08002be10318}\0005'
 procedure RRaindropParams.Load(IniFile: TIniFileEx);
 begin
    { Clamped: the INI is user-editable. Damping is a 1..99 subrange; TargetFPS is a divisor in BioniX (1000 DIV TargetFPS). }
