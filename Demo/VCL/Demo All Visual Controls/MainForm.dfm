@@ -181,12 +181,12 @@ object frmMain: TfrmMain
         Top = 36
         Width = 112
         Height = 13
-        Hint = 'c:\Users\trei\Downloads\'
+        Hint = 'c:\Users\Public\Downloads\'
         AutoSize = False
         Caption = 'c:\...\Downloads\'
         ParentShowHint = False
         ShowHint = True
-        CaptionMin = 'c:\Users\trei\Downloads\'
+        CaptionMin = 'c:\Users\Public\Downloads\'
       end
       object ScrollBox: TCubicScrollBox
         Left = 22
