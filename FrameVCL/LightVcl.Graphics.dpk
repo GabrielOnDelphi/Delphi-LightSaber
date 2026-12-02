@@ -26,8 +26,6 @@
 {$DEFINE DEBUG}
 {$DEFINE CCRExif}
 {$DEFINE FastJpg}
-{$DEFINE GR32}
-{$DEFINE Jpg2000}
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'LightSaber - Graphics lib'}
 {$LIBSUFFIX AUTO}
@@ -40,9 +38,7 @@ requires
   vclwinx,
   LightExternal,
   LightCore,
-  LightVcl.Common,
-  GR32_R,
-  ThirdPartyLibs;
+  LightVcl.Common;
 
 contains
   LightVcl.Graph.Alpha in 'LightVcl.Graph.Alpha.pas',
@@ -56,7 +52,6 @@ contains
   LightVcl.Graph.FX in 'LightVcl.Graph.FX.pas',
   LightVcl.Graph.FX.Gradient in 'LightVcl.Graph.FX.Gradient.pas',
   LightVcl.Graph.FX.Rotate in 'LightVcl.Graph.FX.Rotate.pas',
-  LightVcl.Graph.FX.RotateGr32 in 'LightVcl.Graph.FX.RotateGr32.pas',
   LightVcl.Graph.Gif in 'LightVcl.Graph.Gif.pas',
   LightVcl.Graph.Loader in 'LightVcl.Graph.Loader.pas',
   LightVcl.Graph.Loader.Resolution in 'LightVcl.Graph.Loader.Resolution.pas',
@@ -64,7 +59,6 @@ contains
   LightVcl.Graph.Loader.WB1 in 'LightVcl.Graph.Loader.WB1.pas',
   LightVcl.Graph.Loader.WBC in 'LightVcl.Graph.Loader.WBC.pas',
   LightVcl.Graph.Resize in 'LightVcl.Graph.Resize.pas',
-  LightVcl.Graph.ResizeGr32 in 'LightVcl.Graph.ResizeGr32.pas',
   LightVcl.Graph.ResizeParamFrame in 'LightVcl.Graph.ResizeParamFrame.pas' {ResizeParameters: TFrame},
   LightVcl.Graph.ResizeVCL in 'LightVcl.Graph.ResizeVCL.pas',
   LightVcl.Graph.ResizeWinBlt in 'LightVcl.Graph.ResizeWinBlt.pas',
@@ -80,15 +74,16 @@ contains
 
 (*
 Note:
-  This package uses two 3rd party libraries (all Free).
-  It is not mandatory to download AND install these 3rd party libraries.
-  My package will continue to work but with some reduced functionality:
-    * no support for jpg2000,
+  This package needs no 3rd party library outside the LightSaber repository, so it builds from a clean clone.
+  The GR32 and Jpg2000 compiler switches are OFF here, so the package has no Graphics32 rotation and no JPEG 2000 loading.
 
-  To get rid of 3rd party libraries:
-      1. In this file, simply delete any references to 'GR32, ThirdPartyLibs, Jpg2000'.
-      2. Go to 'Project Options' and undefine (remove) the following compiler switches:
-         {$Jpg2000}
+  Two units are not in this package because they always need Graphics32 (GR32):
+      LightVcl.Graph.ResizeGr32.pas
+      LightVcl.Graph.FX.RotateGr32.pas
+  An application that wants them:
+      1. Installs Graphics32 (github.com/graphics32/graphics32) and puts its DCU folder on the Library path.
+      2. Adds the GR32 switch to its own Project Options (and Jpg2000 for JPEG 2000, which needs PasJpeg2000 from github.com/galfar/PasJpeg2000).
+      3. Compiles the LightSaber units from source (FrameVCL\ on its search path).
 *)
 
 
