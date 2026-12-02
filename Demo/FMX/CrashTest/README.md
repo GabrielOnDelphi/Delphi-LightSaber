@@ -35,7 +35,7 @@ Constants: `ADB = c:\Delphi\Delphi 13\CatalogRepository\AndroidSDK-37.0.59082.60
 
 ## See also
 
-- Skill: `c:\Users\trei\.claude\skills\light-bug-Android\` (`SKILL.md` + `Reference - Android crash triage.md`).
+- Skill: the Claude Code skill `light-bug-Android` (`SKILL.md` + `Reference - Android crash triage.md`), kept outside this repository.
 - Full acceptance-test record: `c:\Projects\FMX\Bug reporter FMX\HandOver.md` → "Acceptance test — 2026-07-22".
 
 ## Delete when no longer needed
