@@ -524,30 +524,63 @@ end;
   a SkipCount that targets the tail of the list, where Add is currently writing.
   This forces the slice walk to scan past entries the writer is still appending.
 
+  The two threads are tied together, so the overlap does not depend on how the PC schedules them:
+  before every CHUNK adds the writer waits until the slicer has STARTED a slice after the previous chunk
+  (two more finished slices), and the slicer runs until the writer is done and it has made MIN_SLICES slices.
+  So the slicer sees the list at least once at each chunk boundary from 100 to 4900 entries.
+
   Correctness properties under test:
-    - No deadlock between concurrent reader and writer.
+    - No deadlock between concurrent reader and writer (the writer waits 10 s at most per chunk).
     - Every returned PLogLine is non-nil with a non-empty Msg
       (proves the pointer wasn't read mid-Dispose -- not that Add disposes,
       but the assertion catches torn reads if the underlying TList grows
       its backing array while we index it).
-    - The slice can observe newly-added entries (proves the test actually
+    - The slicer sees the list while it grows (proves the test actually
       exercises the contention window, not just the static prefix). }
 procedure TTestLogLinesM.TestGetFilteredSlice_ConcurrentAddDuringSlice;
+CONST
+  ADDS       = 5000;
+  CHUNK      = 100;
+  MIN_SLICES = 1000;
 var
   WriteThread, SliceThread: TThread;
-  TotalSlices, ValidSlices, SawNewEntry: Integer;
+  TotalSlices, ValidSlices, MidGrowthSlices, WriterDone, WriterTimedOut: Integer;
+  WriteError, SliceError: string;
 begin
   TotalSlices:= 0;
   ValidSlices:= 0;
-  SawNewEntry:= 0;
+  MidGrowthSlices:= 0;
+  WriterDone:= 0;
+  WriterTimedOut:= 0;
 
   WriteThread:= TThread.CreateAnonymousThread(
     procedure
     var
-      i: Integer;
+      i, Seen: Integer;
+      Deadline: UInt64;
     begin
-      for i:= 0 to 4999 do
-        FLines.AddNewLine('Add ' + IntToStr(i), lvInfos);
+      try
+        for i:= 0 to ADDS - 1 do
+          begin
+            if (i mod CHUNK = 0) AND (TInterlocked.CompareExchange(WriterTimedOut, 0, 0) = 0) then
+              begin
+                Seen:= TInterlocked.CompareExchange(TotalSlices, 0, 0);
+                Deadline:= TThread.GetTickCount64 + 10000;
+                while TInterlocked.CompareExchange(TotalSlices, 0, 0) < Seen + 2 do
+                  begin
+                    if TThread.GetTickCount64 > Deadline then
+                      begin
+                        TInterlocked.Exchange(WriterTimedOut, 1);
+                        BREAK;
+                      end;
+                    TThread.Yield;
+                  end;
+              end;
+            FLines.AddNewLine('Add ' + IntToStr(i), lvInfos);
+          end;
+      finally
+        TInterlocked.Exchange(WriterDone, 1);
+      end;
     end);
   WriteThread.FreeOnTerminate:= False;
 
@@ -555,11 +588,11 @@ begin
     procedure
     var
       Buf: array of PLogLine;
-      i, Filled, j, Skip, Total: Integer;
+      Filled, j, Skip, Total: Integer;
       AllValid: Boolean;
     begin
       SetLength(Buf, 30);
-      for i:= 0 to 999 do
+      while (TInterlocked.CompareExchange(WriterDone, 0, 0) = 0) OR (TInterlocked.CompareExchange(TotalSlices, 0, 0) < MIN_SLICES) do
         begin
           Total:= FLines.Count;
           if Total > 30
@@ -567,7 +600,6 @@ begin
           else Skip:= 0;
 
           Filled:= FLines.GetFilteredSlice(lvDebug, Skip, Buf);
-          Inc(TotalSlices);
 
           AllValid:= TRUE;
           for j:= 0 to Filled - 1 do
@@ -575,9 +607,10 @@ begin
             then begin AllValid:= FALSE; BREAK; end;
           if AllValid then Inc(ValidSlices);
 
-          { Did we see at least one freshly-added entry? }
-          if (Filled > 0) and (Pos('Add ', Buf[Filled - 1].Msg) = 1)
-          then Inc(SawNewEntry);
+          if (Total > 0) AND (Total < ADDS)
+          then Inc(MidGrowthSlices);
+
+          TInterlocked.Increment(TotalSlices);
         end;
     end);
   SliceThread.FreeOnTerminate:= False;
@@ -586,13 +619,23 @@ begin
   SliceThread.Start;
   WriteThread.WaitFor;
   SliceThread.WaitFor;
+
+  WriteError:= '';
+  SliceError:= '';
+  if WriteThread.FatalException <> NIL
+  then WriteError:= Exception(WriteThread.FatalException).Message;
+  if SliceThread.FatalException <> NIL
+  then SliceError:= Exception(SliceThread.FatalException).Message;
   FreeAndNil(WriteThread);
   FreeAndNil(SliceThread);
 
-  Assert.AreEqual(1000, TotalSlices, 'All slice calls completed (no deadlock)');
+  Assert.AreEqual('', WriteError, 'The writer thread raised');
+  Assert.AreEqual('', SliceError, 'The slicer thread raised');
+  Assert.AreEqual(0, WriterTimedOut, 'The slicer stopped making slices while the writer waited (deadlock?)');
+  Assert.IsTrue(TotalSlices >= MIN_SLICES, 'All slice calls completed (no deadlock): ' + IntToStr(TotalSlices));
   Assert.AreEqual(TotalSlices, ValidSlices, 'Every returned pointer must be valid');
-  Assert.AreEqual(5000, FLines.Count, 'All adds landed');
-  Assert.IsTrue(SawNewEntry > 0, 'Slice must observe at least one Add (proves contention exercised)');
+  Assert.AreEqual(ADDS, FLines.Count, 'All adds landed');
+  Assert.IsTrue(MidGrowthSlices >= ADDS div CHUNK - 1, 'The slicer must see the list while it grows, at each chunk boundary. Slices that did: ' + IntToStr(MidGrowthSlices));
 end;
 
 

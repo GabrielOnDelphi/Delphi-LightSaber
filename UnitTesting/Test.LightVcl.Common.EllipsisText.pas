@@ -83,6 +83,13 @@ type
     [Test]
     procedure TestGetEllipsisText_MaxWidth_EmptyString;
 
+    { GetEllipsisText Tests - HDC overload }
+    [Test]
+    procedure TestGetEllipsisText_Handle_CutsToTheWidth;
+
+    [Test]
+    procedure TestGetEllipsisText_Handle_PathEllipsis_KeepsTheFileName;
+
     { DrawStringEllipsis Tests }
     [Test]
     procedure TestDrawStringEllipsis_Rect_NoException;
@@ -366,6 +373,42 @@ begin
   { The '' above comes from the "it fits" branch, which returns the input unchanged }
   Assert.IsTrue(FCanvas.TextWidth('Hi') <= 100, 'Precondition: "Hi" fits in 100 pixels');
   Assert.AreEqual('Hi', GetEllipsisText('Hi', FCanvas, 100), 'A text that fits must come back unchanged');
+end;
+
+
+{ GetEllipsisText Tests - HDC overload }
+
+procedure TTestEllipsisText.TestGetEllipsisText_Handle_CutsToTheWidth;
+CONST
+  Limit = 100;
+var
+  Input, Output: string;
+begin
+  Assert.AreEqual('',      GetEllipsisText('',      FCanvas.Handle, 500, 100), 'Empty text');
+  Assert.IsTrue(FCanvas.TextWidth('Hello') < 400, 'Precondition: "Hello" fits in 500 pixels');
+  Assert.AreEqual('Hello', GetEllipsisText('Hello', FCanvas.Handle, 500, 100), 'A text that fits must come back unchanged');
+
+  Input:= StringOfChar('W', 60);
+  Assert.IsTrue(FCanvas.TextWidth(Input) > Limit, 'Precondition: the long text does not fit');
+  Output:= GetEllipsisText(Input, FCanvas.Handle, Limit, 50);
+  Assert.IsTrue(Output.EndsWith('...'), 'A cut text ends with the ellipsis: ' + Output);
+  Assert.IsTrue(Output.StartsWith('W'), 'The start of the text is kept: ' + Output);
+  Assert.IsTrue(Length(Output) > 3, 'More than the ellipsis alone fits in 100 pixels: ' + Output);
+  Assert.IsTrue(FCanvas.TextWidth(Output) <= Limit, 'The cut text must fit: ' + IntToStr(FCanvas.TextWidth(Output)) + ' pixels');
+  Assert.IsTrue(FCanvas.TextWidth('WW' + Output) > Limit, 'Two more characters would not fit, so the text is not cut too short: ' + Output);
+end;
+
+
+procedure TTestEllipsisText.TestGetEllipsisText_Handle_PathEllipsis_KeepsTheFileName;
+var
+  Input, Output: string;
+begin
+  Input:= 'C:\' + StringOfChar('a', 30) + '\' + StringOfChar('b', 30) + '\file.txt';
+  Assert.IsTrue(FCanvas.TextWidth(Input) > 150, 'Precondition: the path does not fit');
+  Output:= GetEllipsisText(Input, FCanvas.Handle, 150, 50, TRUE);
+  Assert.IsTrue(Output.EndsWith('\file.txt'), 'A path ellipsis keeps the file name: ' + Output);
+  Assert.IsTrue(Pos('...', Output) > 0, 'The cut part is replaced by the ellipsis: ' + Output);
+  Assert.IsTrue(Length(Output) < Length(Input), 'The path got shorter: ' + Output);
 end;
 
 

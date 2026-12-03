@@ -6,8 +6,12 @@ unit Test.LightVcl.Visual.RichEdit;
 
    Includes TestInsight support: define TESTINSIGHT in project options.
 
-   Note: These tests require a VCL application context with a valid window handle.
-   Some tests may not run in headless/console mode.
+   TTestCubicRichEditNoWindow creates the window handles but never shows the form: the rich edit scrolls without
+   being on screen, and these tests pass when this unit runs alone (measured).
+   On a SHOWN form the old scroll tests failed when this unit ran alone ("Expected [50] but got [0]") and passed in
+   the whole run. The same bodies pass alone on a hidden form (measured), so the shown form is part of the cause;
+   the rest of it is not proven.
+   No test touches the clipboard: CopyAll is tested through CopySelection, which the test class overrides.
 =============================================================================================================}
 
 interface
@@ -23,14 +27,25 @@ uses
   LightVcl.Visual.RichEdit;
 
 type
+  { Records what CopyAll hands to the clipboard step, and never touches the clipboard }
+  TCopyRecorderRichEdit = class(TCubicRichEdit)
+  protected
+    procedure CopySelection; override;
+  public
+    CopiedText: string;
+    CopyCount: Integer;
+  end;
+
+
+  { The control on a form that is never shown: the handles exist, but no window comes on screen }
   [TestFixture]
-  [Ignore('Shows a window on screen - not run')]
-  TTestCubicRichEdit = class
+  TTestCubicRichEditNoWindow = class
   private
     FForm: TForm;
-    FRichEdit: TCubicRichEdit;
+    FRichEdit: TCopyRecorderRichEdit;
     FVScrollEventFired: Boolean;
     procedure OnVScrollHandler(Sender: TObject);
+    function facts: string;
   public
     [Setup]
     procedure Setup;
@@ -54,10 +69,6 @@ type
     [Test]
     procedure TestAddFormated_TextWithLineBreaks;
 
-    { Copy Tests }
-    [Test]
-    procedure TestCopyAll_WithText;
-
     { Line Navigation Tests }
     [Test]
     procedure TestGetCurrentLine_FirstLine;
@@ -68,58 +79,33 @@ type
     [Test]
     procedure TestGetFirstVisibleLine_AtTop;
 
-    { Scroll Tests }
+    { Event Tests }
+    [Test]
+    procedure TestOnVScrollEvent;
+
+    { Copy and scroll Tests }
+    [Test]
+    procedure TestCopyAll_CopiesTheWholeText;
+
     [Test]
     procedure TestScrollToBottom;
 
     [Test]
     procedure TestScrollTo;
-
-    { Event Tests }
-    [Test]
-    procedure TestOnVScrollEvent;
   end;
 
 implementation
 
-uses
-  Vcl.Clipbrd;
 
-
-procedure TTestCubicRichEdit.OnVScrollHandler(Sender: TObject);
+procedure TTestCubicRichEditNoWindow.OnVScrollHandler(Sender: TObject);
 begin
   FVScrollEventFired:= True;
 end;
 
 
-procedure TTestCubicRichEdit.Setup;
-begin
-  FVScrollEventFired:= False;
-
-  FForm:= TForm.CreateNew(nil);
-  FForm.Width:= 400;
-  FForm.Height:= 300;
-  FForm.Position:= poScreenCenter;
-
-  FRichEdit:= TCubicRichEdit.Create(FForm);
-  FRichEdit.Parent:= FForm;
-  FRichEdit.Align:= alClient;
-
-  FForm.Show;
-  Application.ProcessMessages;
-end;
-
-
-procedure TTestCubicRichEdit.TearDown;
-begin
-  FreeAndNil(FRichEdit);
-  FreeAndNil(FForm);
-end;
-
-
 { Basic Tests }
 
-procedure TTestCubicRichEdit.TestAdd_SimpleText;
+procedure TTestCubicRichEditNoWindow.TestAdd_SimpleText;
 begin
   FRichEdit.Add('Hello World');
   Assert.AreEqual(1, FRichEdit.Lines.Count, 'Should have one line');
@@ -127,7 +113,7 @@ begin
 end;
 
 
-procedure TTestCubicRichEdit.TestAdd_TextWithLineBreaks;
+procedure TTestCubicRichEditNoWindow.TestAdd_TextWithLineBreaks;
 begin
   { The Add method should replace line breaks with spaces }
   FRichEdit.Add('Line1'#13#10'Line2');
@@ -136,7 +122,7 @@ begin
 end;
 
 
-procedure TTestCubicRichEdit.TestAddFormated_SimpleText;
+procedure TTestCubicRichEditNoWindow.TestAddFormated_SimpleText;
 begin
   FRichEdit.AddFormated('Hello World');
   Assert.AreEqual(1, FRichEdit.Lines.Count, 'Should have one line');
@@ -144,7 +130,7 @@ begin
 end;
 
 
-procedure TTestCubicRichEdit.TestAddFormated_TextWithNullChar;
+procedure TTestCubicRichEditNoWindow.TestAddFormated_TextWithNullChar;
 begin
   { Null characters should be replaced with spaces to avoid TRichEdit bugs }
   FRichEdit.AddFormated('Hello'#0'World');
@@ -153,7 +139,7 @@ begin
 end;
 
 
-procedure TTestCubicRichEdit.TestAddFormated_TextWithLineBreaks;
+procedure TTestCubicRichEditNoWindow.TestAddFormated_TextWithLineBreaks;
 begin
   { AddFormated preserves line breaks within the added text.
     Note: TRichEdit.Lines.Add adds as a single logical line but may display wrapped. }
@@ -165,21 +151,9 @@ begin
 end;
 
 
-{ Copy Tests }
-
-procedure TTestCubicRichEdit.TestCopyAll_WithText;
-begin
-  Clipboard.Clear;
-  FRichEdit.Lines.Clear;
-  FRichEdit.Add('Test Content');
-  FRichEdit.CopyAll;
-  Assert.AreEqual('Test Content', Trim(Clipboard.AsText), 'Clipboard should contain the text');
-end;
-
-
 { Line Navigation Tests }
 
-procedure TTestCubicRichEdit.TestGetCurrentLine_FirstLine;
+procedure TTestCubicRichEditNoWindow.TestGetCurrentLine_FirstLine;
 begin
   FRichEdit.Lines.Clear;
   FRichEdit.Add('Line 1');
@@ -190,7 +164,7 @@ begin
 end;
 
 
-procedure TTestCubicRichEdit.TestGetCurrentLine_MiddleLine;
+procedure TTestCubicRichEditNoWindow.TestGetCurrentLine_MiddleLine;
 begin
   FRichEdit.Lines.Clear;
   FRichEdit.Add('Line 1');
@@ -202,7 +176,7 @@ begin
 end;
 
 
-procedure TTestCubicRichEdit.TestGetFirstVisibleLine_AtTop;
+procedure TTestCubicRichEditNoWindow.TestGetFirstVisibleLine_AtTop;
 begin
   FRichEdit.Lines.Clear;
   FRichEdit.Add('Line 1');
@@ -213,55 +187,9 @@ begin
 end;
 
 
-{ Scroll Tests }
-
-procedure TTestCubicRichEdit.TestScrollToBottom;
-var
-  i: Integer;
-begin
-  FRichEdit.Lines.Clear;
-  { Add enough lines to require scrolling }
-  for i:= 1 to 100 do
-    FRichEdit.Add('Line ' + IntToStr(i));
-
-  { Lines.Add leaves the caret at the end and the view follows the caret, so move both to the top first }
-  FRichEdit.SelStart:= 0;
-  FRichEdit.Perform(WM_VSCROLL, SB_TOP, 0);
-  Application.ProcessMessages;
-  Assert.AreEqual(0, FRichEdit.GetFirstVisibleLine, 'Precondition: the view is at the top');
-
-  FRichEdit.ScrollToBottom;
-  Application.ProcessMessages;
-
-  { After scrolling to bottom, the first visible line should be > 0 }
-  Assert.IsTrue(FRichEdit.GetFirstVisibleLine > 0, 'First visible line should not be 0 after scrolling to bottom');
-end;
-
-
-procedure TTestCubicRichEdit.TestScrollTo;
-var
-  i: Integer;
-begin
-  FRichEdit.Lines.Clear;
-  for i:= 1 to 100 do
-    FRichEdit.Add('Line ' + IntToStr(i));
-
-  { Set caret to first line and scroll to line 50. 100 lines in a 300 pixel form: line 50 can become the top line }
-  FRichEdit.SelStart:= 0;
-  FRichEdit.ScrollTo(50);
-  Application.ProcessMessages;
-  Assert.AreEqual(50, FRichEdit.GetFirstVisibleLine, 'Line 50 must be the top visible line');
-
-  { EM_LINESCROLL is relative to the current top line, so a second call must not add up }
-  FRichEdit.ScrollTo(20);
-  Application.ProcessMessages;
-  Assert.AreEqual(20, FRichEdit.GetFirstVisibleLine, 'Line 20 must be the top visible line');
-end;
-
-
 { Event Tests }
 
-procedure TTestCubicRichEdit.TestOnVScrollEvent;
+procedure TTestCubicRichEditNoWindow.TestOnVScrollEvent;
 var
   i: Integer;
 begin
@@ -279,7 +207,99 @@ begin
 end;
 
 
+{ TCopyRecorderRichEdit }
+
+procedure TCopyRecorderRichEdit.CopySelection;
+begin
+  CopiedText:= SelText;
+  Inc(CopyCount);
+end;
+
+
+{ TTestCubicRichEditNoWindow }
+
+procedure TTestCubicRichEditNoWindow.Setup;
+begin
+  FForm:= TForm.CreateNew(nil);
+  FForm.Width:= 400;
+  FForm.Height:= 300;
+
+  FRichEdit:= TCopyRecorderRichEdit.Create(FForm);
+  FRichEdit.Parent:= FForm;
+  FRichEdit.Align:= alClient;
+  FRichEdit.HandleNeeded;     { Creates the handles of the control and of the form; the form stays hidden }
+end;
+
+
+procedure TTestCubicRichEditNoWindow.TearDown;
+begin
+  FreeAndNil(FRichEdit);
+  FreeAndNil(FForm);
+end;
+
+
+{ The state of the control, for the assertion messages }
+function TTestCubicRichEditNoWindow.facts: string;
+begin
+  Result:= ' [ClientHeight=' + IntToStr(FRichEdit.ClientHeight)
+         + ' Lines=' + IntToStr(SendMessage(FRichEdit.Handle, EM_GETLINECOUNT, 0, 0))
+         + ' Visible=' + BoolToStr(IsWindowVisible(FRichEdit.Handle), TRUE)
+         + ' Class=' + FRichEdit.ClassName + ']';
+end;
+
+
+procedure TTestCubicRichEditNoWindow.TestCopyAll_CopiesTheWholeText;
+begin
+  FRichEdit.Add('First line');
+  FRichEdit.Add('Second line');
+  FRichEdit.SelStart:= 3;
+  FRichEdit.SelLength:= 2;    { A partial selection, which CopyAll must widen to the whole text }
+
+  FRichEdit.CopyAll;
+
+  Assert.AreEqual(1, FRichEdit.CopyCount, 'CopyAll must copy once');
+  Assert.AreEqual('First line'#13'Second line', TrimRight(FRichEdit.CopiedText), 'CopyAll must select the whole text before it copies');
+end;
+
+
+procedure TTestCubicRichEditNoWindow.TestScrollToBottom;
+var
+  i: Integer;
+begin
+  for i:= 1 to 100 do
+    FRichEdit.Add('Line ' + IntToStr(i));
+
+  { Lines.Add leaves the caret at the end and the view follows the caret, so move both to the top first }
+  FRichEdit.SelStart:= 0;
+  FRichEdit.Perform(WM_VSCROLL, SB_TOP, 0);
+  Assert.AreEqual(0, FRichEdit.GetFirstVisibleLine, 'Precondition: the view is at the top' + facts);
+
+  FRichEdit.ScrollToBottom;
+  Application.ProcessMessages;   { ScrollToBottom posts its message }
+
+  Assert.IsTrue(FRichEdit.GetFirstVisibleLine > 50, 'After ScrollToBottom the last of 100 lines must be in view. First visible line: ' + IntToStr(FRichEdit.GetFirstVisibleLine) + facts);
+end;
+
+
+procedure TTestCubicRichEditNoWindow.TestScrollTo;
+var
+  i: Integer;
+begin
+  for i:= 1 to 100 do
+    FRichEdit.Add('Line ' + IntToStr(i));
+
+  { 100 lines in a 300 pixel form: line 50 can become the top line }
+  FRichEdit.SelStart:= 0;
+  FRichEdit.ScrollTo(50);
+  Assert.AreEqual(50, FRichEdit.GetFirstVisibleLine, 'Line 50 must be the top visible line' + facts);
+
+  { EM_LINESCROLL is relative to the current top line, so a second call must not add up }
+  FRichEdit.ScrollTo(20);
+  Assert.AreEqual(20, FRichEdit.GetFirstVisibleLine, 'Line 20 must be the top visible line' + facts);
+end;
+
+
 initialization
-  TDUnitX.RegisterTestFixture(TTestCubicRichEdit);
+  TDUnitX.RegisterTestFixture(TTestCubicRichEditNoWindow);
 
 end.

@@ -28,6 +28,9 @@ uses
   DUnitX.Loggers.Xml.NUnit,
   {$ENDIF }
   DUnitX.TestFramework,
+  {$IFDEF DEBUG}
+  Test.LeakCount in 'Test.LeakCount.pas',
+  {$ENDIF}
   Test.RunnerChecks in 'Test.RunnerChecks.pas',
   { Test units - existing }
   Test.LightCore.EncodeCRC in 'Test.LightCore.EncodeCRC.pas',
@@ -86,6 +89,7 @@ uses
   Test.LightCore.FramePacer in 'Test.LightCore.FramePacer.pas',
   {$IFDEF MSWINDOWS}
   Test.LightCore.Process in 'Test.LightCore.Process.pas',
+  Test.LightCore.MutexSingleInstance in 'Test.LightCore.MutexSingleInstance.pas',
   Test.LightCore.CpuUsageProcess in 'Test.LightCore.CpuUsageProcess.pas',
   Test.LightCore.ProcessCpuMonitor in 'Test.LightCore.ProcessCpuMonitor.pas',
   Test.LightCore.ExeVersion in 'Test.LightCore.ExeVersion.pas',
@@ -109,6 +113,7 @@ uses
   Test.LightCore.Win.SystemTime in 'Test.LightCore.Win.SystemTime.pas',
   Test.LightCore.Win.FrameTimer in 'Test.LightCore.Win.FrameTimer.pas',
   Test.LightCore.Win.DPAPI in 'Test.LightCore.Win.DPAPI.pas',
+  Test.LightCore.SystemConsole in 'Test.LightCore.SystemConsole.pas',
   {$ENDIF}
   { Source units }
   LightCore in '..\LightCore.pas',
@@ -177,8 +182,10 @@ uses
   LightCore.Win.SystemTime in '..\LightCore.Win.SystemTime.pas',
   LightCore.Win.FrameTimer in '..\LightCore.Win.FrameTimer.pas',
   LightCore.Win.DPAPI in '..\LightCore.Win.DPAPI.pas',
+  LightCore.SystemConsole in '..\LightCore.SystemConsole.pas',
   {$ENDIF}
   LightCore.Process in '..\LightCore.Process.pas',
+  LightCore.MutexSingleInstance in '..\LightCore.MutexSingleInstance.pas',
   LightCore.CpuUsageProcess in '..\LightCore.CpuUsageProcess.pas',
   LightCore.ProcessCpuMonitor in '..\LightCore.ProcessCpuMonitor.pas',
   LightCore.ExeVersion in '..\LightCore.ExeVersion.pas',
@@ -234,6 +241,15 @@ begin
 
       // This runner's tests read no fixture folder. Add one here when a test starts to read sample files from disk.
       FixturesMissing([]);
+
+      {$IFDEF DEBUG}
+      { Off by default: with it on, a test that leaves bytes allocated is reported as leaked instead of passed }
+      if System.SysUtils.GetEnvironmentVariable('LIGHTSABER_LEAKCOUNT') = '1' then
+       begin
+         RegisterLeakCounter;
+         System.Writeln('Leak count per test: ON (LIGHTSABER_LEAKCOUNT=1)');
+       end;
+      {$ENDIF}
 
       // Create the test runner
       runner := TDUnitX.CreateRunner;

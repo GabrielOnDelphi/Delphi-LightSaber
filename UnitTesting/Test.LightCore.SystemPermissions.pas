@@ -6,10 +6,14 @@ unit Test.LightCore.SystemPermissions;
 
    IMPORTANT: Only read-only/query functions are tested.
 
+   The expected answer comes from a second source of the same fact: IsUserAnAdmin of shell32.dll, which tests
+   whether the current user is a member of the Administrators group
+   (https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-isuseranadmin).
+   It is Windows' own code, not the CheckTokenMembership call of LightCore.SystemPermissions, so a wrong SID,
+   a wrong token or an inverted result there makes the tests fail, in an elevated and in a normal process alike.
+
    The whole fixture is compiled only when MSWINDOWS is defined, because off Windows LightCore.SystemPermissions declares nothing.
    The tests of AppElevationLevel and SetPrivilege are in Test.LightCore.Win.SystemPermissions.pas.
-
-   Includes TestInsight support: define TESTINSIGHT in project options.
 =============================================================================================================}
 
 interface
@@ -23,36 +27,14 @@ type
   [TestFixture]
   TTestSystemPermissions = class
   public
-    [Setup]
-    procedure Setup;
-
-    [TearDown]
-    procedure TearDown;
-
-    { AppHasAdminRights Tests }
     [Test]
-    procedure TestAppHasAdminRights_ReturnsBool;
+    procedure TestAppHasAdminRights_MatchesShell;
 
     [Test]
-    procedure TestAppHasAdminRights_ConsistentResults;
-
-    { IsUserAdmin Tests }
-    [Test]
-    procedure TestIsUserAdmin_ReturnsBool;
+    procedure TestIsUserAdmin_MatchesShell;
 
     [Test]
-    procedure TestIsUserAdmin_ConsistentResults;
-
-    { CurrentUserHasAdminRights Tests }
-    [Test]
-    procedure TestCurrentUserHasAdminRights_ReturnsBool;
-
-    [Test]
-    procedure TestCurrentUserHasAdminRights_MatchesIsUserAdmin;
-
-    { Consistency Tests }
-    [Test]
-    procedure TestAdminFunctions_Consistent;
+    procedure TestCurrentUserHasAdminRights_MatchesShell;
   end;
 {$ENDIF}
 
@@ -60,96 +42,33 @@ implementation
 
 {$IFDEF MSWINDOWS}
 uses
+  Winapi.ShlObj,
   LightCore.SystemPermissions;
 
 
-procedure TTestSystemPermissions.Setup;
+function ShellSaysAdmin: Boolean;
 begin
-  // No setup needed for read-only tests
+  Result:= Winapi.ShlObj.IsUserAnAdmin;
 end;
 
 
-procedure TTestSystemPermissions.TearDown;
+{ Called twice: the first call in the process loads CheckTokenMembership from advapi32.dll, every later one uses the stored pointer. When this fixture runs alone, both paths are checked. }
+procedure TTestSystemPermissions.TestAppHasAdminRights_MatchesShell;
 begin
-  // No cleanup needed
+  Assert.AreEqual(ShellSaysAdmin, AppHasAdminRights, 'AppHasAdminRights (first call) must match IsUserAnAdmin');
+  Assert.AreEqual(ShellSaysAdmin, AppHasAdminRights, 'AppHasAdminRights (second call) must match IsUserAnAdmin');
 end;
 
 
-{ AppHasAdminRights Tests }
-
-procedure TTestSystemPermissions.TestAppHasAdminRights_ReturnsBool;
-var
-  HasAdmin: Boolean;
+procedure TTestSystemPermissions.TestIsUserAdmin_MatchesShell;
 begin
-  HasAdmin:= AppHasAdminRights;
-  Assert.IsTrue((HasAdmin = TRUE) OR (HasAdmin = FALSE), 'AppHasAdminRights should return valid Boolean');
+  Assert.AreEqual(ShellSaysAdmin, IsUserAdmin, 'IsUserAdmin must match IsUserAnAdmin');
 end;
 
 
-procedure TTestSystemPermissions.TestAppHasAdminRights_ConsistentResults;
-var
-  Result1, Result2: Boolean;
+procedure TTestSystemPermissions.TestCurrentUserHasAdminRights_MatchesShell;
 begin
-  // Calling twice should return the same result
-  Result1:= AppHasAdminRights;
-  Result2:= AppHasAdminRights;
-  Assert.AreEqual(Result1, Result2, 'AppHasAdminRights should return consistent results');
-end;
-
-
-{ IsUserAdmin Tests }
-
-procedure TTestSystemPermissions.TestIsUserAdmin_ReturnsBool;
-var
-  IsAdmin: Boolean;
-begin
-  IsAdmin:= IsUserAdmin;
-  Assert.IsTrue((IsAdmin = TRUE) OR (IsAdmin = FALSE), 'IsUserAdmin should return valid Boolean');
-end;
-
-
-procedure TTestSystemPermissions.TestIsUserAdmin_ConsistentResults;
-var
-  Result1, Result2: Boolean;
-begin
-  Result1:= IsUserAdmin;
-  Result2:= IsUserAdmin;
-  Assert.AreEqual(Result1, Result2, 'IsUserAdmin should return consistent results');
-end;
-
-
-{ CurrentUserHasAdminRights Tests }
-
-procedure TTestSystemPermissions.TestCurrentUserHasAdminRights_ReturnsBool;
-var
-  HasRights: Boolean;
-begin
-  HasRights:= CurrentUserHasAdminRights;
-  Assert.IsTrue((HasRights = TRUE) OR (HasRights = FALSE), 'CurrentUserHasAdminRights should return valid Boolean');
-end;
-
-
-procedure TTestSystemPermissions.TestCurrentUserHasAdminRights_MatchesIsUserAdmin;
-var
-  AdminRights, UserAdmin: Boolean;
-begin
-  // On NT systems (all modern Windows), these should return the same value
-  AdminRights:= CurrentUserHasAdminRights;
-  UserAdmin:= IsUserAdmin;
-  Assert.AreEqual(AdminRights, UserAdmin, 'CurrentUserHasAdminRights should match IsUserAdmin on NT systems');
-end;
-
-
-{ Consistency Tests }
-
-procedure TTestSystemPermissions.TestAdminFunctions_Consistent;
-var
-  AppAdmin, CurrentAdmin: Boolean;
-begin
-  // CurrentUserHasAdminRights delegates to AppHasAdminRights, so they should match
-  AppAdmin:= AppHasAdminRights;
-  CurrentAdmin:= CurrentUserHasAdminRights;
-  Assert.AreEqual(AppAdmin, CurrentAdmin, 'AppHasAdminRights and CurrentUserHasAdminRights should be consistent');
+  Assert.AreEqual(ShellSaysAdmin, CurrentUserHasAdminRights, 'CurrentUserHasAdminRights must match IsUserAnAdmin');
 end;
 
 

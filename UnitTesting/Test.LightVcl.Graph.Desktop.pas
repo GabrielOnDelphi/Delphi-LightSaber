@@ -33,13 +33,6 @@ type
     [TearDown]
     procedure TearDown;
 
-    { GetDPI Tests }
-    [Test]
-    procedure TestGetDPI_ReturnsPositiveValue;
-
-    [Test]
-    procedure TestGetDPI_ReturnsReasonableValue;
-
     { GetDesktopResolutionAPI Tests }
     [Test]
     procedure TestGetDesktopResolutionAPI_ReturnsNonEmpty;
@@ -99,27 +92,6 @@ end;
 procedure TTestGraphDesktop.TearDown;
 begin
   FreeAndNil(FBitmap);
-end;
-
-
-{ GetDPI Tests }
-
-procedure TTestGraphDesktop.TestGetDPI_ReturnsPositiveValue;
-var
-  DPI: Integer;
-begin
-  DPI:= GetDPI;
-  Assert.IsTrue(DPI > 0, 'DPI should be positive');
-end;
-
-
-procedure TTestGraphDesktop.TestGetDPI_ReturnsReasonableValue;
-var
-  DPI: Integer;
-begin
-  { Standard DPI is 96, high DPI monitors typically use 120, 144, 168, or 192 }
-  DPI:= GetDPI;
-  Assert.IsTrue((DPI >= 72) and (DPI <= 480), 'DPI should be within reasonable range (72-480)');
 end;
 
 

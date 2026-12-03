@@ -62,6 +62,9 @@ type
     [Test]
     procedure TestGetAverageColorPf8_EmptyBitmap;
 
+    [Test]
+    procedure TestGetAverageColorPf8_RoundsToNearest;
+
     { GetAverageColorPf32 Tests }
     [Test]
     procedure TestGetAverageColorPf32_AllBlack;
@@ -311,6 +314,33 @@ begin
   FBitmap.PixelFormat:= pf8bit;
   Avg:= GetAverageColorPf8(FBitmap);
   Assert.AreEqual(Byte(0), Avg, 'Average of empty bitmap should be 0');
+end;
+
+
+{ The average of 8-bit pixels, worked out by hand, rounded to the nearest whole value.
+  No case lands on x.5, where the rounding rule (banker's or half up) would decide. }
+procedure TTestGraphUtilGray.TestGetAverageColorPf8_RoundsToNearest;
+var
+  Line: PByte;
+begin
+  { 2x2: 1, 1, 1, 0 -> 3/4 = 0.75 -> 1 }
+  FBitmap.PixelFormat:= pf8bit;
+  FBitmap.SetSize(2, 2);
+  Line:= FBitmap.ScanLine[0];
+  Line[0]:= 1;
+  Line[1]:= 1;
+  Line:= FBitmap.ScanLine[1];
+  Line[0]:= 1;
+  Line[1]:= 0;
+  Assert.AreEqual(Byte(1), GetAverageColorPf8(FBitmap), '(1+1+1+0)/4 = 0.75');
+
+  { 3x1: 100, 101, 101 -> 302/3 = 100.67 -> 101 }
+  FBitmap.SetSize(3, 1);
+  Line:= FBitmap.ScanLine[0];
+  Line[0]:= 100;
+  Line[1]:= 101;
+  Line[2]:= 101;
+  Assert.AreEqual(Byte(101), GetAverageColorPf8(FBitmap), '(100+101+101)/3 = 100.67');
 end;
 
 

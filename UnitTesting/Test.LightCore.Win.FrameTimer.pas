@@ -384,23 +384,47 @@ begin
 end;
 
 
+{ The restart comes a quarter interval after the first frame, so the old schedule would bring the next frame 3/4 interval
+  after the restart and the restarted one a full interval after it. A loaded PC delays a frame or the pump: a setup where
+  the first frame came more than LATE_MAX late, or the restart more than LATE_MAX after the target, is measured again.
+  Within those limits the old due time lies at least 3/4 interval - 2 * LATE_MAX = 100 ms after the restart, so no old frame is queued at the restart. }
 procedure TTestFrameTimer.Test16_DisableEnable_Restarts;
-VAR RestartAt, Gap: Double;
+CONST
+  INTERVAL = 400;
+  LATE_MAX = 100;
+  ATTEMPTS = 5;
+VAR
+  CreatedAt, RestartAt, Gap: Double;
+  Attempt: Integer;
+  Ready: Boolean;
 begin
-  FTimer:= TFrameTimer.Create(NIL);
-  FTimer.Interval:= 50;
-  FTimer.OnTimer:= CountTick;
-  PumpUntilCalls(1, 500);
-  Assert.AreEqual(1, FCalls);
+  for Attempt:= 1 to ATTEMPTS do
+  begin
+    FreeAndNil(FTimer);
+    FCalls:= 0;
+    FTimes:= NIL;
+    CreatedAt:= Ms;
+    FTimer:= TFrameTimer.Create(NIL);
+    FTimer.Interval:= INTERVAL;
+    FTimer.OnTimer:= CountTick;
+    PumpUntilCalls(1, 4 * INTERVAL);
+    Assert.AreEqual(1, FCalls, 'No first frame');
 
-  Pump(30);                    { The old schedule has its next frame about 20 ms from now }
-  RestartAt:= Ms;
+    Pump(Round(FTimes[0] + INTERVAL / 4 - Ms));
+    RestartAt:= Ms;
+    Ready:= (FCalls = 1)
+        AND (FTimes[0] - CreatedAt - INTERVAL <= LATE_MAX)                 { The first frame came at most LATE_MAX after its due time }
+        AND (RestartAt - FTimes[0] <= INTERVAL / 4 + LATE_MAX);            { The pump ended at most LATE_MAX after its target }
+    if Ready then BREAK;
+  end;
+  Assert.IsTrue(Ready, IntToStr(ATTEMPTS) + ' attempts: the PC was too busy to set up the restart at a quarter interval');
+
   FTimer.Enabled:= FALSE;
   FTimer.Enabled:= TRUE;
-  PumpUntilCalls(2, 500);
-  Assert.AreEqual(2, FCalls);
+  PumpUntilCalls(2, 4 * INTERVAL);
+  Assert.AreEqual(2, FCalls, 'No frame after the restart');
   Gap:= FTimes[1] - RestartAt;
-  Assert.IsTrue(Gap >= 45, 'The frame after the restart came at the old due time: ' + FloatToStr(Gap) + ' ms after the restart');
+  Assert.IsTrue(Gap >= INTERVAL - 5, 'The first frame after the restart must come a full interval after it, not at the old due time: ' + FloatToStr(Gap) + ' ms after the restart');
 end;
 
 

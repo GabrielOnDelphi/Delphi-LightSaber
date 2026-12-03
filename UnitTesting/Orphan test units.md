@@ -78,9 +78,9 @@ and Delphi rejects a unit whose declared name differs from its file name. Rename
 `.MinimalPathLabel`, `.Panel`, `.PathEdit`, `.RichEdit`, `.RichEditResize`, `.RichLog`,
 `.RichLogTrack`, `.RichLogUtils`, `.RichRamLog`, `.Timer`.
 
-### `Tests_LightVcl.Graphics` — 21 units
-`Test.LightVcl.Graph.Bitmap`, `.BkgColor`, `.BkgColorParams`, `.Convert`, `.FX.RotateGr32`, `.Gif`,
-`.GrabAviFrame`, `.Loader.Thread`, `.ResizeFMX`, `.ResizeGr32`, `.ResizeParamFrame`, `.ResizeParams`,
+### `Tests_LightVcl.Graphics` — 19 units
+`Test.LightVcl.Graph.Bitmap`, `.BkgColor`, `.Convert`, `.FX.RotateGr32`, `.Gif`,
+`.GrabAviFrame`, `.Loader.Thread`, `.ResizeFMX`, `.ResizeGr32`, `.ResizeParamFrame`,
 `.ResizeVCL`, `.ResizeWinGDI`, `.ResizeWinThumb`, `.ResizeWinWIC`, `.ShadowText` (2026-09-03), plus
 `.Loader` (37 tests), `.Resize` (54), `.Util` (67) and `.RainShelter` (18) on 2026-09-04.
 

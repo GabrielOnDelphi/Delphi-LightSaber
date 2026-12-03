@@ -68,6 +68,26 @@ type
     [Test]
     procedure TestTruncateToWord_OtherSeparators;
 
+    { ShortenString Tests }
+    [Test]
+    procedure TestShortenString_CutsTheMiddle;
+
+    [Test]
+    procedure TestShortenString_FitsAlready_Unchanged;
+
+    [Test]
+    procedure TestShortenString_MaxLengthBelow4_KeepsTheStart;
+
+    { CollapseAndTruncate Tests }
+    [Test]
+    procedure TestCollapseAndTruncate_CollapsesWhiteSpace;
+
+    [Test]
+    procedure TestCollapseAndTruncate_CutsAtTheEnd;
+
+    [Test]
+    procedure TestCollapseAndTruncate_NeverSplitsASurrogatePair;
+
     { UnWrapString Tests }
     [Test]
     procedure TestUnWrapString_Basic;
@@ -92,7 +112,22 @@ type
     procedure TestUnwrapText_AddExtraSpace;
 
     [Test]
+    procedure TestUnwrapText_OnlyParagraphBreaks;
+
+    [Test]
+    procedure TestUnwrapText_OnlySeparators;
+
+    [Test]
     procedure TestUnwrapText_ShortString;
+
+    [Test]
+    procedure TestUnwrapText_BreakAtSecondChar;
+
+    [Test]
+    procedure TestUnwrapText_BreakAtFirstChar;
+
+    [Test]
+    procedure TestUnwrapText_ShrinksBelowThreeChars;
   end;
 
 implementation
@@ -354,6 +389,24 @@ begin
 end;
 
 
+procedure TTestWrapString.TestUnwrapText_OnlyParagraphBreaks;
+begin
+  { With '#enter' a line break is a separator, so each break that follows a break is kept }
+  Assert.AreEqual(CRLF + CRLF + CRLF, UnwrapText(CRLF + CRLF + CRLF, '#enter', False, False), 'Breaks only, #enter is a separator: unchanged');
+  Assert.AreEqual(CRLF + CRLF,        UnwrapText(CRLF + CRLF + CRLF, '#enter', True,  False), 'RemoveExtraEnters: 3 breaks become 2');
+  { No separator: the breaks after the first one are joined away }
+  Assert.AreEqual(CRLF,               UnwrapText(CRLF + CRLF + CRLF, '',       False, False), 'Breaks only, no separator');
+end;
+
+
+procedure TTestWrapString.TestUnwrapText_OnlySeparators;
+begin
+  Assert.AreEqual('...',  UnwrapText('...',  '.', False, False), 'Separators only, no line break: unchanged');
+  Assert.AreEqual('.' + CRLF + '.' + CRLF + '.', UnwrapText('.' + CRLF + '.' + CRLF + '.', '.', False, False), 'Every break follows a separator: all kept');
+  Assert.AreEqual('..' + CRLF + '..', UnwrapText('..' + CRLF + '..', '.', False, True), 'A kept break gets no extra space');
+end;
+
+
 procedure TTestWrapString.TestUnwrapText_AddExtraSpace;
 var
   Input, Output: string;
@@ -376,6 +429,101 @@ begin
 
   Output:= UnwrapText('', '.', False, False);
   Assert.AreEqual('', Output);
+end;
+
+
+{ A line of one character is unwrapped like any other line }
+procedure TTestWrapString.TestUnwrapText_BreakAtSecondChar;
+begin
+  Assert.AreEqual('ab',          UnwrapText('a' + CRLF + 'b', '',  False, False), 'Break at character 2: joined');
+  Assert.AreEqual('a b',         UnwrapText('a' + CRLF + 'b', '',  False, True),  'Break at character 2: joined with a space');
+  Assert.AreEqual('.' + CRLF + 'b', UnwrapText('.' + CRLF + 'b', '.', False, False), 'Break at character 2 after a separator: kept');
+  Assert.AreEqual('a',           UnwrapText('a' + CRLF,       '',  False, False), 'Break at character 2, end of text: removed');
+end;
+
+
+{ A break at the start of the text has no line before it to join, so it stays whole }
+procedure TTestWrapString.TestUnwrapText_BreakAtFirstChar;
+begin
+  Assert.AreEqual(CRLF + 'ab',   UnwrapText(CRLF + 'ab',              '', False, False), 'Leading break: kept');
+  Assert.AreEqual(CRLF + 'ab',   UnwrapText(CRLF + 'ab',              '', False, True),  'Leading break: kept, no space before the text');
+  Assert.AreEqual(CRLF + 'ab',   UnwrapText(CRLF + 'a' + CRLF + 'b',  '', False, False), 'Leading break kept, the next one joined');
+  Assert.AreEqual(CRLF + 'a',    UnwrapText(CRLF + CRLF + 'a',        '', False, False), 'Second break follows a break, no separator: joined');
+end;
+
+
+{ The text can get shorter than 3 characters after the first length check: 4 spaces become 1 }
+procedure TTestWrapString.TestUnwrapText_ShrinksBelowThreeChars;
+begin
+  Assert.AreEqual(' ',  UnwrapText('    ',  '', False, False), '4 spaces collapse to 1');
+  Assert.AreEqual('a ', UnwrapText('a    ', '', False, False), 'Letter + 4 spaces collapse to 2 characters');
+  Assert.AreEqual(CRLF + CRLF, UnwrapText(CRLF + CRLF + CRLF, '#enter', True, False), '3 breaks collapse to 2, both kept');
+end;
+
+
+{ ShortenString Tests }
+
+procedure TTestWrapString.TestShortenString_CutsTheMiddle;
+begin
+  { MaxLength 10: 3 characters from the start, '..', 4 from the end }
+  Assert.AreEqual('123..WXYZ', ShortenString('1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ', 10));
+  { MaxLength 24: 10 characters from the start, '..', 11 from the end }
+  Assert.AreEqual('\\server\s.. sunset.jpg', ShortenString('\\server\share\a very long folder name\picture of the sunset.jpg', 24));
+  { MaxLength 4: no character from the start, '..', 1 from the end }
+  Assert.AreEqual('..o', ShortenString('Hello', 4));
+end;
+
+
+procedure TTestWrapString.TestShortenString_FitsAlready_Unchanged;
+begin
+  Assert.AreEqual('Hello', ShortenString('Hello', 5));
+  Assert.AreEqual('Hello', ShortenString('Hello', 100));
+  Assert.AreEqual('',      ShortenString('', 3));
+  Assert.AreEqual('ab',    ShortenString('ab', 2));
+end;
+
+
+{ Below 4 there is no room for a character on each side of the '..': the text is cut, not replaced by '..' }
+procedure TTestWrapString.TestShortenString_MaxLengthBelow4_KeepsTheStart;
+begin
+  Assert.AreEqual('Hel', ShortenString('Hello', 3));
+  Assert.AreEqual('He',  ShortenString('Hello', 2));
+  Assert.AreEqual('H',   ShortenString('Hello', 1));
+  Assert.AreEqual('',    ShortenString('Hello', 0));
+  Assert.AreEqual('',    ShortenString('Hello', -5));
+end;
+
+
+{ CollapseAndTruncate Tests }
+
+procedure TTestWrapString.TestCollapseAndTruncate_CollapsesWhiteSpace;
+begin
+  Assert.AreEqual('first line second line third', CollapseAndTruncate('  first line'#13#10#9'  second   line'#10'third '#13#10, 100));
+  Assert.AreEqual('',  CollapseAndTruncate(' '#9#13#10' ', 100), 'Only white space');
+  Assert.AreEqual('',  CollapseAndTruncate('', 100));
+  Assert.AreEqual('a', CollapseAndTruncate('a', 1), 'A text that fits gets no dots');
+end;
+
+
+procedure TTestWrapString.TestCollapseAndTruncate_CutsAtTheEnd;
+begin
+  Assert.AreEqual('Hello Wor...', CollapseAndTruncate('Hello World Test', 9));
+  Assert.AreEqual('Hello World Test', CollapseAndTruncate('Hello World Test', 16), 'Exactly MaxChars long: not cut');
+  { The white space is collapsed before the text is measured: 'a b c' is 5 long, so nothing is cut at 5 }
+  Assert.AreEqual('a b c', CollapseAndTruncate('a     b'#13#10#13#10'c', 5));
+  Assert.AreEqual('a b...', CollapseAndTruncate('a     b'#13#10#13#10'c', 3));
+  Assert.AreEqual('...', CollapseAndTruncate('Hello', 0));
+end;
+
+
+{ U+1F600 is the surrogate pair D83D DE00. A cut after the high half would leave half a character. }
+procedure TTestWrapString.TestCollapseAndTruncate_NeverSplitsASurrogatePair;
+CONST
+  Smile = #$D83D#$DE00;
+begin
+  Assert.AreEqual('ab...',         CollapseAndTruncate('ab'+ Smile+ 'cd', 3), 'The cut falls inside the pair: the whole pair goes');
+  Assert.AreEqual('ab'+ Smile+ '...', CollapseAndTruncate('ab'+ Smile+ 'cd', 4), 'The cut falls after the pair: the pair stays');
+  Assert.AreEqual('ab...',         CollapseAndTruncate('ab'+ Smile+ 'cd', 2));
 end;
 
 

@@ -42,6 +42,7 @@ uses
   LightVcl.Graph.Util in '..\FrameVCL\LightVcl.Graph.Util.pas',
   { Test units }
   Test.LightVcl.Visual.AppData in 'Test.LightVcl.Visual.AppData.pas',
+  Test.LightVcl.Visual.AppDataForm in 'Test.LightVcl.Visual.AppDataForm.pas',
   Test.LightVcl.Visual.ActivityIndicator in 'Test.LightVcl.Visual.ActivityIndicator.pas',
   LightVcl.Visual.CalendarCanvas in '..\FrameVCL\LightVcl.Visual.CalendarCanvas.pas',
   Test.LightVcl.Visual.CalendarCanvas in 'Test.LightVcl.Visual.CalendarCanvas.pas',
@@ -78,6 +79,8 @@ uses
   Test.LightVcl.Visual.SvgSpeedButton in 'Test.LightVcl.Visual.SvgSpeedButton.pas',
   LightVcl.Visual.SpinEdit in '..\FrameVCL\LightVcl.Visual.SpinEdit.pas',
   Test.LightVcl.Visual.SpinEdit in 'Test.LightVcl.Visual.SpinEdit.pas',
+  LightVcl.Visual.StringGrid in '..\FrameVCL\LightVcl.Visual.StringGrid.pas',
+  Test.LightVcl.Visual.StringGrid in 'Test.LightVcl.Visual.StringGrid.pas',
   LightVcl.Visual.TrackBar in '..\FrameVCL\LightVcl.Visual.TrackBar.pas',
   Test.LightVcl.Visual.TrackBar in 'Test.LightVcl.Visual.TrackBar.pas';
 

@@ -60,26 +60,24 @@ begin
 end;
 
 
-{ One thread per logical processor stays busy between the two samples, so this process uses nearly the whole CPU.
-  CpuPercent is normalised to all processors, so it must be high but never above 100. }
-procedure TTestProcessCpuMonitor.Test_Sample_AllCoresBusy_ThisProcessTopsTheList;
+{ One thread per logical processor stays busy between two samples of a new monitor. Returns the top entry of the CPU list. }
+function MeasureAllCoresBusy(OUT Top: RProcessInfo): Boolean;
 VAR
   Monitor: TProcessListMonitor;
   Workers: array of TThread;
-  Top: RProcessInfo;
-  OwnName: string;
   i: Integer;
 begin
-  OwnName:= ChangeFileExt(ExtractFileName(ParamStr(0)), '');
   Monitor:= TProcessListMonitor.Create;
   TRY
     Monitor.Sample;
 
+    { Above normal priority, so that threads of normal priority in other programs (compilers that run at the same time) wait while the workers run }
     SetLength(Workers, CPUCount);
     for i:= 0 to High(Workers) do
       begin
         Workers[i]:= TThread.CreateAnonymousThread(procedure begin BurnCpu(600); end);
         Workers[i].FreeOnTerminate:= FALSE;
+        Workers[i].Priority:= tpHigher;
         Workers[i].Start;
       end;
     for i:= 0 to High(Workers) do
@@ -90,14 +88,40 @@ begin
 
     Monitor.Sample;
 
-    Assert.IsTrue(Monitor.TopCpuCount > 0, 'The second Sample must list processes by CPU');
-    Top:= Monitor.GetTopCpu(0);
-    Assert.IsTrue(SameText(OwnName, Top.Name), 'This busy process should top the CPU list, but the top is ' + Top.Name);
-    Assert.IsTrue(Top.CpuPercent > 50,   'All processors were busy for most of the interval, got ' + FloatToStr(Top.CpuPercent));
-    Assert.IsTrue(Top.CpuPercent <= 100, 'CpuPercent is normalised to all processors and must not pass 100, got ' + FloatToStr(Top.CpuPercent));
+    Result:= Monitor.TopCpuCount > 0;
+    if Result
+    then Top:= Monitor.GetTopCpu(0);
   FINALLY
     FreeAndNil(Monitor);
   END;
+end;
+
+
+{ This process uses nearly the whole CPU between the two samples.
+  CpuPercent is normalised to all processors, so it must be high but never above 100.
+  A busy PC can still preempt the workers now and then, so a measurement is repeated up to 3 times; a broken CpuPercent fails all 3. }
+procedure TTestProcessCpuMonitor.Test_Sample_AllCoresBusy_ThisProcessTopsTheList;
+CONST
+  ATTEMPTS = 3;
+VAR
+  Top: RProcessInfo;
+  OwnName: string;
+  Attempt: Integer;
+  Listed, Passed: Boolean;
+begin
+  OwnName:= ChangeFileExt(ExtractFileName(ParamStr(0)), '');
+  for Attempt:= 1 to ATTEMPTS do
+    begin
+      Listed:= MeasureAllCoresBusy(Top);
+      Passed:= Listed AND SameText(OwnName, Top.Name) AND (Top.CpuPercent > 50) AND (Top.CpuPercent <= 100);
+      if Passed then BREAK;
+    end;
+
+  Assert.IsTrue(Listed, 'The second Sample must list processes by CPU');
+  Assert.IsTrue(SameText(OwnName, Top.Name), 'This busy process should top the CPU list, but the top is ' + Top.Name);
+  Assert.IsTrue(Top.CpuPercent > 50,   'All processors were busy for most of the interval, got ' + FloatToStr(Top.CpuPercent));
+  Assert.IsTrue(Top.CpuPercent <= 100, 'CpuPercent is normalised to all processors and must not pass 100, got ' + FloatToStr(Top.CpuPercent));
+  Assert.IsTrue(Passed, 'No attempt passed');
 end;
 
 

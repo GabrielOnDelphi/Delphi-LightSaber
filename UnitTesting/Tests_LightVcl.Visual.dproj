@@ -186,6 +186,7 @@
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.ActivityIndicator.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Util.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.AppData.pas"/>
+        <DCCReference Include="Test.LightVcl.Visual.AppDataForm.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.ActivityIndicator.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.RichLog.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.RichLog.pas"/>

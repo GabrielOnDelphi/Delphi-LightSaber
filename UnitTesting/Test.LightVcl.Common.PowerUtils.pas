@@ -63,6 +63,20 @@ type
     { IsScreenSaverOn Tests }
     [Test]
     procedure TestIsScreenSaverOn_ReturnsBool;
+
+    { WinExitNeedsPrivilege Tests - it only computes a Boolean from the flags; nothing calls ExitWindowsEx }
+    [Test]
+    procedure TestWinExitNeedsPrivilege_Logoff_False;
+
+    [Test]
+    procedure TestWinExitNeedsPrivilege_ShutdownTypes_True;
+
+    { InitSystemShutdownPrivilege Tests - it only returns a name; nothing calls InitiateSystemShutdown }
+    [Test]
+    procedure TestInitSystemShutdownPrivilege_Local;
+
+    [Test]
+    procedure TestInitSystemShutdownPrivilege_Remote;
   end;
 
 implementation
@@ -316,6 +330,51 @@ begin
   END;
 
   Assert.IsFalse(IsScreenSaverOn, 'The fake screen saver window is gone');
+end;
+
+
+{ WinExitNeedsPrivilege Tests
+  Flag values and the privilege each needs: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-exitwindowsex
+  EWX_LOGOFF = 0 needs no privilege; EWX_SHUTDOWN = 1, EWX_REBOOT = 2 and EWX_POWEROFF = 8 need SE_SHUTDOWN_NAME,
+  and so does every shut down or restart (EWX_RESTARTAPPS = $40, EWX_HYBRID_SHUTDOWN = $400000 with EWX_SHUTDOWN).
+  EWX_FORCE = 4 and EWX_FORCEIFHUNG = $10 are optional additions that do not change the shutdown type. }
+
+procedure TTestPowerUtils.TestWinExitNeedsPrivilege_Logoff_False;
+begin
+  Assert.IsFalse(WinExitNeedsPrivilege(0),         'EWX_LOGOFF');
+  Assert.IsFalse(WinExitNeedsPrivilege(0 or 4),    'EWX_LOGOFF or EWX_FORCE');
+  Assert.IsFalse(WinExitNeedsPrivilege(0 or $10),  'EWX_LOGOFF or EWX_FORCEIFHUNG');
+end;
+
+
+procedure TTestPowerUtils.TestWinExitNeedsPrivilege_ShutdownTypes_True;
+begin
+  Assert.IsTrue(WinExitNeedsPrivilege(1),              'EWX_SHUTDOWN');
+  Assert.IsTrue(WinExitNeedsPrivilege(2),              'EWX_REBOOT');
+  Assert.IsTrue(WinExitNeedsPrivilege(8),              'EWX_POWEROFF');
+  Assert.IsTrue(WinExitNeedsPrivilege($40),            'EWX_RESTARTAPPS');
+  Assert.IsTrue(WinExitNeedsPrivilege($400000 or 1),   'EWX_HYBRID_SHUTDOWN or EWX_SHUTDOWN');
+  Assert.IsTrue(WinExitNeedsPrivilege(8 or 4),         'EWX_POWEROFF or EWX_FORCE');
+  Assert.IsTrue(WinExitNeedsPrivilege(2 or $10),       'EWX_REBOOT or EWX_FORCEIFHUNG');
+end;
+
+
+{ InitSystemShutdownPrivilege Tests
+  https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownw
+  A NULL or empty machine name means the local computer, which needs SE_SHUTDOWN_NAME.
+  A remote computer needs SE_REMOTE_SHUTDOWN_NAME.
+  The names are the constants of c:\Delphi\Delphi 13\source\rtl\win\Winapi.Windows.pas, lines 11319 and 11329. }
+
+procedure TTestPowerUtils.TestInitSystemShutdownPrivilege_Local;
+begin
+  Assert.AreEqual('SeShutdownPrivilege', InitSystemShutdownPrivilege(''), 'Empty machine name = local computer');
+end;
+
+
+procedure TTestPowerUtils.TestInitSystemShutdownPrivilege_Remote;
+begin
+  Assert.AreEqual('SeRemoteShutdownPrivilege', InitSystemShutdownPrivilege('OtherPC'),     'Plain machine name');
+  Assert.AreEqual('SeRemoteShutdownPrivilege', InitSystemShutdownPrivilege('\\OtherPC'),   'UNC machine name');
 end;
 
 

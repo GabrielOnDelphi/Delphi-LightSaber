@@ -6,9 +6,9 @@ unit Test.LightVcl.Graph.FX.Rotate;
    Tests bitmap rotation functions and RSpatialParams record.
    The direction tests pin the contract: positive degrees = CLOCKWISE (GDI+ convention).
 
-   Only the production angles (90, 180, 270) get direction tests. Negative angles are deliberately NOT
-   tested: RotateBitmapGDI mis-centers them (its AdjustSize offset branch assumes 0..360) - callers must
-   pass the positive equivalent (270 instead of -90).
+   The MapsEveryPixel tests check a quarter turn pixel by pixel, for positive, negative and over-360 angles.
+   The KeepsImageCentredAndWhole tests check any other angle: the rotated image must sit in the middle of the
+   grown bitmap, with nothing cut off.
 
    Includes TestInsight support: define TESTINSIGHT in project options.
 
@@ -37,6 +37,8 @@ type
     procedure PrepareMarkedBitmap;
     procedure AssertPixelIsRed (X, Y: Integer; CONST Msg: string);
     procedure AssertPixelIsBlue(X, Y: Integer; CONST Msg: string);
+    function  numberedColor(X, Y: Integer): TColor;
+    procedure checkQuarterTurns(Degs: Single; QuarterTurns: Integer);
   public
     [Setup]
     procedure Setup;
@@ -56,6 +58,35 @@ type
 
     [Test]
     procedure TestRotateGDI_LeavesNoCanvasDC;
+
+    { Quarter turns, pixel by pixel. Degrees, then the number of clockwise quarter turns they equal. }
+    [Test]
+    [TestCase('90',   '90,1')]
+    [TestCase('180',  '180,2')]
+    [TestCase('270',  '270,3')]
+    [TestCase('-90',  '-90,3')]
+    [TestCase('-180', '-180,2')]
+    [TestCase('-270', '-270,1')]
+    [TestCase('450',  '450,1')]
+    procedure TestRotateGDI_QuarterTurn_MapsEveryPixel(Degs, QuarterTurns: Integer);
+
+    [Test]
+    procedure TestRotateGDI_Minus90_IsCounterClockwise;
+
+    { Any angle: the image stays in the middle and whole }
+    [Test]
+    [TestCase('45',   '45')]
+    [TestCase('-45',  '-45')]
+    [TestCase('30',   '30')]
+    [TestCase('135',  '135')]
+    [TestCase('200',  '200')]
+    [TestCase('300',  '300')]
+    [TestCase('-90',  '-90')]
+    [TestCase('-200', '-200')]
+    procedure TestRotateGDI_AnyAngle_KeepsImageCentredAndWhole(Degs: Integer);
+
+    [Test]
+    procedure TestRotateGDI_NoAdjustSize_KeepsCentre;
 
     [Test]
     procedure TestRotateDispatcher_90_IsClockwise;
@@ -307,6 +338,216 @@ begin
   Assert.AreEqual(80,  FBitmap.Height, '180: height must stay');
   AssertPixelIsRed (50, 75, '180: old TOP band must be on the BOTTOM edge');
   AssertPixelIsBlue(95, 40, '180: old LEFT band must be on the RIGHT edge');
+end;
+
+
+{ Every pixel of the small test bitmap gets a colour of its own, and none is black (the background of these tests). }
+function TTestGraphRotate.numberedColor(X, Y: Integer): TColor;
+begin
+  Result:= RGB(20 + X*30, 20 + Y*40, 200);
+end;
+
+
+{ Rotates a 7x5 bitmap in which every pixel has its own colour, then checks where each pixel went.
+  QuarterTurns = the number of CLOCKWISE quarter turns that Degs equals:
+    1: source (x,y) goes to (H-1-y, x)      2: to (W-1-x, H-1-y)      3: to (y, W-1-x)
+  An image that lands one pixel off, or a row that is cut, fails here; the band tests above do not see it. }
+procedure TTestGraphRotate.checkQuarterTurns(Degs: Single; QuarterTurns: Integer);
+CONST
+  W = 7;
+  H = 5;
+  Tolerance = 3;   { per colour channel: GDI+ interpolates, and Sin/Cos of a quarter turn are not exactly 0 and 1 }
+VAR
+  BMP: TBitmap;
+  x, y, tx, ty: Integer;
+  Expected, Actual: Cardinal;
+  Where: string;
+begin
+  BMP:= TBitmap.Create;
+  TRY
+    BMP.PixelFormat:= pf24bit;
+    BMP.SetSize(W, H);
+    for y:= 0 to H-1 do
+      for x:= 0 to W-1 do
+        BMP.Canvas.Pixels[x, y]:= numberedColor(x, y);
+
+    RotateBitmapGDI(BMP, Degs, TRUE, clBlack);
+
+    if Odd(QuarterTurns) then
+      begin
+        Assert.AreEqual(H, BMP.Width,  'A quarter turn swaps width and height (width)');
+        Assert.AreEqual(W, BMP.Height, 'A quarter turn swaps width and height (height)');
+      end
+    else
+      begin
+        Assert.AreEqual(W, BMP.Width,  'A half turn keeps the width');
+        Assert.AreEqual(H, BMP.Height, 'A half turn keeps the height');
+      end;
+
+    for y:= 0 to H-1 do
+      for x:= 0 to W-1 do
+        begin
+          case QuarterTurns of
+            1: begin tx:= H-1-y;  ty:= x;      end;
+            2: begin tx:= W-1-x;  ty:= H-1-y;  end;
+           else
+               begin tx:= y;      ty:= W-1-x;  end;
+          end;
+          Expected:= ColorToRGB(numberedColor(x, y));
+          Actual  := ColorToRGB(BMP.Canvas.Pixels[tx, ty]);
+          Where:= FloatToStr(Degs)+ ' degrees: source pixel '+ IntToStr(x)+ ','+ IntToStr(y)+ ' must be at '+ IntToStr(tx)+ ','+ IntToStr(ty)
+                + ' (expected RGB '+ IntToHex(Expected, 6)+ ', found '+ IntToHex(Actual, 6)+ ')';
+          Assert.IsTrue((Abs(GetRValue(Expected) - GetRValue(Actual)) <= Tolerance)
+                    AND (Abs(GetGValue(Expected) - GetGValue(Actual)) <= Tolerance)
+                    AND (Abs(GetBValue(Expected) - GetBValue(Actual)) <= Tolerance), Where);
+        end;
+  FINALLY
+    FreeAndNil(BMP);
+  END;
+end;
+
+
+procedure TTestGraphRotate.TestRotateGDI_QuarterTurn_MapsEveryPixel(Degs, QuarterTurns: Integer);
+begin
+  checkQuarterTurns(Degs, QuarterTurns);
+end;
+
+
+{ -90 is the same turn as 270: TOP band -> LEFT edge, LEFT band -> BOTTOM edge. }
+procedure TTestGraphRotate.TestRotateGDI_Minus90_IsCounterClockwise;
+begin
+  PrepareMarkedBitmap;
+  RotateBitmapGDI(FBitmap, -90, TRUE, clWhite);
+
+  Assert.AreEqual(80,  FBitmap.Width,  'AdjustSize: width must become the old height');
+  Assert.AreEqual(100, FBitmap.Height, 'AdjustSize: height must become the old width');
+  AssertPixelIsRed ( 5, 50, '-90 (90 CCW): old TOP band must be on the LEFT edge');
+  AssertPixelIsBlue(40, 95, '-90 (90 CCW): old LEFT band must be on the BOTTOM edge');
+end;
+
+
+{ A 100x80 blue image on a white background, rotated with AdjustSize.
+  Whole: the blue area is still 100 x 80 = 8000 pixels (a rotation keeps the area; 5% for the smoothed edges).
+  Centred: the middle of the blue pixels is the middle of the grown bitmap.
+  An image that is drawn shifted loses a part outside the bitmap, so its area drops and its middle moves.
+  Size: the bitmap grows to the box around the rotated image, 100*|cos|+80*|sin| by 100*|sin|+80*|cos|.
+  Direction and angle: a 20x20 lime block in the top left corner of the image, 40 pixels left of and 30 above the
+  middle, must land where a clockwise turn (y points down) by Degs puts it. }
+procedure TTestGraphRotate.TestRotateGDI_AnyAngle_KeepsImageCentredAndWhole(Degs: Integer);
+CONST
+  SourceArea = 100 * 80;
+  MarkDX = -40;     { Middle of the lime block (9.5, 9.5) minus the middle of the image (49.5, 39.5) }
+  MarkDY = -30;
+VAR
+  x, y, Count, MarkCount: Integer;
+  SumX, SumY, MarkSumX, MarkSumY: Int64;
+  RGB: Cardinal;
+  MidX, MidY, C, S: Double;
+begin
+  Assert.AreEqual(100, FBitmap.Width,  'Precondition: the fixture bitmap is 100 wide');
+  Assert.AreEqual(80,  FBitmap.Height, 'Precondition: the fixture bitmap is 80 high');
+  FillBitmapWithColor(FBitmap, clBlue);
+  FBitmap.Canvas.Brush.Color:= clLime;
+  FBitmap.Canvas.FillRect(Rect(0, 0, 20, 20));
+  RotateBitmapGDI(FBitmap, Degs, TRUE, clWhite);
+
+  C:= Cos(DegToRad(Degs));
+  S:= Sin(DegToRad(Degs));
+  Assert.IsTrue(Abs(FBitmap.Width  - (100 * Abs(C) + 80 * Abs(S))) <= 1,
+    IntToStr(Degs)+ ' degrees: wrong width '+ IntToStr(FBitmap.Width)+ ', expected '+ FormatFloat('0.0', 100 * Abs(C) + 80 * Abs(S)));
+  Assert.IsTrue(Abs(FBitmap.Height - (100 * Abs(S) + 80 * Abs(C))) <= 1,
+    IntToStr(Degs)+ ' degrees: wrong height '+ IntToStr(FBitmap.Height)+ ', expected '+ FormatFloat('0.0', 100 * Abs(S) + 80 * Abs(C)));
+
+  Count:= 0;
+  SumX:= 0;
+  SumY:= 0;
+  MarkCount:= 0;
+  MarkSumX:= 0;
+  MarkSumY:= 0;
+  for y:= 0 to FBitmap.Height-1 do
+    for x:= 0 to FBitmap.Width-1 do
+      begin
+        RGB:= ColorToRGB(FBitmap.Canvas.Pixels[x, y]);
+        if GetRValue(RGB) < 128 then    { blue and lime have no red, the white background has all of it }
+          begin
+            Inc(Count);
+            Inc(SumX, x);
+            Inc(SumY, y);
+            if (GetGValue(RGB) > 128) AND (GetBValue(RGB) < 128) then   { lime }
+              begin
+                Inc(MarkCount);
+                Inc(MarkSumX, x);
+                Inc(MarkSumY, y);
+              end;
+          end;
+      end;
+
+  Assert.IsTrue(Count > 0, IntToStr(Degs)+ ' degrees: no pixel of the image is left in the bitmap');
+  Assert.IsTrue(Abs(MarkCount - 400) <= 60, IntToStr(Degs)+ ' degrees: the lime block of 400 pixels must still be whole, found '+ IntToStr(MarkCount));
+  Assert.IsTrue(Abs(MarkSumX / MarkCount - ((FBitmap.Width  - 1) / 2 + MarkDX * C - MarkDY * S)) <= 2.0,
+    IntToStr(Degs)+ ' degrees: the lime block is at x='+ FormatFloat('0.0', MarkSumX / MarkCount)+ ', a clockwise turn puts it at x='+ FormatFloat('0.0', (FBitmap.Width - 1) / 2 + MarkDX * C - MarkDY * S));
+  Assert.IsTrue(Abs(MarkSumY / MarkCount - ((FBitmap.Height - 1) / 2 + MarkDX * S + MarkDY * C)) <= 2.0,
+    IntToStr(Degs)+ ' degrees: the lime block is at y='+ FormatFloat('0.0', MarkSumY / MarkCount)+ ', a clockwise turn puts it at y='+ FormatFloat('0.0', (FBitmap.Height - 1) / 2 + MarkDX * S + MarkDY * C));
+  Assert.IsTrue(Abs(Count - SourceArea) <= SourceArea * 0.05,
+    IntToStr(Degs)+ ' degrees: the rotated image must keep its area of '+ IntToStr(SourceArea)+ ' pixels, found '+ IntToStr(Count)+ ' (a smaller area means a part was cut off)');
+
+  MidX:= SumX / Count;
+  MidY:= SumY / Count;
+  Assert.IsTrue(Abs(MidX - (FBitmap.Width - 1) / 2) <= 1.0,
+    IntToStr(Degs)+ ' degrees: the image is not centred horizontally: its middle is at x='+ FormatFloat('0.0', MidX)+ ' in a bitmap '+ IntToStr(FBitmap.Width)+ ' wide');
+  Assert.IsTrue(Abs(MidY - (FBitmap.Height - 1) / 2) <= 1.0,
+    IntToStr(Degs)+ ' degrees: the image is not centred vertically: its middle is at y='+ FormatFloat('0.0', MidY)+ ' in a bitmap '+ IntToStr(FBitmap.Height)+ ' high');
+end;
+
+
+{ Without AdjustSize the bitmap keeps its size and the image turns around its own middle:
+  a 9x9 red block in the middle of a 101x81 white bitmap must still be in the middle after 45 degrees. }
+procedure TTestGraphRotate.TestRotateGDI_NoAdjustSize_KeepsCentre;
+VAR
+  BMP: TBitmap;
+  x, y, Count: Integer;
+  SumX, SumY: Int64;
+  RGB: Cardinal;
+begin
+  BMP:= TBitmap.Create;
+  TRY
+    BMP.PixelFormat:= pf24bit;
+    BMP.SetSize(101, 81);
+    FillBitmapWithColor(BMP, clWhite);
+    BMP.Canvas.Brush.Color:= clRed;
+    BMP.Canvas.FillRect(Rect(46, 36, 55, 45));   { 9x9, its middle pixel is 50,40 = the middle pixel of the bitmap }
+
+    RotateBitmapGDI(BMP, 45, FALSE, clYellow);
+
+    Assert.AreEqual(101, BMP.Width,  'Width must not change without AdjustSize');
+    Assert.AreEqual(81,  BMP.Height, 'Height must not change without AdjustSize');
+
+    { The corner 0,0 is 64 pixels from the middle, so after 45 degrees no part of the image (half width 50.5) covers it }
+    RGB:= ColorToRGB(BMP.Canvas.Pixels[0, 0]);
+    Assert.IsTrue((GetRValue(RGB) > 200) AND (GetGValue(RGB) > 200) AND (GetBValue(RGB) < 60),
+      'The image was turned, so the corner 0,0 must show the background colour (yellow), found RGB '+ IntToHex(RGB, 6));
+
+    Count:= 0;
+    SumX:= 0;
+    SumY:= 0;
+    for y:= 0 to BMP.Height-1 do
+      for x:= 0 to BMP.Width-1 do
+        begin
+          RGB:= ColorToRGB(BMP.Canvas.Pixels[x, y]);
+          if GetGValue(RGB) < 128 then   { red has no green, white has all of it }
+            begin
+              Inc(Count);
+              Inc(SumX, x);
+              Inc(SumY, y);
+            end;
+        end;
+
+    Assert.IsTrue((Count > 40) AND (Count < 120), 'The red block, and nothing else without green, must still be in the bitmap (found '+ IntToStr(Count)+ ' red pixels, the block has 81)');
+    Assert.IsTrue(Abs(SumX / Count - 50) <= 1.0, 'The block must stay in the middle: its middle is at x='+ FormatFloat('0.0', SumX / Count)+ ', expected 50');
+    Assert.IsTrue(Abs(SumY / Count - 40) <= 1.0, 'The block must stay in the middle: its middle is at y='+ FormatFloat('0.0', SumY / Count)+ ', expected 40');
+  FINALLY
+    FreeAndNil(BMP);
+  END;
 end;
 
 

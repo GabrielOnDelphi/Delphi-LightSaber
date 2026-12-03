@@ -593,9 +593,9 @@ end;
 
 
 
-{ In the test runner Initializing stays TRUE: the startup sequence that calls EndInitialization never runs, and nothing
-  outside TAppDataCore can set it back to TRUE (FInitializing is private, only the constructor sets it), so ending the
-  initialization here would break the rest of the run. The guard is "(AppData <> NIL) AND AppData.Initializing", so the
+{ In the test runner Initializing stays TRUE: the startup sequence that calls EndInitialization never runs, and this
+  fixture has no way to set it back to TRUE (FInitializing is protected; only a descendant class can write it, as
+  Test.LightVcl.Visual.AppDataForm does), so ending the initialization here would break the rest of the run. The guard is "(AppData <> NIL) AND AppData.Initializing", so the
   not-raising path is reached through its other half: no AppData. AppData is put back before anything else runs. }
 procedure TTestAppDataVcl.TestRaiseIfStillInitializing_NotInitializing;
 var

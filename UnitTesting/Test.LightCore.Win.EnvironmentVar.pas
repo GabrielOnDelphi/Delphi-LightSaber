@@ -75,6 +75,9 @@ type
     [Test]
     procedure Test_SetEnvironmentVars_ReadBack;
 
+    [Test]
+    procedure Test_SetEnvironmentVars_ReferenceStaysExpandable;
+
     { Round-trip tests }
     [Test]
     procedure Test_SetAndGet_RoundTrip;
@@ -301,6 +304,32 @@ begin
   FINALLY
     FreeAndNil(Reg);
   END;
+end;
+
+
+{ A value with a %reference% must be stored as REG_EXPAND_SZ, the type Windows itself gives TEMP and TMP in HKCU\Environment and Path in HKLM:
+  only a REG_EXPAND_SZ holds "unexpanded references to environment variables" (https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-value-types).
+  GetEnvironmentVars expands every type, so the type is read straight from the registry. }
+procedure TTestWinEnvironmentVar.Test_SetEnvironmentVars_ReferenceStaysExpandable;
+CONST
+  RAW_VALUE = '%SystemRoot%\LightSaberTest';
+VAR
+  Reg: TRegistry;
+begin
+  Assert.IsNotEmpty(System.SysUtils.GetEnvironmentVariable('SystemRoot'), 'Precondition: the SystemRoot environment variable');
+  Assert.IsTrue(SetEnvironmentVars(TEST_VAR_NAME, RAW_VALUE, True), 'SetEnvironmentVars should succeed for a user variable');
+
+  Reg:= TRegistry.Create(KEY_READ);
+  TRY
+    Reg.RootKey:= HKEY_CURRENT_USER;
+    Assert.IsTrue(Reg.OpenKeyReadOnly('Environment'), 'Could not open HKCU\Environment');
+    Assert.IsTrue(Reg.GetDataType(TEST_VAR_NAME) = rdExpandString, 'A value with a %reference% must be a REG_EXPAND_SZ');
+    Assert.AreEqual(RAW_VALUE, Reg.ReadString(TEST_VAR_NAME), 'The registry must keep the reference unexpanded');
+  FINALLY
+    FreeAndNil(Reg);
+  END;
+
+  Assert.AreEqual(System.SysUtils.GetEnvironmentVariable('SystemRoot') + '\LightSaberTest', System.SysUtils.GetEnvironmentVariable(TEST_VAR_NAME), 'The process environment must hold the expanded value');
 end;
 
 

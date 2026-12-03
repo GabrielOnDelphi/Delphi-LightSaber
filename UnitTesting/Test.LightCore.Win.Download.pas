@@ -48,6 +48,15 @@ type
     [Test]
     procedure TestDownloadAsString_MalformedUrl_ReturnsEmpty;
 
+    [Test]
+    procedure TestDownloadAsString_Utf8Body;
+
+    [Test]
+    procedure TestDownloadAsString_NotUtf8_KeepsEveryByte;
+
+    [Test]
+    procedure TestDownloadAsString_Http404_ReturnsEmpty;
+
     { DownloadBytes Tests }
     [Test]
     procedure TestDownloadBytes_ValidUrl_ReturnsSuccess;
@@ -61,12 +70,21 @@ type
     [Test]
     procedure TestDownloadBytes_WithReferer;
 
+    [Test]
+    procedure TestDownloadBytes_Http404_ReturnsStatus;
+
+    [Test]
+    procedure TestDownloadBytes_SendsOneUserAgent;
+
     { DownloadToFile Tests }
     [Test]
     procedure TestDownloadToFile_ValidUrl_CreatesFile;
 
     [Test]
     procedure TestDownloadToFile_InvalidUrl_NoFileCreated;
+
+    [Test]
+    procedure TestDownloadToFile_Http404_NoFileCreated;
 
     [Test]
     procedure TestDownloadToFile_InvalidDirectory_RaisesException;
@@ -88,10 +106,150 @@ implementation
 {$IFDEF MSWINDOWS}
 
 uses
+  System.Types, System.Net.Socket,
   Test.LightCore.Download, Test.RunFolder;
 
 CONST
   RunPrefix = 'TestLcWinDownload';
+
+  { The page a 404 answer carries. DownloadBytes must not return it as the downloaded file. }
+  NOT_FOUND_BODY = 'Not found page';
+
+TYPE
+  { An HTTP/1.1 server on 127.0.0.1, on a free port, that answers every request with the same raw bytes:
+    status line, headers and body. TLocalHttpServer always answers "200 OK", so a 404 or a body that is
+    not UTF-8 needs this one. Read Requests only after Stop. }
+  TRawHttpServer = class
+  strict private
+    FListener: TSocket;
+    FThread: TThread;
+    FResponse: TBytes;
+    FRequests: string;
+    procedure Serve;
+    procedure AnswerClient(Client: TSocket);
+  public
+    constructor Create(CONST Response: TBytes);
+    destructor Destroy; override;
+    function  Url(CONST Path: string = '/'): string;
+    procedure Stop;                                  { Raises if the server thread died on an exception }
+    property  Requests: string read FRequests;
+  end;
+
+
+{ Status line, the headers a client needs, then the body }
+function HttpResponse(CONST StatusLine: string; CONST Body: TBytes): TBytes;
+begin
+  Result:= TEncoding.ASCII.GetBytes(StatusLine + #13#10
+         + 'Content-Type: text/html' + #13#10
+         + 'Content-Length: ' + IntToStr(Length(Body)) + #13#10
+         + 'Connection: close' + #13#10
+         + #13#10) + Body;
+end;
+
+
+constructor TRawHttpServer.Create(CONST Response: TBytes);
+begin
+  inherited Create;
+  FResponse:= Response;
+  FListener:= TSocket.Create(TSocketType.TCP);
+  FListener.Listen('127.0.0.1', '', 0);   { Port 0 = the OS picks a free port }
+
+  FThread:= TThread.CreateAnonymousThread(Serve);
+  FThread.FreeOnTerminate:= FALSE;
+  FThread.Start;
+end;
+
+
+destructor TRawHttpServer.Destroy;
+begin
+  if FThread <> NIL then
+    begin
+      FThread.Terminate;
+      FThread.WaitFor;
+      FreeAndNil(FThread);
+    end;
+
+  { A listening TSocket counts as Connected, so TSocket.Destroy would call shutdown() on it, which raises WSAENOTCONN. ForceClosed skips shutdown(). }
+  if FListener <> NIL then
+    begin
+      FListener.Close(TRUE);
+      FreeAndNil(FListener);
+    end;
+  inherited;
+end;
+
+
+function TRawHttpServer.Url(CONST Path: string = '/'): string;
+begin
+  Result:= 'http://127.0.0.1:' + IntToStr(FListener.LocalPort) + Path;
+end;
+
+
+{ Runs in the server thread }
+procedure TRawHttpServer.Serve;
+VAR
+  Client: TSocket;
+begin
+  while NOT TThread.CheckTerminated do
+    begin
+      Client:= FListener.Accept(50);   { NIL after 50 ms without a connection }
+      if Client <> NIL then
+        try
+          AnswerClient(Client);
+        finally
+          FreeAndNil(Client);
+        end;
+    end;
+end;
+
+
+{ Reads the request head (up to the empty line), sends the response, closes the connection }
+procedure TRawHttpServer.AnswerClient(Client: TSocket);
+VAR
+  Buffer: TBytes;
+  Count: Integer;
+  Head: string;
+begin
+  SetLength(Buffer, 4096);
+  Head:= '';
+  repeat
+    if TSocket.Select(TFDSet.Create(Client), NIL, NIL, 5000 * 1000) <> TWaitResult.wrSignaled   { Microseconds }
+    then raise ESocketError.Create('TRawHttpServer: no request within 5 s. Received so far: ' + Head);
+    { The explicit [] selects the "var Buf; Count; Flags" overload; see TLocalHttpServer.AnswerClient in Test.LightCore.Download }
+    Count:= Client.Receive(Buffer[0], Length(Buffer), []);
+    if Count > 0
+    then Head:= Head + TEncoding.ASCII.GetString(Buffer, 0, Count);
+  until (Count <= 0) OR (Pos(#13#10#13#10, Head) > 0);
+
+  FRequests:= FRequests + Head;
+  Client.Send(FResponse);
+  { ForceClosed: skip shutdown(), which raises WSAENOTCONN when the client has already closed its side. closesocket still sends the pending data. }
+  Client.Close(TRUE);
+end;
+
+
+procedure TRawHttpServer.Stop;
+VAR
+  ErrorText: string;
+begin
+  if FThread = NIL then EXIT;
+
+  FThread.Terminate;
+  FThread.WaitFor;
+  ErrorText:= '';
+  if FThread.FatalException <> NIL
+  then ErrorText:= FThread.FatalException.ClassName + ': ' + Exception(FThread.FatalException).Message;
+  FreeAndNil(FThread);
+
+  if ErrorText <> ''
+  then raise Exception.Create('TRawHttpServer: the server thread failed. ' + ErrorText);
+end;
+
+
+function NotFoundResponse: TBytes;
+begin
+  Result:= HttpResponse('HTTP/1.1 404 Not Found', TEncoding.ASCII.GetBytes(NOT_FOUND_BODY));
+end;
 
 
 procedure TTestDownloadWinInet.Setup;
@@ -157,6 +315,66 @@ var
 begin
   Content:= DownloadAsString('not-a-valid-url');
   Assert.AreEqual('', Content, 'Malformed URL should return empty string');
+end;
+
+
+{ TLocalHttpServer sends the body as UTF-8 and says so in its Content-Type. The letters are outside ASCII and outside every single ANSI code page together (u-umlaut, sharp s, euro sign, a-breve), so a decoder that is not UTF-8 changes at least one of them. }
+procedure TTestDownloadWinInet.TestDownloadAsString_Utf8Body;
+CONST
+  BODY = 'Gr' + #$00FC + #$00DF + 'e ' + #$20AC + ' ' + #$0103;
+var
+  Server: TLocalHttpServer;
+  Content: string;
+begin
+  Server:= TLocalHttpServer.Create(BODY);
+  try
+    Content:= DownloadAsString(Server.Url('/utf8.html'));
+    Server.Stop;
+  finally
+    FreeAndNil(Server);
+  end;
+
+  Assert.AreEqual(BODY, Content, 'A UTF-8 page must be decoded as UTF-8');
+end;
+
+
+{ The bytes are "Gruesse" written in Latin-1 ($FC = u-umlaut, $DF = sharp s): $FC can never start a UTF-8 sequence. Such a page must still come back with one character per byte, and without the U+FFFD replacement character. }
+procedure TTestDownloadWinInet.TestDownloadAsString_NotUtf8_KeepsEveryByte;
+var
+  Server: TRawHttpServer;
+  Body: TBytes;
+  Content: string;
+begin
+  Body:= TBytes.Create($47, $72, $FC, $DF, $65);
+  Server:= TRawHttpServer.Create(HttpResponse('HTTP/1.1 200 OK', Body));
+  try
+    Content:= DownloadAsString(Server.Url('/latin1.html'));
+    Server.Stop;
+  finally
+    FreeAndNil(Server);
+  end;
+
+  Assert.AreEqual(Length(Body), Length(Content), 'One character per byte. Got: ' + Content);
+  Assert.AreEqual(0, Pos(#$FFFD, Content), 'No replacement character. Got: ' + Content);
+  Assert.AreEqual('Gr', Copy(Content, 1, 2), 'The ASCII bytes must stay as they are');
+  Assert.AreEqual('e', Copy(Content, 5, 1), 'The ASCII bytes must stay as they are');
+end;
+
+
+procedure TTestDownloadWinInet.TestDownloadAsString_Http404_ReturnsEmpty;
+var
+  Server: TRawHttpServer;
+  Content: string;
+begin
+  Server:= TRawHttpServer.Create(NotFoundResponse);
+  try
+    Content:= DownloadAsString(Server.Url('/missing.html'));
+    Server.Stop;
+  finally
+    FreeAndNil(Server);
+  end;
+
+  Assert.AreEqual('', Content, 'A 404 answer is a failed download, so DownloadAsString must return an empty string');
 end;
 
 
@@ -230,6 +448,54 @@ begin
 end;
 
 
+{ The server answers 404 with an error page. DownloadBytes returns the HTTP status in place of ERROR_SUCCESS, and no data. }
+procedure TTestDownloadWinInet.TestDownloadBytes_Http404_ReturnsStatus;
+var
+  Server: TRawHttpServer;
+  Data: TBytes;
+  ErrorCode: Cardinal;
+begin
+  Server:= TRawHttpServer.Create(NotFoundResponse);
+  try
+    ErrorCode:= DownloadBytes(Server.Url('/missing.html'), '', Data);
+    Server.Stop;
+
+    Assert.IsTrue(Pos('GET /missing.html HTTP/1.1', Server.Requests) = 1, 'The request must reach the server. Request: ' + Server.Requests);
+  finally
+    FreeAndNil(Server);
+  end;
+
+  Assert.AreEqual(Cardinal(404), ErrorCode, 'A 404 answer must return the HTTP status 404');
+  Assert.AreEqual(0, Length(Data), 'The error page must not be returned as the downloaded data');
+end;
+
+
+{ InternetOpen gets no agent string, so the only User-Agent of the request is the one DownloadBytes adds as a header }
+procedure TTestDownloadWinInet.TestDownloadBytes_SendsOneUserAgent;
+var
+  Server: TLocalHttpServer;
+  Data: TBytes;
+  ErrorCode: Cardinal;
+  Requests: string;
+  First: Integer;
+begin
+  Server:= TLocalHttpServer.Create(LOCAL_TEST_BODY);
+  try
+    ErrorCode:= DownloadBytes(Server.Url, '', Data);
+    Server.Stop;
+    Requests:= Server.Requests;
+  finally
+    FreeAndNil(Server);
+  end;
+
+  Assert.AreEqual(Cardinal(ERROR_SUCCESS), ErrorCode);
+  First:= Pos(#13#10'User-Agent: ', Requests);
+  Assert.IsTrue(First > 0, 'The request must carry a User-Agent. Request: ' + Requests);
+  Assert.AreEqual(0, Pos(#13#10'User-Agent: ', Requests, First + 1), 'The request must carry exactly one User-Agent. Request: ' + Requests);
+  Assert.IsTrue(Pos(#13#10'User-Agent: Mozilla/5.0 ', Requests) > 0, 'The User-Agent must be the browser string DownloadBytes adds. Request: ' + Requests);
+end;
+
+
 { DownloadToFile Tests }
 
 procedure TTestDownloadWinInet.TestDownloadToFile_ValidUrl_CreatesFile;
@@ -264,6 +530,26 @@ begin
   { Should return error and not create file }
   Assert.AreNotEqual(Cardinal(ERROR_SUCCESS), ErrorCode);
   Assert.IsFalse(FileExists(FilePath), 'File should not be created on download error');
+end;
+
+
+procedure TTestDownloadWinInet.TestDownloadToFile_Http404_NoFileCreated;
+var
+  Server: TRawHttpServer;
+  FilePath: string;
+  ErrorCode: Cardinal;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'missing.html');
+  Server:= TRawHttpServer.Create(NotFoundResponse);
+  try
+    ErrorCode:= DownloadToFile(Server.Url('/missing.html'), '', FilePath);
+    Server.Stop;
+  finally
+    FreeAndNil(Server);
+  end;
+
+  Assert.AreEqual(Cardinal(404), ErrorCode, 'A 404 answer must return the HTTP status 404');
+  Assert.IsFalse(FileExists(FilePath), 'The error page must not be saved as the downloaded file');
 end;
 
 

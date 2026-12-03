@@ -260,6 +260,9 @@ type
     procedure TestForeignEdit_NextAppendDrawsFromLog;
 
     [Test]
+    procedure TestResize_AfterTyping_KeepsScrolledPage;
+
+    [Test]
     procedure TestReadOnly_DefaultTrue_DrawCodeStillWrites;
 
     { DFM Tests }
@@ -271,7 +274,7 @@ type
 
     { Copy Tests }
     [Test]
-    procedure TestCopyAll_NoException;
+    procedure TestTextToCopy_WholeLogAsPlainText;
 
     { SaveAsRtf Tests }
     [Test]
@@ -292,6 +295,9 @@ type
 
     [Test]
     procedure TestLoadFromFile_TextLinesBecomeEntries;
+
+    [Test]
+    procedure TestLinesLoadFromFile_PastTheLog;
   end;
 
 implementation
@@ -303,7 +309,7 @@ uses
   System.Math,
   System.IOUtils,
   System.TypInfo,
-  Vcl.Clipbrd,
+  System.Rtti,
   LightCore.AppData,
   LightCore.LogTypes,
   LightCore.LogRam,
@@ -314,7 +320,7 @@ uses
 
 
 TYPE
-  { Reaches the protected mouse wheel handler of TControl }
+  { Reaches the protected mouse wheel handler of TControl, and TRichLog.TextToCopy }
   TRichLogAccess = class(TRichLog);
 
   { Reaches the protected observer list of TRamLog }
@@ -1801,35 +1807,82 @@ end;
 
 
 { One wheel notch moves the view by the Windows setting "lines per notch" (Mouse.WheelScrollLines), counted in entries.
-  A setting of 0 or less, or of a page or more, moves by the page less one entry, as Page Down does. }
+  A setting of 0 or less, or of a page or more, moves by the page less one entry, as Page Down does.
+  The test sets the copy of the setting that Mouse keeps in this process (the private field TMouse.FScrollLines, reached by RTTI), never the Windows setting itself.
+  The page holds 10 one-line entries, so every expected value is a number worked out by hand. }
 procedure TTestRichLog.TestMouseWheel_ScrollsEntries;
+CONST
+  PageLines = 10;
 var
   RichLog: TRichLog;
-  Shown, Notch, AfterDown: Integer;
+  Pitch, SavedLines: Integer;
+  Context: TRttiContext;
+  LinesField: TRttiField;
+
+  procedure setNotch(Lines: Integer);
+  begin
+    LinesField.SetValue(Mouse, Lines);
+    Assert.AreEqual(Lines, Mouse.WheelScrollLines, 'Precondition: the test sets the lines per notch');
+  end;
+
+  procedure wheelDown(ExpectedTop: Integer; CONST Msg: string);
+  begin
+    Assert.IsTrue(TRichLogAccess(RichLog).DoMouseWheelDown([], Point(1, 1)), 'The wheel is handled');
+    Assert.AreEqual(ExpectedTop, RichLog.TopEntry, Msg);
+    Assert.AreEqual('Entry ' + IntToStr(ExpectedTop), RichLog.Lines[0], 'The page starts with the new top entry');
+  end;
+
+  procedure wheelUp(ExpectedTop: Integer; CONST Msg: string);
+  begin
+    Assert.IsTrue(TRichLogAccess(RichLog).DoMouseWheelUp([], Point(1, 1)), 'The wheel is handled');
+    Assert.AreEqual(ExpectedTop, RichLog.TopEntry, Msg);
+    Assert.AreEqual('Entry ' + IntToStr(ExpectedTop), RichLog.Lines[0], 'The page starts with the new top entry');
+  end;
+
 begin
   RichLog:= TRichLog(makeLog(120));
   RichLog.AutoScroll:= FALSE;
   AddEntries(RichLog, ManyEntries);
-  Shown:= RichLog.Lines.Count;   { One-line entries: the page holds Shown of them }
-  Assert.IsTrue(Shown > 2, 'Precondition: the page shows several entries. Shown: ' + IntToStr(Shown));
+  Pitch:= MeasuredLinePitch(RichLog);
+  Assert.IsTrue(Pitch > 0, 'Precondition: the rich edit reports its line positions');
 
-  Notch:= Mouse.WheelScrollLines;
-  if (Notch <= 0) OR (Notch >= Shown)
-  then Notch:= Shown - 1;
+  RichLog.Height:= RichLog.Height - RichLog.ClientHeight + PageLines * Pitch + Pitch div 2;   { A client area 10.5 lines high }
+  Assert.AreEqual(PageLines, RichLog.Lines.Count, 'Precondition: the page holds 10 entries. Client height: ' + IntToStr(RichLog.ClientHeight) + ', pitch: ' + IntToStr(Pitch));
+  Assert.AreEqual('Entry 0', RichLog.Lines[0], 'Precondition: the page starts at the top of the log');
 
-  Assert.IsTrue(TRichLogAccess(RichLog).DoMouseWheelDown([], Point(1, 1)), 'The wheel is handled');
-  AfterDown:= RichLog.TopEntry;
-  Assert.AreEqual(Notch, AfterDown, 'One notch down. Windows setting: ' + IntToStr(Mouse.WheelScrollLines) + ' lines, page: ' + IntToStr(Shown));
-  Assert.AreEqual('Entry ' + IntToStr(AfterDown), RichLog.Lines[0]);
+  Context:= TRttiContext.Create;
+  LinesField:= Context.GetType(TMouse).GetField('FScrollLines');
+  Assert.IsNotNull(LinesField, 'Precondition: RTTI reaches TMouse.FScrollLines');
+  SavedLines:= Mouse.WheelScrollLines;
+  try
+    setNotch(3);                                            { The Windows default }
+    wheelDown(3, 'Setting 3: one notch down moves 3 entries');
+    wheelDown(6, 'Setting 3: a second notch moves 3 more');
+    wheelUp  (3, 'Setting 3: one notch up moves 3 back');
+    wheelUp  (0, 'Setting 3: a second notch up goes back to the top');
 
-  Assert.IsTrue(TRichLogAccess(RichLog).DoMouseWheelDown([], Point(1, 1)), 'The wheel is handled');
-  Assert.AreEqual(2 * Notch, RichLog.TopEntry, 'A second notch moves by the same step');
+    setNotch(9);                                            { One less than the page: still the setting }
+    wheelDown(9, 'Setting 9 on a page of 10: moves 9 entries');
+    wheelUp  (0, 'Setting 9: back to the top');
 
-  Assert.IsTrue(TRichLogAccess(RichLog).DoMouseWheelUp([], Point(1, 1)), 'The wheel is handled');
-  Assert.AreEqual(Notch, RichLog.TopEntry, 'One notch up moves back by the same step');
+    setNotch(10);                                           { A whole page: the page less one entry }
+    wheelDown(9, 'Setting 10 on a page of 10: moves the page less one entry, 9');
+    wheelUp  (0, 'Setting 10: back to the top');
 
-  Assert.IsTrue(TRichLogAccess(RichLog).DoMouseWheelUp([], Point(1, 1)), 'The wheel is handled');
-  Assert.AreEqual(0, RichLog.TopEntry, 'Wheel up by the same amount goes back to the top');
+    setNotch(25);                                           { More than a page }
+    wheelDown(9, 'Setting 25 on a page of 10: moves 9 entries');
+    wheelUp  (0, 'Setting 25: back to the top');
+
+    setNotch(-1);                                           { WHEEL_PAGESCROLL (UINT_MAX), "one screen at a time", read into an Integer }
+    wheelDown(9, 'Setting "one screen": moves 9 entries');
+    wheelUp  (0, 'Setting "one screen": back to the top');
+
+    setNotch(0);
+    wheelDown(9, 'Setting 0: moves 9 entries');
+  finally
+    LinesField.SetValue(Mouse, SavedLines);
+    Context.Free;
+  end;
 end;
 
 
@@ -2066,6 +2119,33 @@ begin
 end;
 
 
+{ The user scrolls up, types into the page (ReadOnly FALSE) and the control then changes height, with AutoScroll on.
+  The page is drawn again from the log, from the same top entry: the typed text must not move the view to the end of the log. }
+procedure TTestRichLog.TestResize_AfterTyping_KeepsScrolledPage;
+var
+  RichLog: TRichLog;
+  Shown: Integer;
+begin
+  RichLog:= TRichLog(makeLog(120));
+  RichLog.ReadOnly:= FALSE;      { A page the user may type into }
+  AddEntries(RichLog, ManyEntries);
+  Assert.IsTrue(RichLog.AutoScroll, 'Precondition: AutoScroll is on');
+
+  RichLog.TopEntry:= 50;
+  AssertPageFrom(RichLog, 'Entry ', 50);
+  Shown:= RichLog.Lines.Count;
+
+  RichLog.SelStart:= 0;
+  RichLog.SelText:= 'x';         { What a user does who types one character at the top of the page }
+  Assert.AreEqual('xEntry 50', RichLog.Lines[0], 'Precondition: the typed character is in the rich edit');
+
+  RichLog.Height:= RichLog.Height + 40;
+  Assert.IsTrue(RichLog.Lines.Count > Shown, 'Precondition: the taller page holds more entries. Before: ' + IntToStr(Shown) + ', after: ' + IntToStr(RichLog.Lines.Count));
+  Assert.AreEqual(50, RichLog.TopEntry, 'The view stays on the entries the user scrolled to');
+  AssertPageFrom(RichLog, 'Entry ', 50);   { The typed character is gone: the page is drawn from the log }
+end;
+
+
 { ReadOnly is TRUE by default and is not stored in a DFM then.
   The draw code still writes into the read-only rich edit: a full draw, an append that trims the top, and a scroll. }
 procedure TTestRichLog.TestReadOnly_DefaultTrue_DrawCodeStillWrites;
@@ -2172,7 +2252,8 @@ end;
    Copy Tests
 -------------------------------------------------------------------------------------------------------------}
 
-procedure TTestRichLog.TestCopyAll_NoException;
+{ CopyAll puts TextToCopy on the clipboard. The test reads TextToCopy and never touches the clipboard: the clipboard belongs to the person at the computer. }
+procedure TTestRichLog.TestTextToCopy_WholeLogAsPlainText;
 var
   RichLog: TRichLog;
 begin
@@ -2181,12 +2262,12 @@ begin
   FRichLog:= RichLog;
 
   RichLog.Clear;
+  RichLog.InsertTime:= TRUE;       { The time prefix is drawn on screen, but is not part of the copied text }
   RichLog.AddMsg('Test content');
+  RichLog.AddError('Second line');
   RichLog.Verbosity:= lvrErrors;   { CopyAll reads the log, not the screen: a hidden line is copied too }
-  Clipboard.Clear;
 
-  RichLog.CopyAll;
-  Assert.AreEqual('Test content', Trim(Clipboard.AsText), 'CopyAll must put the whole log on the clipboard');
+  Assert.AreEqual('Test content'#13#10'Second line', TRichLogAccess(RichLog).TextToCopy, 'CopyAll must copy the whole log, one message per line, with no time prefix');
 end;
 
 
@@ -2336,6 +2417,42 @@ begin
   Assert.AreEqual(3, RichLog.Lines.Count);
   Assert.AreEqual('Loaded A', RichLog.Lines[0]);
   Assert.AreEqual('Loaded C', RichLog.Lines[2]);
+end;
+
+
+{ Lines.LoadFromFile (EM_STREAMIN) writes past the log, which is not supported. What happens, measured:
+  the log keeps its entries, the page shows the file until the next draw, and the next AddInfo draws the page from the log, so the file text disappears.
+  The next draw is a full one, not an append (an append would have kept 'File A' and 'File B' above 'After'), so Change saw the foreign text. }
+procedure TTestRichLog.TestLinesLoadFromFile_PastTheLog;
+var
+  RichLog: TRichLog;
+  TempFile: string;
+begin
+  RichLog:= TRichLog(makeLog(120));
+  RichLog.AddInfo('Before 1');
+  RichLog.AddInfo('Before 2');
+  TempFile:= TempFilePath('Test_RichLog_LinesLoad.txt');
+  TFile.WriteAllText(TempFile, 'File A'#13#10'File B');
+  try
+    RichLog.Lines.LoadFromFile(TempFile);
+  finally
+    DeleteFileInFolder(TempFile, FRunFolder);
+  end;
+
+  Assert.AreEqual(2, RichLog.RamLog.Count(FALSE, lvDebug), 'Lines.LoadFromFile does not touch the log');
+  Assert.AreEqual('Before 1', RichLog.RamLog.Lines[0].Msg);
+  Assert.AreEqual('Before 2', RichLog.RamLog.Lines[1].Msg);
+  Assert.AreEqual(2, RichLog.Lines.Count, 'The page shows the file');
+  Assert.AreEqual('File A', RichLog.Lines[0]);
+  Assert.AreEqual('File B', RichLog.Lines[1]);
+
+  RichLog.AddInfo('After');
+  Assert.AreEqual(3, RichLog.RamLog.Count(FALSE, lvDebug), 'The new entry joins the old ones; the file text never entered the log');
+  Assert.AreEqual(3, RichLog.Lines.Count, 'The page is drawn from the log: the file text is gone');
+  Assert.AreEqual('Before 1', RichLog.Lines[0]);
+  Assert.AreEqual('Before 2', RichLog.Lines[1]);
+  Assert.AreEqual('After', RichLog.Lines[2]);
+  Assert.AreEqual(0, RichLog.TopEntry);
 end;
 
 

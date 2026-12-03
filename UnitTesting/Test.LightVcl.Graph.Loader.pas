@@ -18,6 +18,7 @@ uses
   System.SysUtils,
   System.IOUtils,
   System.Classes,
+  Winapi.Windows,      { Before Vcl.Graphics: both declare TBitmap, and the tests mean the VCL one }
   Vcl.Graphics,
   Vcl.ExtCtrls;
 
@@ -64,6 +65,9 @@ type
 
     [Test]
     procedure TestLoadGraph_FrameCount_StaticImage;
+
+    [Test]
+    procedure TestLoadGraph_FrameCount_LockedFile_ReturnsNil;
 
     { LoadGraphToImg Tests }
     [Test]
@@ -175,6 +179,31 @@ type
 
     [Test]
     procedure TestExtractThumbnailJpg_ResultHasNoCanvasDC;
+
+    { LoadICO / LoadEMF Tests }
+    [Test]
+    procedure TestLoadICO_LoadsPixels_AndLeavesNoCanvasDC;
+
+    [Test]
+    procedure TestLoadICO_AlphaIcon_LeavesNoCanvasDC;
+
+    [Test]
+    procedure TestLoadICO_NonExistentFile;
+
+    [Test]
+    procedure TestLoadEMF_LoadsPixels_AndLeavesNoCanvasDC;
+
+    [Test]
+    procedure TestLoadEMF_NonExistentFile;
+
+    [Test]
+    procedure TestLoadEMF_NotSquare_KeepsWidthAndHeightApart;
+
+    [Test]
+    procedure TestLoadICO_CorruptFile_ReturnsNil;
+
+    [Test]
+    procedure TestLoadEMF_CorruptFile_ReturnsNil;
   end;
 
 implementation
@@ -464,6 +493,33 @@ begin
   FINALLY
     FreeAndNil(Bmp);
   END;
+end;
+
+
+{ A file that exists but cannot be opened (another handle holds it with no sharing) must be logged and answered with NIL,
+  as the first LoadGraph overload does, not raise out of the signature detection. }
+procedure TTestGraphLoader.TestLoadGraph_FrameCount_LockedFile_ReturnsNil;
+var
+  Bmp: TBitmap;
+  FrameCount: Cardinal;
+  Lock: TFileStream;
+  GotBitmap: Boolean;
+begin
+  CreateTempBmpFile;
+  FrameCount:= 77;   { Sentinel: the OUT parameter must be set to 0 also on failure }
+  Bmp:= NIL;
+
+  Lock:= TFileStream.Create(FTempBmpFile, fmOpenReadWrite OR fmShareExclusive);
+  TRY
+    Bmp:= LoadGraph(FTempBmpFile, FrameCount);
+    GotBitmap:= Bmp <> NIL;
+  FINALLY
+    FreeAndNil(Lock);
+    FreeAndNil(Bmp);
+  END;
+
+  Assert.IsFalse(GotBitmap, 'A locked file gives NIL');
+  Assert.AreEqual(Cardinal(0), FrameCount, 'FrameCount is 0 on failure');
 end;
 
 
@@ -1110,6 +1166,304 @@ begin
     Assert.IsNotNull(Bmp, 'ExtractThumbnailJpg should return a bitmap');
     Assert.AreEqual(40, Bmp.Width, 'Thumbnail width');
     Assert.IsFalse(Bmp.Canvas.HandleAllocated, 'The thumbnail must not carry a canvas DC');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ LoadICO / LoadEMF Tests
+
+  Both return a bitmap that a worker thread may free, so the bitmap must come back with no canvas DC
+  (why: LightVcl.Graph.Bitmap.ReleaseCanvasDC). The pixel checks prove that releasing the DC lost nothing. }
+
+{ 32x32 icon: red, with a 16x16 blue block in the top-left corner, fully opaque. }
+procedure TTestGraphLoader.TestLoadICO_LoadsPixels_AndLeavesNoCanvasDC;
+var
+  Color, Mask, Bmp: TBitmap;
+  Info: TIconInfo;
+  Ico: TIcon;
+  IcoFile: string;
+begin
+  IcoFile:= TPath.Combine(FTempDir, 'test.ico');
+  Color:= TBitmap.Create;
+  Mask := TBitmap.Create;
+  Ico  := TIcon.Create;
+  TRY
+    Color.PixelFormat:= pf24bit;
+    Color.SetSize(32, 32);
+    Color.Canvas.Brush.Color:= clRed;
+    Color.Canvas.FillRect(Rect(0, 0, 32, 32));
+    Color.Canvas.Brush.Color:= clBlue;
+    Color.Canvas.FillRect(Rect(0, 0, 16, 16));
+
+    Mask.Monochrome:= TRUE;
+    Mask.SetSize(32, 32);
+    Mask.Canvas.Brush.Color:= clBlack;           { a black mask pixel = an opaque icon pixel }
+    Mask.Canvas.FillRect(Rect(0, 0, 32, 32));
+
+    Info.fIcon   := TRUE;
+    Info.xHotspot:= 0;
+    Info.yHotspot:= 0;
+    Info.hbmMask := Mask.Handle;
+    Info.hbmColor:= Color.Handle;
+    Ico.Handle:= CreateIconIndirect(Info);
+    Assert.AreNotEqual<HICON>(0, Ico.Handle, 'Precondition: Windows made the test icon');
+    Ico.SaveToFile(IcoFile);
+  FINALLY
+    FreeAndNil(Ico);
+    FreeAndNil(Mask);
+    FreeAndNil(Color);
+  END;
+
+  Bmp:= LoadICO(IcoFile);
+  TRY
+    Assert.IsNotNull(Bmp, 'LoadICO should return a bitmap');
+    Assert.IsFalse(Bmp.Canvas.HandleAllocated, 'The bitmap of LoadICO must not carry a canvas DC');
+    Assert.AreEqual(0, Bmp.Canvas.LockCount, 'LoadICO must give the canvas lock back');
+    Assert.AreEqual(32, Bmp.Width,  'Icon width');
+    Assert.AreEqual(32, Bmp.Height, 'Icon height');
+    AssertPixel(Bmp,  8,  8, clBlue, 0, 'LoadICO top-left block');
+    AssertPixel(Bmp, 24, 24, clRed,  0, 'LoadICO body');
+    AssertPixel(Bmp, 24,  8, clRed,  0, 'LoadICO top-right (a mirrored load would be blue)');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ 32x32 icon with an alpha channel: the left half opaque blue, the right half fully transparent.
+  TIcon.AssignTo leaves the canvas DC behind only for an icon with an alpha channel (for the others its last step reads
+  Bmp.Handle, which frees the DC). So the test first shows, on a plain bitmap, that this icon is of that kind. }
+procedure TTestGraphLoader.TestLoadICO_AlphaIcon_LeavesNoCanvasDC;
+type
+  TQuadRow = array[0..31] of TRGBQuad;
+  PQuadRow = ^TQuadRow;
+var
+  Color, Mask, Plain, Bmp: TBitmap;
+  Info: TIconInfo;
+  Ico: TIcon;
+  IcoFile: string;
+  Row: PQuadRow;
+  x, y: Integer;
+begin
+  IcoFile:= TPath.Combine(FTempDir, 'alpha.ico');
+  Color:= TBitmap.Create;
+  Mask := TBitmap.Create;
+  Ico  := TIcon.Create;
+  TRY
+    Color.PixelFormat:= pf32bit;
+    Color.SetSize(32, 32);
+    for y:= 0 to 31 do
+     begin
+      Row:= Color.ScanLine[y];
+      for x:= 0 to 31 do
+       begin
+        Row^[x]:= Default(TRGBQuad);              { transparent black }
+        if x < 16 then
+         begin
+          Row^[x].rgbBlue    := 255;
+          Row^[x].rgbReserved:= 255;              { opaque }
+         end;
+       end;
+     end;
+
+    Mask.Monochrome:= TRUE;
+    Mask.SetSize(32, 32);
+    Mask.Canvas.Brush.Color:= clBlack;
+    Mask.Canvas.FillRect(Rect(0, 0, 32, 32));
+
+    Info.fIcon   := TRUE;
+    Info.xHotspot:= 0;
+    Info.yHotspot:= 0;
+    Info.hbmMask := Mask.Handle;
+    Info.hbmColor:= Color.Handle;
+    Ico.Handle:= CreateIconIndirect(Info);
+    Assert.AreNotEqual<HICON>(0, Ico.Handle, 'Precondition: Windows made the test icon');
+    Ico.SaveToFile(IcoFile);
+  FINALLY
+    FreeAndNil(Ico);
+    FreeAndNil(Mask);
+    FreeAndNil(Color);
+  END;
+
+  Ico  := TIcon.Create;
+  Plain:= TBitmap.Create;
+  TRY
+    Ico.LoadFromFile(IcoFile);
+    Plain.Assign(Ico);
+    Assert.IsTrue(Plain.Canvas.HandleAllocated, 'Precondition: a plain TBitmap.Assign of this icon leaves the canvas DC behind. If it does not, the icon lost its alpha channel and this test proves nothing');
+  FINALLY
+    FreeAndNil(Plain);
+    FreeAndNil(Ico);
+  END;
+
+  Bmp:= LoadICO(IcoFile);
+  TRY
+    Assert.IsNotNull(Bmp, 'LoadICO should return a bitmap');
+    Assert.IsFalse(Bmp.Canvas.HandleAllocated, 'The bitmap of LoadICO must not carry a canvas DC, also for an icon with an alpha channel');
+    Assert.AreEqual(32, Bmp.Width,  'Icon width');
+    Assert.AreEqual(32, Bmp.Height, 'Icon height');
+    Assert.AreEqual(pf32bit, Bmp.PixelFormat, 'An icon is loaded as a 32-bit bitmap');
+    Row:= Bmp.ScanLine[8];
+    Assert.AreEqual(255, Integer(Row^[8].rgbReserved),  'Opaque half: alpha');
+    Assert.AreEqual(255, Integer(Row^[8].rgbBlue),      'Opaque half: blue');
+    Assert.AreEqual(0,   Integer(Row^[8].rgbRed),       'Opaque half: red');
+    Assert.AreEqual(0,   Integer(Row^[24].rgbReserved), 'Transparent half: alpha (255 here would mean a mirrored or flattened load)');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+procedure TTestGraphLoader.TestLoadICO_NonExistentFile;
+begin
+  Assert.WillRaise(
+    procedure
+    begin
+      LoadICO(TPath.Combine(FTempDir, 'missing.ico'));
+    end,
+    EFileNotFoundException, 'A missing file must raise EFileNotFoundException');
+end;
+
+
+{ 100x100 metafile: yellow, with a 50x50 navy block in the top-left corner. }
+procedure TTestGraphLoader.TestLoadEMF_LoadsPixels_AndLeavesNoCanvasDC;
+var
+  Metafile: TMetafile;
+  MetaCanvas: TMetafileCanvas;
+  Bmp: TBitmap;
+  EmfFile: string;
+begin
+  EmfFile:= TPath.Combine(FTempDir, 'test.emf');
+  Metafile:= TMetafile.Create;
+  TRY
+    Metafile.Enhanced:= TRUE;
+    Metafile.SetSize(100, 100);
+    MetaCanvas:= TMetafileCanvas.Create(Metafile, 0);
+    TRY
+      MetaCanvas.Pen.Style:= psClear;
+      MetaCanvas.Brush.Color:= clYellow;
+      MetaCanvas.FillRect(Rect(0, 0, 100, 100));
+      MetaCanvas.Brush.Color:= clNavy;
+      MetaCanvas.FillRect(Rect(0, 0, 50, 50));
+    FINALLY
+      FreeAndNil(MetaCanvas);     { Freeing the canvas writes the drawing into the metafile }
+    END;
+    Metafile.SaveToFile(EmfFile);
+  FINALLY
+    FreeAndNil(Metafile);
+  END;
+
+  Bmp:= LoadEMF(EmfFile);
+  TRY
+    Assert.IsNotNull(Bmp, 'LoadEMF should return a bitmap');
+    Assert.IsFalse(Bmp.Canvas.HandleAllocated, 'The bitmap of LoadEMF must not carry a canvas DC');
+    Assert.AreEqual(100, Bmp.Width,  'Metafile width');
+    Assert.AreEqual(100, Bmp.Height, 'Metafile height');
+    AssertPixel(Bmp, 20, 20, clNavy,   0, 'LoadEMF top-left block');
+    AssertPixel(Bmp, 80, 80, clYellow, 0, 'LoadEMF body');
+    AssertPixel(Bmp, 80, 20, clYellow, 0, 'LoadEMF top-right (a mirrored load would be navy)');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+procedure TTestGraphLoader.TestLoadEMF_NonExistentFile;
+begin
+  Assert.WillRaise(
+    procedure
+    begin
+      LoadEMF(TPath.Combine(FTempDir, 'missing.emf'));
+    end,
+    EFileNotFoundException, 'A missing file must raise EFileNotFoundException');
+end;
+
+
+{ 120x40 metafile: yellow, with a navy block 30 wide over the full height at the left.
+  A load that swaps width and height gives 40x120, where the pixel (100, 20) does not exist. }
+procedure TTestGraphLoader.TestLoadEMF_NotSquare_KeepsWidthAndHeightApart;
+var
+  Metafile: TMetafile;
+  MetaCanvas: TMetafileCanvas;
+  Bmp: TBitmap;
+  EmfFile: string;
+begin
+  EmfFile:= TPath.Combine(FTempDir, 'wide.emf');
+  Metafile:= TMetafile.Create;
+  TRY
+    Metafile.Enhanced:= TRUE;
+    Metafile.SetSize(120, 40);
+    MetaCanvas:= TMetafileCanvas.Create(Metafile, 0);
+    TRY
+      MetaCanvas.Pen.Style:= psClear;
+      MetaCanvas.Brush.Color:= clYellow;
+      MetaCanvas.FillRect(Rect(0, 0, 120, 40));
+      MetaCanvas.Brush.Color:= clNavy;
+      MetaCanvas.FillRect(Rect(0, 0, 30, 40));
+    FINALLY
+      FreeAndNil(MetaCanvas);     { Freeing the canvas writes the drawing into the metafile }
+    END;
+    Metafile.SaveToFile(EmfFile);
+  FINALLY
+    FreeAndNil(Metafile);
+  END;
+
+  Bmp:= LoadEMF(EmfFile);
+  TRY
+    Assert.IsNotNull(Bmp, 'LoadEMF should return a bitmap');
+    Assert.AreEqual(120, Bmp.Width,  'Metafile width');
+    Assert.AreEqual(40,  Bmp.Height, 'Metafile height');
+    Assert.AreEqual(0, Bmp.Canvas.LockCount, 'LoadEMF must give the canvas lock back');
+    Assert.IsFalse(Bmp.Canvas.HandleAllocated, 'The bitmap of LoadEMF must not carry a canvas DC');
+    AssertPixel(Bmp,  10, 35, clNavy,   0, 'Left block, near the bottom');
+    AssertPixel(Bmp, 100, 20, clYellow, 0, 'Body, far right');
+    AssertPixel(Bmp,  40,  5, clYellow, 0, 'Body, just right of the block');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ A file with the .ico name that holds no icon: LoadICO logs the error and returns NIL, it never raises }
+procedure TTestGraphLoader.TestLoadICO_CorruptFile_ReturnsNil;
+var
+  Bmp: TBitmap;
+  IcoFile: string;
+begin
+  IcoFile:= TPath.Combine(FTempDir, 'garbage.ico');
+  TFile.WriteAllText(IcoFile, 'This text is not an icon. It is longer than an icon header, so the reader gets past the size check.');
+  Bmp:= LoadICO(IcoFile);
+  TRY
+    Assert.IsNull(Bmp, 'Text in an .ico file');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+
+  { A true icon header (reserved 0, type 1, 1 image) with nothing after it }
+  IcoFile:= TPath.Combine(FTempDir, 'truncated.ico');
+  TFile.WriteAllBytes(IcoFile, TBytes.Create(0, 0, 1, 0, 1, 0));
+  Bmp:= LoadICO(IcoFile);
+  TRY
+    Assert.IsNull(Bmp, 'An icon header with no image behind it');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ A file with the .emf name that holds no metafile: LoadEMF logs the error and returns NIL, it never raises }
+procedure TTestGraphLoader.TestLoadEMF_CorruptFile_ReturnsNil;
+var
+  Bmp: TBitmap;
+  EmfFile: string;
+begin
+  EmfFile:= TPath.Combine(FTempDir, 'garbage.emf');
+  TFile.WriteAllText(EmfFile, 'This text is not a metafile. It is made longer than the 88 bytes of an enhanced metafile header, so the reader has a whole header to judge.');
+  Bmp:= LoadEMF(EmfFile);
+  TRY
+    Assert.IsNull(Bmp, 'Text in an .emf file');
   FINALLY
     FreeAndNil(Bmp);
   END;
