@@ -1678,6 +1678,103 @@ begin
 end;
 
 
+{ CopyFile returns FALSE when the copy fails; the log must say which file and why }
+procedure TTestLightCoreIO.TestCopyFile_MissingSource_Logs;
+var
+  Missing, DestFile: string;
+begin
+  Assert.IsNotNull(AppDataCore, 'The test program has no AppDataCore');
+  Missing := TPath.Combine(FTestDir, 'NoSuchSource_'+ TGUID.NewGuid.ToString+ '.txt');
+  DestFile:= TPath.Combine(FTestDir, 'copied_missing.txt');
+  Assert.IsFalse(FileExists(Missing), 'Test data: the source must not exist');
+
+  Assert.IsFalse(LightCore.IO.CopyFile(Missing, DestFile), 'A copy of a missing file must give FALSE');
+  Assert.IsTrue(Pos(Missing, AppDataCore.RamLog.GetAsText) > 0, 'The log must name the file that could not be copied');
+end;
+
+
+{$IFDEF MSWINDOWS}
+procedure TTestLightCoreIO.TestCopyFile_LockedTarget_Logs;
+var
+  DestFile: string;
+  Lock: TFileStream;
+begin
+  Assert.IsNotNull(AppDataCore, 'The test program has no AppDataCore');
+  DestFile:= TPath.Combine(FTestDir, 'LockedTarget_'+ TGUID.NewGuid.ToString+ '.txt');
+
+  Lock:= TFileStream.Create(DestFile, fmCreate OR fmShareExclusive);
+  try
+    Assert.IsFalse(LightCore.IO.CopyFile(FTestFile, DestFile), 'A copy onto a file held open exclusively must give FALSE');
+  finally
+    FreeAndNil(Lock);
+  end;
+  Assert.IsTrue(Pos(DestFile, AppDataCore.RamLog.GetAsText) > 0, 'The log must name the target that could not be written');
+end;
+{$ENDIF}
+
+
+{ TPath.GetDirectoryName raises EPathTooLongException for a path of 260 or more characters on Windows before 10.0.14393 (TPath.CheckPathLength in System.IOUtils.pas).
+  ExtractFilePath only cuts a string, so it must give the folder of a long path on every Windows. }
+procedure TTestLightCoreIO.TestExtractFilePath_LongPath;
+var
+  LongDir: string;
+begin
+  LongDir:= StringOfChar('a', 300);
+  Assert.AreEqual('C:\'+ LongDir+ '\',             LightCore.IO.ExtractFilePath('C:\'+ LongDir+ '\file.txt'),             'Drive path');
+  Assert.AreEqual('\\server\share\'+ LongDir+ '\', LightCore.IO.ExtractFilePath('\\server\share\'+ LongDir+ '\file.txt'), 'UNC path');
+  Assert.AreEqual('C:\'+ LongDir+ '\',             LightCore.IO.ExtractFilePath('C:\'+ LongDir+ '/file.txt'),             'The last separator is a forward slash');
+  Assert.AreEqual('C:\'+ LongDir+ '\',             LightCore.IO.ExtractFilePath('  C:\'+ LongDir+ '\file.txt  '),         'Spaces around the path');
+end;
+
+
+{ A caller must be able to catch the "folder path too long" refusal by its type }
+procedure TTestLightCoreIO.TestListFilesOf_LongRoot_RaisesTyped;
+var
+  LongFolder: string;
+begin
+  LongFolder:= 'C:\'+ StringOfChar('a', MAXPATH);   { Need not exist: the length is checked first }
+  Assert.WillRaise(
+    procedure
+    var Files: TStringList;
+    begin
+      Files:= ListFilesOf(LongFolder, '*.*', TRUE, FALSE);
+      FreeAndNil(Files);
+    end,
+    EFolderPathTooLong, 'A folder path of MAXPATH or more characters');
+end;
+
+
+{$IFDEF MSWINDOWS}
+{ ListFilesOf skips a subfolder whose path is longer than MAXPATH; the skip must leave a line in the log.
+  The subfolder is made in the \\?\ form, so the length limit of the plain form does not matter. }
+procedure TTestLightCoreIO.TestListFilesOf_LongSubfolder_Logs;
+CONST
+  TargetLen = 252;
+var
+  LongSub: string;
+  Files: TStringList;
+begin
+  Assert.IsNotNull(AppDataCore, 'The test program has no AppDataCore');
+  LongSub:= TPath.Combine(FTestDir, StringOfChar('L', TargetLen - Length(FTestDir) - 1));
+  Assert.AreEqual(TargetLen, Length(LongSub), 'Test data: the length of the subfolder path');
+  Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ LongSub), 'Cannot create the long test folder: '+ LongSub);
+  try
+    Assert.IsTrue(LightCore.IO.DirectoryExists(LongSub), 'Test data: the long subfolder must exist on disk');
+
+    Files:= ListFilesOf(FTestDir, '*.*', TRUE, TRUE);
+    try
+      Assert.AreEqual(1, Files.Count, 'Only test.txt, from the root folder');
+    finally
+      FreeAndNil(Files);
+    end;
+    Assert.IsTrue(Pos(LongSub, AppDataCore.RamLog.GetAsText) > 0, 'The log must name the skipped subfolder');
+  finally
+    System.SysUtils.RemoveDir('\\?\'+ LongSub);
+  end;
+end;
+{$ENDIF}
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestLightCoreIO);
 
