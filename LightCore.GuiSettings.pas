@@ -6,11 +6,12 @@ UNIT LightCore.GuiSettings;
 --------------------------------------------------------------------------------------------------------------
    Saves/loads GUI settings to a binary file using TLightStream.
 
-   This is a TEMPLATE file intended to demonstrate the pattern for saving settings.
-   Do not link to it directly! Instead, copy it to your project and customize the
-   fields (bUser, iUser) to match your application's settings.
+   This unit is part of the LightCore package (LightCore.dpk) and works as it is,
+   with its two example fields (bUser, iUser): the VCL demo
+   Demo\VCL\Template App Full\ uses it directly.
+   It is also a template: for settings of your own, copy it and customize the fields.
 
-   Usage:
+   Usage of a copy:
      1. Copy this file to your project
      2. Rename the class and add your settings fields
      3. Update Save/Load to write/read your fields
