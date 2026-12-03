@@ -302,6 +302,8 @@ type
     [Test]
     procedure ExpandURL_SpecialForms;                   { X2d2 }
     [Test]
+    procedure ExpandURL_Rfc3986_Examples;
+    [Test]
     procedure UrlRemoveStart_UpperCase;                 { X2e }
     [Test]
     procedure UrlExtractFileName_ColonInQuery;          { X2f }
@@ -776,6 +778,62 @@ begin
   Assert.AreEqual('http://example.com/page.html?p=2',           ExpandURL('?p=2', 'http://example.com/page.html?a=1#f'));
   Assert.AreEqual('http://example.com/page.html?a=1#top',       ExpandURL('#top', 'http://example.com/page.html?a=1#f'));
   Assert.AreEqual('mailto:a@b.c',                               ExpandURL('mailto:a@b.c', Main));
+end;
+
+{ The tables of RFC 3986, sections 5.4.1 (normal) and 5.4.2 (abnormal), with the base the RFC uses.
+  Text: https://www.rfc-editor.org/rfc/rfc3986.txt
+  Left out: the row "" (ExpandURL asserts that ShortUrl is not empty), and the backward-compatibility answer of "http:g" (the strict one is tested). }
+procedure TTestInternetRegression.ExpandURL_Rfc3986_Examples;
+CONST
+  Base = 'http://a/b/c/d;p?q';
+begin
+  { 5.4.1 Normal examples }
+  Assert.AreEqual('g:h',                    ExpandURL('g:h',      Base));
+  Assert.AreEqual('http://a/b/c/g',         ExpandURL('g',        Base));
+  Assert.AreEqual('http://a/b/c/g',         ExpandURL('./g',      Base));
+  Assert.AreEqual('http://a/b/c/g/',        ExpandURL('g/',       Base));
+  Assert.AreEqual('http://a/g',             ExpandURL('/g',       Base));
+  Assert.AreEqual('http://g',               ExpandURL('//g',      Base));
+  Assert.AreEqual('http://a/b/c/d;p?y',     ExpandURL('?y',       Base));
+  Assert.AreEqual('http://a/b/c/g?y',       ExpandURL('g?y',      Base));
+  Assert.AreEqual('http://a/b/c/d;p?q#s',   ExpandURL('#s',       Base));
+  Assert.AreEqual('http://a/b/c/g#s',       ExpandURL('g#s',      Base));
+  Assert.AreEqual('http://a/b/c/g?y#s',     ExpandURL('g?y#s',    Base));
+  Assert.AreEqual('http://a/b/c/;x',        ExpandURL(';x',       Base));
+  Assert.AreEqual('http://a/b/c/g;x',       ExpandURL('g;x',      Base));
+  Assert.AreEqual('http://a/b/c/g;x?y#s',   ExpandURL('g;x?y#s',  Base));
+  Assert.AreEqual('http://a/b/c/',          ExpandURL('.',        Base));
+  Assert.AreEqual('http://a/b/c/',          ExpandURL('./',       Base));
+  Assert.AreEqual('http://a/b/',            ExpandURL('..',       Base));
+  Assert.AreEqual('http://a/b/',            ExpandURL('../',      Base));
+  Assert.AreEqual('http://a/b/g',           ExpandURL('../g',     Base));
+  Assert.AreEqual('http://a/',              ExpandURL('../..',    Base));
+  Assert.AreEqual('http://a/',              ExpandURL('../../',   Base));
+  Assert.AreEqual('http://a/g',             ExpandURL('../../g',  Base));
+
+  { 5.4.2 Abnormal examples }
+  Assert.AreEqual('http://a/g',             ExpandURL('../../../g',    Base));
+  Assert.AreEqual('http://a/g',             ExpandURL('../../../../g', Base));
+  Assert.AreEqual('http://a/g',             ExpandURL('/./g',          Base));
+  Assert.AreEqual('http://a/g',             ExpandURL('/../g',         Base));
+  Assert.AreEqual('http://a/b/c/g.',        ExpandURL('g.',            Base));
+  Assert.AreEqual('http://a/b/c/.g',        ExpandURL('.g',            Base));
+  Assert.AreEqual('http://a/b/c/g..',       ExpandURL('g..',           Base));
+  Assert.AreEqual('http://a/b/c/..g',       ExpandURL('..g',           Base));
+  Assert.AreEqual('http://a/b/g',           ExpandURL('./../g',        Base));
+  Assert.AreEqual('http://a/b/c/g/',        ExpandURL('./g/.',         Base));
+  Assert.AreEqual('http://a/b/c/g/h',       ExpandURL('g/./h',         Base));
+  Assert.AreEqual('http://a/b/c/h',         ExpandURL('g/../h',        Base));
+  Assert.AreEqual('http://a/b/c/g;x=1/y',   ExpandURL('g;x=1/./y',     Base));
+  Assert.AreEqual('http://a/b/c/y',         ExpandURL('g;x=1/../y',    Base));
+  Assert.AreEqual('http://a/b/c/g?y/./x',   ExpandURL('g?y/./x',       Base));
+  Assert.AreEqual('http://a/b/c/g?y/../x',  ExpandURL('g?y/../x',      Base));
+  Assert.AreEqual('http://a/b/c/g#s/./x',   ExpandURL('g#s/./x',       Base));
+  Assert.AreEqual('http://a/b/c/g#s/../x',  ExpandURL('g#s/../x',      Base));
+  Assert.AreEqual('http:g',                 ExpandURL('http:g',        Base));
+
+  { The example of the work package: the parent folder of the page }
+  Assert.AreEqual('http://a/g.jpg',         ExpandURL('../g.jpg', 'http://a/b/c.html'));
 end;
 
 procedure TTestInternetRegression.UrlRemoveStart_UpperCase;

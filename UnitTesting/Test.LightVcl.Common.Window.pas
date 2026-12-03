@@ -63,8 +63,10 @@ type
     procedure Test_MaximizeForm_OneForm_RestoresBounds;
 
     [Test]
-    [Ignore('Open defect: MaximizeForm keeps the saved bounds in one unit variable, so two forms share them. The fix needs a choice of where to keep the bounds per form.')]
     procedure Test_MaximizeForm_TwoForms_EachRestoresOwnBounds;
+
+    [Test]
+    procedure Test_MaximizeForm_FreedForm_BoundsNotShared;
   end;
 
 
@@ -229,6 +231,38 @@ begin
     AssertBounds(BoundsB, FormB.BoundsRect,     'Form B restored');
   FINALLY
     FreeAndNil(FormB);
+  END;
+end;
+
+
+{ A form maximized and freed without a restore leaves nothing behind:
+  a new form restored without a maximize keeps its own bounds. }
+procedure TTestWindow.Test_MaximizeForm_FreedForm_BoundsNotShared;
+CONST
+  BoundsOld: TRect = (Left: 100; Top: 100; Right: 500; Bottom: 400);
+  BoundsNew: TRect = (Left: 250; Top: 180; Right: 650; Bottom: 520);
+VAR
+  OldForm, NewForm: TForm;
+begin
+  OldForm:= TForm.CreateNew(NIL);
+  TRY
+    OldForm.BoundsRect:= BoundsOld;
+    MaximizeForm(OldForm, TRUE);
+  FINALLY
+    FreeAndNil(OldForm);
+  END;
+
+  NewForm:= TForm.CreateNew(NIL);
+  TRY
+    NewForm.BoundsRect:= BoundsNew;
+    MaximizeForm(NewForm, FALSE);
+    AssertBounds(BoundsNew, NewForm.BoundsRect, 'New form keeps its own bounds');
+
+    MaximizeForm(NewForm, TRUE);
+    MaximizeForm(NewForm, FALSE);
+    AssertBounds(BoundsNew, NewForm.BoundsRect, 'New form restored after its own maximize');
+  FINALLY
+    FreeAndNil(NewForm);
   END;
 end;
 

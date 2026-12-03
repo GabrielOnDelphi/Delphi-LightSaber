@@ -8,9 +8,9 @@ unit Test.LightVcl.Visual.RichEdit;
 
    TTestCubicRichEditNoWindow creates the window handles but never shows the form: the rich edit scrolls without
    being on screen, and these tests pass when this unit runs alone (measured).
-   On a SHOWN form the old scroll tests failed when this unit ran alone ("Expected [50] but got [0]") and passed in
-   the whole run. The same bodies pass alone on a hidden form (measured), so the shown form is part of the cause;
-   the rest of it is not proven.
+   Not covered: ScrollTo and ScrollToBottom on a SHOWN form. Tested there, they fail when this unit runs alone
+   ("Expected [50] but got [0]") and pass in the whole run; the same steps pass alone on a hidden form (measured).
+   The cause is not proven.
    No test touches the clipboard: CopyAll is tested through CopySelection, which the test class overrides.
 =============================================================================================================}
 

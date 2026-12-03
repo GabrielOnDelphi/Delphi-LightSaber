@@ -525,11 +525,26 @@ end;
 
 procedure TTestLightCoreHTML.TestColapseUrlDots;
 begin
-  { ColapseUrlDots does naive string replacement of /../ and ../ with /
-    It does NOT perform proper URL path resolution }
-  Assert.AreEqual('http://example.com/page', ColapseUrlDots('http://example.com/../page'));
-  { Note: /a/b/../b becomes /a/b/b (naive replacement), not /a/b (proper resolution) }
-  Assert.AreEqual('http://example.com/a/b/b', ColapseUrlDots('http://example.com/a/b/../b'));
+  { RFC 3986, section 5.2.4: a '..' removes the folder before it. Text: https://www.rfc-editor.org/rfc/rfc3986.txt }
+  Assert.AreEqual('http://example.com/page',  ColapseUrlDots('http://example.com/../page'));
+  Assert.AreEqual('http://example.com/a/b',   ColapseUrlDots('http://example.com/a/b/../b'));
+  Assert.AreEqual('http://a/g',               ColapseUrlDots('http://a/b/c/./../../g'), 'The first example of RFC 3986, 5.2.4');
+  Assert.AreEqual('mid/6',                    ColapseUrlDots('mid/content=5/../6'),     'The second example of RFC 3986, 5.2.4');
+  Assert.AreEqual('http://a/b/',              ColapseUrlDots('http://a/b/c/..'),        'A path that ends in ".." names a folder');
+  Assert.AreEqual('//cdn.x.com/g',            ColapseUrlDots('//cdn.x.com/a/../g'),     'The host is not a folder');
+  Assert.AreEqual('http://a/g..',             ColapseUrlDots('http://a/g..'),           'Only a whole segment is a dot segment');
+
+  { Only the path: the query and the fragment are data }
+  Assert.AreEqual('http://a/c?x=/../y#/./z',  ColapseUrlDots('http://a/b/../c?x=/../y#/./z'));
+
+  { A relative reference keeps the '..' that has no folder before it: only the base it is resolved against knows where it points }
+  Assert.AreEqual('../img/a.jpg',             ColapseUrlDots('../img/a.jpg'));
+  Assert.AreEqual('../a.jpg',                 ColapseUrlDots('x/../../a.jpg'));
+  Assert.AreEqual('a.jpg',                    ColapseUrlDots('images/../a.jpg'));
+  Assert.AreEqual('a.jpg',                    ColapseUrlDots('./a.jpg'));
+  Assert.AreEqual('/a.jpg',                   ColapseUrlDots('/../a.jpg'),              'A rooted path cannot climb above the root');
+  Assert.AreEqual('www.x.com/b',              ColapseUrlDots('www.x.com/a/../b'),       'No scheme: a relative reference');
+  Assert.AreEqual('',                         ColapseUrlDots(''));
 end;
 
 { Meta/Title Tests }
