@@ -2566,7 +2566,7 @@ function MemoInputQuery(const aCaption, aPrompt: string; VAR Value: string; CONS
 procedure Popup(X, Y: Integer); override;
 ```
 
-## LightVcl.Common.PowerUtils (19)
+## LightVcl.Common.PowerUtils (20)
 
 ```pascal
 function SystemSleep (ForceCritical: Boolean= FALSE): Boolean;
@@ -2580,6 +2580,7 @@ function IsHibernateAllowed : Boolean; stdcall; external 'powrprof.dll' name 'Is
 function IsPwrSuspendAllowed : Boolean; stdcall; external 'powrprof.dll' name 'IsPwrSuspendAllowed';
 function IsPwrShutdownAllowed: Boolean; stdcall; external 'powrprof.dll' name 'IsPwrShutdownAllowed';
 function InitSystemShutdown(CONST ComputerName: WideString; Reboot, Force: Boolean; const Msg: string; TimeOut: Cardinal=0): Boolean; // Shut down, restart a machine with showing an optional warning message.
+function InitSystemShutdownPrivilege(CONST ComputerName: WideString): string; // The privilege InitiateSystemShutdown needs for this machine name
 function PowerStatus: TPowerType;
 function PowerStatusString: string;
 function BatteryLeft : Integer;
@@ -3136,7 +3137,7 @@ function MixColors (FG, BG: TColor; BlendPower: Byte): TColor; { 0 = fully BG, 2
 procedure ReplaceColor (BMP: TBitmap; OldColor, NewColor: TColor); overload;
 procedure ReplaceColor (BMP: TBitmap; OldColor, NewColor: TColor; ToleranceR, ToleranceG, ToleranceB: Byte); overload;
 function GetAverageColor (BMP: TBitmap; Fast: Boolean): TColor;
-function GetAverageColorPf8 (BMP: TBitmap): Byte;
+function GetAverageColorPf8 (BMP: TBitmap): Byte; { TO BE DELETED - duplicate of LightVcl.Graph.UtilGray.GetAverageColorPf8 }
 procedure AntialisedLine(Canvas: TCanvas; CONST AX1, AY1, AX2, AY2: Real; Color: TColor);
 procedure DrawPolygon (Canvas: TCanvas; Color: TColor; const Points: array of integer);
 procedure DrawTriangle (Canvas: TCanvas; Width, Height, BorderDistance: Integer); { Draw a triangle (like a Play button) the that fits into the specified control }
@@ -4407,4 +4408,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3193 public routines across 241 units._
+_3194 public routines across 241 units._
