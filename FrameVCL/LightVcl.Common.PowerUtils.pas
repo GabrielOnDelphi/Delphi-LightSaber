@@ -396,6 +396,16 @@ end;
    Can target remote computers if appropriate permissions are granted.
 -------------------------------------------------------------------------------------------------------------}
 
+{ The privilege InitiateSystemShutdown needs: SE_SHUTDOWN_NAME for the local computer (NULL or empty name), SE_REMOTE_SHUTDOWN_NAME for a remote one.
+  https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownw }
+function InitSystemShutdownPrivilege(const ComputerName: WideString): string;
+begin
+  if ComputerName = ''
+  then Result:= 'SeShutdownPrivilege'         // SE_SHUTDOWN_NAME
+  else Result:= 'SeRemoteShutdownPrivilege';  // SE_REMOTE_SHUTDOWN_NAME
+end;
+
+
 { Initiates system shutdown with optional warning message and timeout.
   ComputerName: Target machine name (empty string = local computer).
   Reboot: If TRUE, reboots after shutdown.
@@ -405,14 +415,6 @@ end;
   The local shut down needs SE_SHUTDOWN_NAME in our own token, so a refusal stops it.
   A remote one needs SE_REMOTE_SHUTDOWN_NAME "on the remote computer", so the local enable is only tried and a refusal does not stop the call.
   https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownw }
-function InitSystemShutdownPrivilege(const ComputerName: WideString): string;
-begin
-  if ComputerName = ''                  // NULL or empty = the local computer
-  then Result:= 'SeShutdownPrivilege'         // SE_SHUTDOWN_NAME
-  else Result:= 'SeRemoteShutdownPrivilege';  // SE_REMOTE_SHUTDOWN_NAME
-end;
-
-
 function InitSystemShutdown(const ComputerName: WideString; Reboot, Force: Boolean; const Msg: string; TimeOut: Cardinal=0): Boolean;
 VAR
   Privilege: string;
