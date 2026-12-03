@@ -20,7 +20,8 @@ UNIT LightCore.Graph.ResizeParams;
 
 -------------------------------------------------------------------------------------------------------------
    TESTER:
-       c:\Projects\LightSaber ImageResampler Test\ResamplerTester.dpr
+       c:\Projects\LightSaber ImageResampler Test\ResamplerTester.dpr  (tests the resamplers; it does not use this record)
+       UnitTesting\Test.LightCore.Graph.ResizeParams.pas               (tests this record)
 -------------------------------------------------------------------------------------------------------------}
 
 INTERFACE
