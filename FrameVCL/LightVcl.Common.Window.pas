@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.Window;
 
 {=============================================================================================================
-   2026.09.30
+   2026.12.03
    www.GabrielMoraru.com
 
 ==============================================================================================================
@@ -45,7 +45,7 @@ USES
 
 
 IMPLEMENTATION
-USES LightCore;
+USES System.Classes, LightCore;
 
 
 
@@ -80,21 +80,42 @@ begin
 end;
 
 
+TYPE
+  { Holds the bounds a form had before MaximizeForm maximized it.
+    The form owns it, so each form keeps its own bounds and they die with the form. }
+  TMaximizeBoundsKeeper = class(TComponent)
+  public
+    Bounds: TRect;
+  end;
+
+
+{ Returns the bounds keeper that the form owns.
+  When the form has none: creates one if CreateIt is TRUE, else returns NIL. }
+function findBoundsKeeper(Form: TForm; CreateIt: Boolean): TMaximizeBoundsKeeper;
+VAR i: Integer;
+begin
+ for i:= 0 to Form.ComponentCount-1 do
+   if Form.Components[i] is TMaximizeBoundsKeeper
+   then EXIT(TMaximizeBoundsKeeper(Form.Components[i]));
+
+ if CreateIt
+ then Result:= TMaximizeBoundsKeeper.Create(Form)
+ else Result:= NIL;
+end;
+
+
 { Make form normal or maximized/ontop.
   Delphi help says: It is not advisable to change FormStyle at runtime!
-  WARNING: Uses a module-level variable to store bounds. If called for multiple forms
-  before restoring any, only the last form's bounds are preserved. Consider storing
-  bounds per-form if this becomes an issue. }
-VAR
-   LastBounds: TRect = ();
+  The bounds before the maximize are kept per form. A form that was never maximized keeps its bounds when it is restored. }
 procedure MaximizeForm(Form: TForm; Maximize: Boolean);
+VAR Keeper: TMaximizeBoundsKeeper;
 begin
  if Form = NIL
  then raise Exception.Create('MaximizeForm: Form parameter cannot be nil');
 
  if Maximize then
   begin
-    LastBounds       := Form.BoundsRect;
+    findBoundsKeeper(Form, TRUE).Bounds:= Form.BoundsRect;
     Form.FormStyle   := fsStayOnTop;  { Delphi help: Note: It is not advisable to change FormStyle at runtime. }
     Form.BorderStyle := bsNone;
     Form.BoundsRect  := Screen.MonitorFromWindow(Form.Handle).BoundsRect;
@@ -103,7 +124,9 @@ begin
   begin
     Form.FormStyle   := fsNormal;
     Form.BorderStyle := bsSizeable;
-    Form.BoundsRect  := LastBounds;
+    Keeper:= findBoundsKeeper(Form, FALSE);
+    if Keeper <> NIL
+    then Form.BoundsRect:= Keeper.Bounds;
   end;
 end;
 
