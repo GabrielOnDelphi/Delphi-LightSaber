@@ -139,7 +139,7 @@ So for anything above 96 PPI, Simulated is the best proof in this file.
 - A correct use of `Screen.PixelsPerInch`: turning a number that Windows gave at the system DPI into a 96 PPI number.
   `TRichLog.Create` (`FrameVCL\LightVcl.Visual.RichLog.pas:416-419`) sets the width of its scroll bar to `MulDiv(Self.GetSystemMetrics(SM_CXVSCROLL), USER_DEFAULT_SCREEN_DPI, Screen.PixelsPerInch)`: with no window yet, `GetSystemMetrics` answers at the system DPI, and VCL scales the scroll bar later with its parent.
   That plain `GetSystemMetrics` answers at the system DPI: Microsoft, https://learn.microsoft.com/en-us/windows/win32/hidpi/high-dpi-desktop-application-development-on-windows : "many Win32 APIs do not have any DPI or display context so they will only return values relative to the System DPI", and its table pairs "GetSystemMetrics" with the DPI-aware "GetSystemMetricsForDpi". Never run above 96.
-- LightSaber trap, not fixed: `GetDPI` in `FrameVCL\LightVcl.Graph.Desktop.pas:73-76` returns `Screen.PixelsPerInch`, the one number of the whole run, not the PPI of a monitor or a control. Only its unit tests call it. Source.
+- LightSaber trap, removed: `GetDPI` in `FrameVCL\LightVcl.Graph.Desktop.pas` returned `Screen.PixelsPerInch`, the one number of the whole run, not the PPI of a monitor or a control. Only its unit tests called it, so the routine was deleted.
 - Search: `Screen\.PixelsPerInch|LOGPIXELS[XY]|GetDpiForSystem|\bGetDPI\b|\.CurrentPPI\b` in `*.pas`.
 
 ## 4. System metrics
