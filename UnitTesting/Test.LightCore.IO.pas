@@ -407,6 +407,26 @@ type
 
     [Test]
     procedure TestBackupFileIncrement;
+
+    { A failed copy, a long path, a long folder }
+    [Test]
+    procedure TestCopyFile_MissingSource_Logs;
+
+    {$IFDEF MSWINDOWS}
+    [Test]
+    procedure TestCopyFile_LockedTarget_Logs;
+    {$ENDIF}
+
+    [Test]
+    procedure TestExtractFilePath_LongPath;
+
+    [Test]
+    procedure TestListFilesOf_LongRoot_RaisesTyped;
+
+    {$IFDEF MSWINDOWS}
+    [Test]
+    procedure TestListFilesOf_LongSubfolder_Logs;
+    {$ENDIF}
   end;
 
 implementation
@@ -415,6 +435,7 @@ uses
   System.Masks,
   System.StrUtils,
   System.Types,
+  LightCore.AppData,
   Test.RunFolder;
 
 CONST
