@@ -1,7 +1,7 @@
 UNIT LightCore.HTML;
 
 {-------------------------------------------------------------------------------------------------------------
-   2026.11.13
+   2026.12.03
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 
@@ -875,21 +875,96 @@ end;
 
 
 
-function ColapseUrlDots(sURL: string): string;     { Usd by AID }
+{ Removes the dot segments '.' and '..' from the path of an URL: remove_dot_segments of RFC 3986, section 5.2.4 (https://www.rfc-editor.org/rfc/rfc3986.txt).
+  Only the path changes. The scheme, the host, the query and the fragment stay as they are.
+     http://a/b/c/./../../g  ->  http://a/g
+     http://a/b/../c?x=/../  ->  http://a/c?x=/../
+  A relative reference (no scheme, no host, no leading '/') keeps each '..' that has no folder before it,
+  because only the base URL it is resolved against (ExpandURL) knows where that '..' points:
+     ../img/a.jpg  ->  ../img/a.jpg
+     img/../a.jpg  ->  a.jpg
+  A text with no scheme is a relative reference, so in 'www.x.com/../b' the host counts as a folder.
+  Used by AID; ExpandURL calls it after it joins a relative URL to its base. }
+function ColapseUrlDots(sURL: string): string;
+VAR
+  PathStart, PathEnd, SegStart, SegEnd, i: Integer;
+  IsRelative, IsLast: Boolean;
+  Path, Segment: string;
+  Segments: TStringList;
 begin
- { This happens for this web site: http://wallpapercave.net  Their URL is wrong! }
- Result:= sURL;
+ { The scheme: a letter, then letters, digits, '+' or '-', then ':'. A '.' ends the test, so 'www.x.com:8080' has no scheme }
+ PathStart:= 1;
+ if (sURL <> '') AND CharInSet(sURL[1], ['a'..'z', 'A'..'Z']) then
+   for i:= 2 to Length(sURL) DO
+     if sURL[i] = ':' then
+       begin
+         PathStart:= i+ 1;
+         Break;
+       end
+     else
+       if NOT CharInSet(sURL[i], ['a'..'z', 'A'..'Z', '0'..'9', '+', '-'])
+       then Break;
+ IsRelative:= PathStart = 1;
 
- { First we treat the /../ case }
- while Pos('/../', Result)  > 0
-  DO Result:= System.SysUtils.StringReplace(Result, '/../', '/', [rfReplaceAll]);   { StringReplace should replaces ALL occurences but it doesn't  }
+ { The host: '//', then everything up to the next '/', '?' or '#' }
+ if Copy(sURL, PathStart, 2) = '//' then
+   begin
+     IsRelative:= FALSE;
+     PathStart:= PathStart+ 2;
+     while (PathStart <= Length(sURL)) AND NOT CharInSet(sURL[PathStart], ['/', '?', '#']) DO
+       Inc(PathStart);
+   end;
 
- { Then we deal with what is left or with ../ cases }
- while Pos('../', Result)  > 0
-  do Result:= System.SysUtils.StringReplace(Result, '../', '/', [rfReplaceAll]);
+ { The path ends where the query or the fragment starts }
+ PathEnd:= PathStart;
+ while (PathEnd <= Length(sURL)) AND NOT CharInSet(sURL[PathEnd], ['?', '#']) DO
+   Inc(PathEnd);
+ Path:= Copy(sURL, PathStart, PathEnd- PathStart);
+ if Path = '' then EXIT(sURL);
+ IsRelative:= IsRelative AND (Path[1] <> '/');
 
- if Pos('../', Result) > 0
- then raise Exception.Create('ColapseUrlDots failed - URL still contains "../"');
+ Segments:= TStringList.Create;
+ TRY
+   if Path[1] = '/'
+   then SegStart:= 2
+   else SegStart:= 1;
+   REPEAT
+     SegEnd:= System.StrUtils.PosEx('/', Path, SegStart);
+     IsLast:= SegEnd = 0;
+     if IsLast
+     then SegEnd:= Length(Path)+ 1;
+     Segment:= Copy(Path, SegStart, SegEnd- SegStart);
+
+     if Segment = '..' then
+       begin
+         if (Segments.Count > 0) AND (Segments[Segments.Count-1] <> '..')
+         then Segments.Delete(Segments.Count-1)
+         else
+           if IsRelative
+           then Segments.Add('..');
+       end
+     else
+       if Segment <> '.'
+       then Segments.Add(Segment);
+
+     { A path that ends in a dot segment names a folder: the empty last segment gives it its closing '/' }
+     if IsLast AND ((Segment = '.') OR (Segment = '..'))
+     then Segments.Add('');
+     SegStart:= SegEnd+ 1;
+   UNTIL IsLast;
+
+   if Path[1] = '/'
+   then Path:= '/'
+   else Path:= '';
+   for i:= 0 to Segments.Count-1 DO
+     if i = 0
+     then Path:= Path+ Segments[i]
+     else Path:= Path+ '/'+ Segments[i];
+ FINALLY
+   FreeAndNil(Segments);
+ END;
+
+ Result:= Copy(sURL, 1, PathStart- 1)+ Path+ Copy(sURL, PathEnd, MaxInt);
 end;
 
 
