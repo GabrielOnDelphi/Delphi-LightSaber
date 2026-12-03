@@ -58,11 +58,11 @@ TYPE
          dmDisplayOrientation: DWORD;
          dmDisplayFixedOutput: DWORD);
      end;
-    dmColor           : ShortInt;
-    dmDuplex          : ShortInt;
-    dmYResolution     : ShortInt;
-    dmTTOption        : ShortInt;
-    dmCollate         : ShortInt;
+    dmColor           : SmallInt;   { SHORT in Windows (2 bytes) }
+    dmDuplex          : SmallInt;
+    dmYResolution     : SmallInt;
+    dmTTOption        : SmallInt;
+    dmCollate         : SmallInt;
     dmFormName        : array [0..CCHFORMNAME-1] of {$IFDEF UNICODE}WideChar{$ELSE}AnsiChar{$ENDIF};
     dmLogPixels       : WORD;
     dmBitsPerPel      : DWORD;
