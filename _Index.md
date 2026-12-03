@@ -214,7 +214,7 @@ function DecodeXorText (CONST EncodedArr: array of Byte; Key: Byte): string;
 ## LightCore.EnvironmentVar (1)
 
 ```pascal
-function ListEnvironmentVars(TSL: TStrings): Boolean; overload;
+function ListEnvironmentVars(TSL: TStrings): Boolean;
 ```
 
 ## LightCore.ExceptionLogger (2)
@@ -1458,10 +1458,11 @@ function BiosDate: string; { Never returns an empty string. Returns BiosUnknown 
 function BiosID : string; { Never returns an empty string. Returns BiosUnknown when the BIOS identifier is not published }
 ```
 
-## LightCore.SystemConsole (1)
+## LightCore.SystemConsole (2)
 
 ```pascal
 procedure SetConsoleColor(AColor: TColor);
+function ConsoleColorAttribute(AColor: TColor): Word;
 ```
 
 ## LightCore.SystemPermissions (3)
@@ -1576,7 +1577,7 @@ function TryUnprotectString(CONST ProtectedText, Entropy: string; OUT PlainText:
 ```pascal
 function ExpandEnvironmentStrings(CONST Vars: string): string;
 function SetEnvironmentVars(CONST Name, Value: string; User: Boolean = True): Boolean;
-function GetEnvironmentVars(CONST Name: string; User: Boolean = True): string; overload;
+function GetEnvironmentVars(CONST Name: string; User: Boolean = True): string;
 ```
 
 ## LightCore.Win.FrameTimer (10)
@@ -1762,7 +1763,7 @@ function GetOSDetails: string;
 function GenerateReport: string; { For testing }
 ```
 
-## LightCore.WrapString (5)
+## LightCore.WrapString (7)
 
 ```pascal
 function WrapStringForced (CONST s: string; MaxRowLength: integer): string; {old name WrapString } { Makes sure that none of the lines of 's' is longer than RowLenght chars } { Also exists: System.SysUtils.WrapText }
@@ -1770,6 +1771,8 @@ function WrapStringForcedA(CONST s: AnsiString; MaxRowLength: integer): AnsiStri
 function UnWrapString (CONST s: string): string;
 function UnwrapText ( s: string; Separators: string; RemoveExtraEnters, AddExtraSpace: Boolean): string;
 function TruncateToWord (CONST s: string; MaxChars: Integer): string;
+function ShortenString (CONST s: string; MaxLength: Integer): string; { Cuts the middle out: '123..789'. For a file path. Also exists: LightCore.IO.ShortenFileName, FileCtrl.MinimizeName }
+function CollapseAndTruncate(CONST s: string; MaxChars: Integer): string; { One line, cut at the end: 'First words of a long te...'. For a label made of free text }
 ```
 
 ## LightFmx.Common.AppData.Form (25)
@@ -2360,9 +2363,10 @@ function StringFromClipboard (CONST MaxWaitTime: Cardinal= 5000): string; { Retu
 function StringFromClipboardTSL(CONST MaxWaitTime: Cardinal= 5000): TStringList; { Returns NIL if clipboard has no text; caller must free result }
 ```
 
-## LightVcl.Common.CpuMonitor (8)
+## LightVcl.Common.CpuMonitor (9)
 
 ```pascal
+function queryIdle(VAR BufferLength: Cardinal; VAR ProcessorIdleCycleTime: UInt64): Boolean;
 function Usage: Integer; { Collect a sample and return current CPU usage (0..100). Returns -1 on API error. }
 function Average: Integer; { Rolling average of last CPU_HISTORY_SIZE samples (0..100). Returns 0 if no data. }
 procedure OnTimer(Sender: TObject);
@@ -2562,13 +2566,14 @@ function MemoInputQuery(const aCaption, aPrompt: string; VAR Value: string; CONS
 procedure Popup(X, Y: Integer); override;
 ```
 
-## LightVcl.Common.PowerUtils (18)
+## LightVcl.Common.PowerUtils (19)
 
 ```pascal
 function SystemSleep (ForceCritical: Boolean= FALSE): Boolean;
 function SystemHibernate(ForceCritical: Boolean= FALSE): Boolean;
 function SetSuspendState(Hibernate, ForceCritical, DisableWakeEvent: Boolean): Boolean; stdcall; external 'powrprof.dll' name 'SetSuspendState';
 function WinExit (Flags: integer): boolean; // Shut down, restart or logs off Windows
+function WinExitNeedsPrivilege(Flags: Integer): Boolean; // TRUE when ExitWindowsEx needs SeShutdownPrivilege for these flags
 function WinShutDown (Force, Reboot: Boolean): Boolean; overload;
 procedure WinShutDown; overload;
 function IsHibernateAllowed : Boolean; stdcall; external 'powrprof.dll' name 'IsPwrHibernateAllowed'; // Does not work on WinNT 4.0 or Win95.
@@ -2827,7 +2832,7 @@ function Recompress (Input: TJPEGImage; OUT Outp: TJPEGImage; CompressFactor: In
 function Recompress (Jpg: TJPEGImage; CompressFactor: Integer= DelphiJpgQuality): Integer; overload;
 ```
 
-## LightVcl.Graph.Desktop (21)
+## LightVcl.Graph.Desktop (20)
 
 ```pascal
 procedure SysForceTileWallpaper; { Force Windows wallpaper style to Tile if the user has more than one monitor. If the style is not 'Tile' then the wallpaper will not be centered properly on dual monitor systems }
@@ -2848,7 +2853,6 @@ function SetWallpaper (FileName: string): Boolean; { IO }
 function SetWallpaper0 (FileName: string): Boolean; { IO }
 procedure SetSystemColor (PropertyToChange: Integer; Color: TColor); { Sets a color (system wide), for example the color of the window Caption. }
 function GetDesktopResolutionAPI: TRect; { The simplest way is: Screen.DesktopWidth, Screen.DesktopHeight }
-function GetDPI: Integer;
 function DrawOnWindow (Handle: HWND; X, Y: Integer; BMP : TBitmap): Boolean;
 function DrawOnWindowBitBlt (Handle: HWND; X, Y: Integer; BMP : TBitmap): Boolean; { It is not faster than the one above, without bitblt }
 ```
@@ -3212,7 +3216,7 @@ procedure SetFieldValue (aForm: IHTMLFormElement; const fieldName: string; const
 function GetFormByNumber (Document: IHTMLDocument2; formNumber: integer): IHTMLFormElement;
 ```
 
-## LightVcl.Internet.PageDriver (70)
+## LightVcl.Internet.PageDriver (74)
 
 ```pascal
 function addStep(Kind: TStepKind; CONST Name, Target: string; TimeOut: Integer): TDriverStep;
@@ -3225,6 +3229,7 @@ function hookNavigation: Boolean;
 procedure navigationCompleted(IsSuccess: Boolean; WebErrorStatus: COREWEBVIEW2_WEB_ERROR_STATUS; HttpStatus: Integer);
 procedure answerArrived(Ticket: Integer; ErrorCode: HResult; CONST Json: string);
 procedure startQueue;
+procedure sendDocumentScript;
 procedure sendUserAgent;
 procedure userAgentAnswered(ErrorCode: HResult; CONST Json: string);
 procedure failUserAgent(CONST Info: string);
@@ -3243,6 +3248,8 @@ procedure sendScript(CONST JavaScript: string);
 procedure addCall(CONST Method, Params: string; WaitMs: Integer= 0);
 procedure queueKey(CONST Key: string; WaitMs: Integer= 0);
 procedure sendNextCall;
+procedure sendIsolatedCall(CONST Method, Params: string);
+procedure isolatedAnswered(CONST Json: string);
 procedure insertFocused(CONST Json: string);
 procedure typeFocused(CONST Json: string);
 procedure typeKeysFocused(CONST Json: string);
@@ -3268,6 +3275,7 @@ procedure WaitGone (CONST Selector: string; TimeOut: Integer= 15000); { no visib
 procedure WaitUntil (CONST Name, JsCondition: string; TimeOut: Integer= 15000); { a JavaScript expression that becomes true }
 procedure WaitClickable(CONST Selector: string; TimeOut: Integer= 5000); { the element exists, is enabled, and nothing covers its centre: a Click with cmMouse would land on it. Clicks nothing. On a time-out the reason names what covers it. }
 procedure RunScript (CONST Name, JavaScript: string; TimeOut: Integer= 10000); { stores the unwrapped result under Name }
+procedure RunIsolated(CONST Name, JavaScript: string; TimeOut: Integer= 10000); { as RunScript, but in a script world of its own: the page's scripts cannot read its globals. See ISOLATED WORLD in the header. }
 procedure ReadText (CONST Name, Selector: string; TimeOut: Integer= 10000); { innerText of the first match, stored under Name; fails if none }
 procedure InsertText(CONST Selector, Text: string; Mode: TInsertMode= imKeyboard; TimeOut: Integer= 15000);
 procedure TypeText (CONST Selector: string; CONST Texts: TStringDynArray; CONST PausesMs: TIntegerDynArray; TimeOut: Integer= 15000); { imKeyboard in parts, with a pause before each part. See TYPE TEXT in the header. }
@@ -3317,7 +3325,7 @@ procedure DrawFrame; override;
 procedure Register;
 ```
 
-## LightVcl.Visual.AppData (35)
+## LightVcl.Visual.AppData (37)
 
 ```pascal
 procedure setGuiProperties(Form: TForm);
@@ -3327,8 +3335,10 @@ procedure writeAppDataFolder;
 procedure writeInstallationFolder;
 procedure setHintType(const aHintType: THintType); override;
 procedure setHideHint(const Value: Integer); override;
+function mainWindowHook(VAR Msg: TMessage): Boolean; // Saves every form when Windows tells the application window that the session ends. Protected, not private: a unit test calls it through a descendant class, because a console test runner has no application window.
 procedure RegisterUninstaller;
 procedure Run;
+procedure SaveAllForms; // Runs FormPreRelease and SaveForm of every TLightForm that is still alive and not saved yet. A form is saved only once, so a second call does nothing.
 procedure ResurrectInstance(CONST CommandLine: string);
 function InstanceRunning: Boolean;
 procedure SetSingleInstanceName(var Params: TCreateParams);
@@ -3357,7 +3367,7 @@ function GetVersionInfoMajor: Word;
 function GetVersionInfoMinor: Word;
 ```
 
-## LightVcl.Visual.AppDataForm (20)
+## LightVcl.Visual.AppDataForm (21)
 
 ```pascal
 procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
@@ -3371,7 +3381,8 @@ procedure WMAutopilotUnGate(VAR Msg: TMessage); message WM_AUTOPILOT_UNGATE;
 procedure DoDestroy; override;
 procedure DoClose(VAR Action: TCloseAction); override;
 procedure CMDialogKey(VAR Msg: TCMDialogKey); message CM_DIALOGKEY; { Escape closes the form when CloseOnEscape is TRUE. See the implementation. }
-procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION; { Save form state on Windows logoff/shutdown, but only when Msg.EndSession is TRUE (a canceled logoff must not save). The FFormSaved guard in saveBeforeExit prevents a double-save when CloseQuery already ran via WM_QUERYENDSESSION. }
+procedure WMQueryEndSession(VAR Msg: TWMQueryEndSession); message WM_QUERYENDSESSION; { Windows only asks whether the session may end: the form answers, but saves nothing and does not run FormPreRelease, because the logoff can still be canceled. }
+procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION; { Windows logoff/shutdown: saves every form of the program, but only when Msg.EndSession is TRUE (a canceled logoff must not save). }
 function CloseQuery: boolean; override;
 procedure SchedulePostInitialize; // Queue FormPostInitialize to run once the message loop is pumping. Called by TAppData.CreateMainForm. See the implementation for why this is NOT a posted window message.
 procedure FormPostInitialize; virtual; // Takes place after the form was fully created
@@ -3939,10 +3950,11 @@ procedure Loaded; override;
 procedure Register;
 ```
 
-## LightVcl.Visual.RichEdit (9)
+## LightVcl.Visual.RichEdit (10)
 
 ```pascal
 procedure WMVScroll(var Msg: TWMVScroll); message WM_VSCROLL;
+procedure CopySelection; virtual; { Called by CopyAll }
 procedure AddFormated(s: string); { Accepts string that contain enters }
 procedure CopyAll;
 procedure Add(s: string); { Use it instead of Self.Lines.Add() }
@@ -3962,7 +3974,7 @@ procedure Change; override;
 procedure Register;
 ```
 
-## LightVcl.Visual.RichLog (75)
+## LightVcl.Visual.RichLog (76)
 
 ```pascal
 function getVerbosityI: Integer;
@@ -4006,6 +4018,7 @@ function wheelStep: Integer;
 function getDfmText: string;
 procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
 procedure WMPaint(var Message: TWMPaint); message WM_PAINT;
+function TextToCopy: string; { The text CopyAll puts on the clipboard }
 procedure CreateParams(var Params: TCreateParams); override;
 procedure CreateWnd; override;
 procedure DestroyWnd; override;
@@ -4136,7 +4149,7 @@ procedure Register;
 procedure Register;
 ```
 
-## LightVcl.Visual.StringGrid (35)
+## LightVcl.Visual.StringGrid (36)
 
 ```pascal
 procedure setHighlight (CONST Value: string);
@@ -4145,6 +4158,7 @@ procedure DrawCell(ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState); o
 function MouseOnSortPos (MouseX, MouseColumn: Integer): Boolean; { Helper for Sort. If the mouse is between two cells the user wants to resize the cell, not to sort it }
 procedure NaturalSort (SortCol: Integer); { Sorts numbers the way a human reads them: 1, 2, 10 - not 1, 10, 2 }
 procedure FastSort (SortCol: Integer; CaseSensitive: Boolean);
+procedure PasteText (CONST Text: string); { Puts tab-delimited text into the grid, from the top-left cell of the selection on. What does not fit in the grid is dropped. Called by PasteFromClipboard. }
 procedure CreateWnd; override;
 procedure DeleteRow (ARow: Longint); override;
 procedure KeyDown (VAR Key: Word; Shift: TShiftState); override;
@@ -4164,7 +4178,7 @@ function GetAllContent (Delimiter: Char= ','): string;
 function GetSelectionContent(Delimiter: Char= ','): string; { Returns the content of the selected cells. The cells are separated by 'Delimiter' }
 procedure CopySel2Clipboard (Delimiter: Char= Tab);
 procedure CopyColumn;
-procedure PasteFromClipboard; { untested }
+procedure PasteFromClipboard;
 procedure ImportColumnFromClpbrd; { Put the clipboard content into the grid, at the current Column, starting at the current Row. }
 procedure ImportCSV(CsvBody: AnsiString; Separator: Char= ','); {$ENDIF AllowCSV}
 function WholeGridRect: TRect;
@@ -4393,4 +4407,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3179 public routines across 241 units._
+_3193 public routines across 241 units._
