@@ -117,7 +117,7 @@ Six were re-checked by an independent `grep` over the same tree, and all six con
 ### LightVcl.Graph.Desktop.pas  -  7
 
 - **never referenced** (3): `SetSystemColor`, `SetWallpaperBroadcast`, `SysForceTileWallpaper`
-- **test only** (4): `DrawOnWindowBitBlt`, `GetDPI`, `GetDesktopResolutionAPI`, `GetShellWindow`
+- **test only** (3): `DrawOnWindowBitBlt`, `GetDesktopResolutionAPI`, `GetShellWindow`
 
 ### LightCore.HTML.pas  -  7
 
@@ -248,6 +248,10 @@ Six were re-checked by an independent `grep` over the same tree, and all six con
 ### LightCore.ExceptionLogger.pas  -  1
 
 - **never referenced** (1): `ExceptionLogPath`
+
+### LightVcl.Common.WinVersion.pas  -  1
+
+- **test only** (1): `IsNTKernel` (found by a Grep of `c:\Projects` on 2026-12-03, not by the tokeniser run; the totals above do not count it)
 
 ### LightVcl.Common.MutexSingleInstance.pas  -  1
 
