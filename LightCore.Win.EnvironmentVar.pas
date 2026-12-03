@@ -7,7 +7,7 @@ UNIT LightCore.Win.EnvironmentVar;
 {=============================================================================================================
    SYSTEM - Environment Variables
 
-   2026.09.15
+   2026.12.03
 
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
@@ -49,6 +49,7 @@ function ExpandEnvironmentStrings(CONST Vars: string): string;
 { Writes an environment variable to the registry and updates the current process.
   User=True writes to HKEY_CURRENT_USER (no admin required).
   User=False writes to HKEY_LOCAL_MACHINE (requires admin rights).
+  A Value that holds a % sign is written as REG_EXPAND_SZ, so its %references% stay expandable; the process gets the expanded value.
   Returns True if the operation succeeded. }
 function SetEnvironmentVars(CONST Name, Value: string; User: Boolean = True): Boolean;
 
@@ -56,7 +57,7 @@ function SetEnvironmentVars(CONST Name, Value: string; User: Boolean = True): Bo
   User=True reads from HKEY_CURRENT_USER.
   User=False reads from HKEY_LOCAL_MACHINE.
   Returns empty string if variable not found or registry key cannot be opened. }
-function GetEnvironmentVars(CONST Name: string; User: Boolean = True): string;  overload;
+function GetEnvironmentVars(CONST Name: string; User: Boolean = True): string;
 
 
 
@@ -152,10 +153,19 @@ begin
     then EXIT;
 
     TRY
-      Reg.WriteString(Name, Value);
-
-      { Update current process environment so changes are immediately visible }
-      SetEnvironmentVariable(PChar(Name), PChar(Value));
+      { A value with a %reference% is stored as REG_EXPAND_SZ, the type Windows gives TEMP and Path: a REG_SZ holds no references to expand.
+        https://learn.microsoft.com/en-us/windows/win32/sysinfo/registry-value-types }
+      if Pos('%', Value) > 0 then
+        begin
+          Reg.WriteExpandString(Name, Value);
+          { Update current process environment so changes are immediately visible. The process environment holds the expanded value. }
+          SetEnvironmentVariable(PChar(Name), PChar(ExpandEnvironmentStrings(Value)));
+        end
+      else
+        begin
+          Reg.WriteString(Name, Value);
+          SetEnvironmentVariable(PChar(Name), PChar(Value));
+        end;
 
       { Broadcast to all top-level windows to refresh their environment.
         MSDN (Environment Variables): broadcast WM_SETTINGCHANGE with lParam set to the string

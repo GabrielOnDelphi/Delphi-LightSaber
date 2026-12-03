@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.EllipsisText;
 
 {=============================================================================================================
-   2026.06.10
+   2026.12.03
    www.GabrielMoraru.com
 ==============================================================================================================
 
@@ -11,7 +11,8 @@ UNIT LightVcl.Common.EllipsisText;
    Also exists:
         FileCtrl.MinimizeName (if you require pixels)
         cGraphics.DrawStringEllipsis
-        LightCore.ShortenString
+        LightCore.WrapString.ShortenString
+        LightCore.WrapString.CollapseAndTruncate
         LightCore.IO.ShortenFileName
 
    TESTER:
@@ -39,6 +40,9 @@ function  GetEllipsisText    (CONST s: string; Canvas: TCanvas; MaxWidth: Intege
 
 
 IMPLEMENTATION
+
+USES
+   LightCore.WrapString;
 
 
 {--------------------------------------------------------------------------------------------------
@@ -88,7 +92,8 @@ end;
 
 
 
-{ DOESN'T WORK }
+{ The same for a device context instead of a canvas. The text is measured with the font selected in Handle.
+  Tests: TestGetEllipsisText_Handle_* in UnitTesting\Test.LightVcl.Common.EllipsisText.pas }
 function GetEllipsisText(CONST S: String; Handle: HDC; MaxWidth, MaxHeight: Integer; PathEllipsis: Boolean = False; TextFormat: LongWord = 0): String;
 var
   R: TRect;
@@ -111,7 +116,6 @@ end;
 
 
 
-//ToDo: Return value of function 'GetEllipsisText' might be undefined
 { Takes a long string and truncates it in the middle. Example: '123...789' }
 function GetEllipsisText(CONST s: string; Canvas: TCanvas; MaxWidth: Integer): string;
 var
@@ -189,22 +193,13 @@ end;
 { Only show the start and the end of the text with ellipses in-between.
   Note: For all Unicode lovers, you can keep two more original characters by using the ellipsis character (U+2026: HORIZONTAL ELLIPSIS)
   Works with UNC paths }
+{==============================================================================================================
+   TO BE DELETED
+   The routine lives in LightCore.WrapString (it needs no VCL). This one-line call keeps old callers compiling.
+==============================================================================================================}
 function ShortenString(CONST s: String; MaxLength: Integer): string;
-VAR TotalLength, FLength: Integer;
 begin
-  TotalLength:= Length(s);
-  if (MaxLength < 2) AND (TotalLength > MaxLength)
-  then EXIT(system.COPY(s, 1, MaxLength));  { No room for the 2-char ellipsis: keep the first MaxLength chars (none if MaxLength <= 0) }
-
-  if TotalLength > MaxLength
-  then
-   begin
-    FLength:= (MaxLength Div 2) - 2;
-    Result := system.COPY(s, 0, fLength)
-              + '..'
-              + system.COPY(s, TotalLength-fLength, TotalLength);
-    end
-  else Result:= s;  { Input is too short anyway }
+  Result:= LightCore.WrapString.ShortenString(s, MaxLength);
 end;
 
 

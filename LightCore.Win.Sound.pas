@@ -48,7 +48,7 @@ end;
     SystemQUESTION           - Question
     SystemSTART              - Windows-Start
     SystemEXIT               - Windows-Shutdown
-    SystemASTERIX            - played when a popup alert is displayed, like a warning message.
+    SystemASTERISK           - played when a popup alert is displayed, like a warning message.
     RESTOREUP                - Enlarge
     RESTOREDOWN              - Shrink
     MENUCOMMAND              - Menu

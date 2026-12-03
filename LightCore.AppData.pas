@@ -67,13 +67,13 @@ TYPE
       Signature: AnsiString= 'AppDataSettings'; { Do not change it! }
       DefaultHomePage= 'https://www.GabrielMoraru.com';
     class VAR FCreated: Boolean;           // Sanity check. Make sure the user did not created this obj twice
-    class VAR FAppName: string;
-    class VAR FInitializing: Boolean;
-    class VAR FPortableMode: Boolean;    // When TRUE, AppDataFolder returns AppFolder (EXE directory) instead of %AppData%. Activated by placing a 'portable.marker' file next to the EXE.
+    class VAR FPortableMode: Boolean;   // When TRUE, AppDataFolder returns AppFolder (EXE directory) instead of %AppData%. Activated by placing a 'portable.marker' file next to the EXE.
     function  getLastUsedFolder: string;
     procedure setShowOnError(const Value: Boolean);
   protected
     FHintType: THintType;                // How the embedded help is shown: off, as tool-tips or in the status bar
+    class VAR FInitializing: Boolean;    // Read it through the Initializing property. Protected, not private: a unit test needs a descendant class to end the initialization and to put it back.
+    class VAR FAppName: string;          // Read it through the AppName property. Protected, not private: the INI file lies in a folder named after it (IniFile), so a unit test sets a name of its own through a descendant class to make a form save into a folder the test created, and puts the old name back.
 
     { The real logging work.
       Protected, not private: the TAppData descendants live in other units (LightVcl.Visual.AppData, LightFmx.Common.AppData) and call these from inside their own methods, where Self is a live object and the global AppDataCore may not be assigned yet - during Create - or may already be NIL - during Destroy. }

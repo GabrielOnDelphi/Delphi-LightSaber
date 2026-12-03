@@ -1,7 +1,7 @@
 UNIT LightCore.WrapString;
 
 {=============================================================================================================
-   2026.07.07
+   2026.12.03
    www.GabrielMoraru.com
 ==============================================================================================================
 
@@ -25,6 +25,8 @@ USES System.SysUtils, System.Classes;
  function  UnwrapText       (      s: string; Separators: string; RemoveExtraEnters, AddExtraSpace: Boolean): string;
 
  function TruncateToWord    (CONST s: string; MaxChars: Integer): string;
+ function ShortenString     (CONST s: string; MaxLength: Integer): string;    { Cuts the middle out: '123..789'. For a file path. Also exists: LightCore.IO.ShortenFileName, FileCtrl.MinimizeName }
+ function CollapseAndTruncate(CONST s: string; MaxChars: Integer): string;    { One line, cut at the end: 'First words of a long te...'. For a label made of free text }
 
 
 IMPLEMENTATION
@@ -122,6 +124,72 @@ begin
 end;
 
 
+{ Only shows the start and the end of the text, with '..' between them. The result is never longer than MaxLength.
+  A text that already fits is returned unchanged.
+  MaxLength below 4 leaves no room for one character on each side of the '..': the first MaxLength characters are
+  kept (none if MaxLength <= 0).
+  Works with UNC paths. }
+function ShortenString(CONST s: string; MaxLength: Integer): string;
+VAR TotalLength, FLength: Integer;
+begin
+  TotalLength:= Length(s);
+  if TotalLength <= MaxLength
+  then EXIT(s);
+  if MaxLength < 4
+  then EXIT(System.Copy(s, 1, MaxLength));
+
+  FLength:= (MaxLength div 2) - 2;
+  Result := System.Copy(s, 1, FLength)
+          + '..'
+          + System.Copy(s, TotalLength-FLength, TotalLength);
+end;
+
+
+{ Makes any text fit for one line of a list or a grid cell.
+  First every run of spaces, tabs and line breaks becomes one space, and the ones at the start and at the end are
+  dropped. Then, if more than MaxChars characters are left, the text is cut after MaxChars characters and '...' is
+  added, so the result is at most MaxChars + 3 long.
+  The cut never falls between the two halves of a surrogate pair: the whole pair is dropped. }
+function CollapseAndTruncate(CONST s: string; MaxChars: Integer): string;
+VAR
+  i, Cut: Integer;
+  Ch: Char;
+  InGap: Boolean;
+  SB: TStringBuilder;
+begin
+  SB:= TStringBuilder.Create(Length(s));
+  TRY
+    InGap:= FALSE;
+    for i:= 1 to Length(s) do
+      begin
+        Ch:= s[i];
+        if CharInSet(Ch, [' ', #9, #10, #13])
+        then InGap:= TRUE
+        else
+          begin
+            if InGap AND (SB.Length > 0)
+            then SB.Append(' ');
+            InGap:= FALSE;
+            SB.Append(Ch);
+          end;
+      end;
+    Result:= SB.ToString;
+  FINALLY
+    FreeAndNil(SB);
+  END;
+
+  if Length(Result) <= MaxChars
+  then EXIT;
+  if MaxChars < 1
+  then EXIT('...');
+
+  Cut:= MaxChars;
+  if (Result[Cut] >= #$D800) AND (Result[Cut] <= #$DBFF)   { A high surrogate: its low half is the next character }
+  then Dec(Cut);
+  Result:= Copy(Result, 1, Cut) + '...';
+end;
+
+
 
 
 
@@ -193,13 +261,15 @@ begin
   for x:= 1 to Length(Separators) do
     SeparatorSet:= SeparatorSet + [Separators[x]];
 
-  { Process the string }
-  x:= 3;
-  Result:= s[1] + s[2];
+  { Process the string.
+    It starts at character 1, so a line of one character is unwrapped too. s is never empty here: the
+    replacements above shorten it (4 spaces to 1), but none of them can remove its last character. }
+  x:= 1;
+  Result:= '';
   repeat
     if (s[x] = #13) AND (x < Length(s)) AND (s[x+1] = #10) then
     begin
-      IsSepa:= PreviousCharIsSeparator;
+      IsSepa:= (x = 1) OR PreviousCharIsSeparator;   { x = 1: a break at the start of the text has no line before it to join, so it is kept }
       if IsSepa then
       begin
         { Keep the line break (it follows a separator like period) }

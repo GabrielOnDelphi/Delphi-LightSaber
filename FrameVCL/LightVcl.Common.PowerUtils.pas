@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.PowerUtils;
 
 {=============================================================================================================
-   2026.06.10
+   2026.12.03
    www.GabrielMoraru.com
 
 ==============================================================================================================
@@ -49,6 +49,7 @@ USES
  function  SetSuspendState(Hibernate, ForceCritical, DisableWakeEvent: Boolean): Boolean; stdcall; external 'powrprof.dll' name 'SetSuspendState';
 
  function  WinExit        (Flags: integer): boolean;       // Shut down, restart or logs off Windows
+ function  WinExitNeedsPrivilege(Flags: Integer): Boolean;  // TRUE when ExitWindowsEx needs SeShutdownPrivilege for these flags
  function  WinShutDown    (Force, Reboot: Boolean): Boolean;  overload;
  procedure WinShutDown;                                       overload;
 
@@ -57,6 +58,7 @@ USES
  function IsPwrShutdownAllowed: Boolean; stdcall; external 'powrprof.dll' name 'IsPwrShutdownAllowed';
 
  function InitSystemShutdown(CONST ComputerName: WideString; Reboot, Force: Boolean; const Msg: string; TimeOut: Cardinal=0): Boolean;    // Shut down, restart a machine with showing an optional warning message.
+ function InitSystemShutdownPrivilege(CONST ComputerName: WideString): string;  // The privilege InitiateSystemShutdown needs for this machine name
 
  //todo: use the SetThreadExecutionState WinApi function to keep the screen on. It is the function that video players use to keep the screen on while you are watching a film.
 
@@ -206,21 +208,36 @@ end;
 
 
 
-{ Flags: one of the following must be specified: EWX_LOGOFF, EWX_REBOOT, EWX_SHUTDOWN
-  Following attributes may be combined with above flags EWX_POWEROFF, EWX_FORCE  : terminate processes }
-function WinExit(Flags: integer): boolean;
+{ TRUE when ExitWindowsEx needs SE_SHUTDOWN_NAME (SeShutdownPrivilege) for these flags.
+  The shutdown type is what remains after the optional EWX_FORCE and EWX_FORCEIFHUNG.
+  Only EWX_LOGOFF (0) needs no privilege; every shut down or restart does, and so does an unknown type.
+  https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-exitwindowsex }
+function WinExitNeedsPrivilege(Flags: Integer): Boolean;
 begin
- Result:= SetPrivilege('SeShutdownPrivilege', TRUE);
- if Result then
-  TRY
-    Result:= ExitWindowsEx(Flags, 0);
-    {$IFDEF Debug}
-    if NOT Result
-    then RaiseLastOSError; // handle errors...
-    {$ENDIF}
-  FINALLY
-    SetPrivilege('SeShutdownPrivilege', FALSE);
-  END;
+ Result:= (Cardinal(Flags) AND NOT Cardinal(EWX_FORCE OR EWX_FORCEIFHUNG)) <> EWX_LOGOFF;
+end;
+
+
+{ Flags: one of the following must be specified: EWX_LOGOFF, EWX_REBOOT, EWX_SHUTDOWN
+  Following attributes may be combined with above flags EWX_POWEROFF, EWX_FORCE  : terminate processes
+  The shutdown privilege is enabled only for the flags that need it, and when it is refused ExitWindowsEx is not called. }
+function WinExit(Flags: integer): boolean;
+VAR NeedsPrivilege: Boolean;
+begin
+ NeedsPrivilege:= WinExitNeedsPrivilege(Flags);
+ if NeedsPrivilege AND NOT SetPrivilege('SeShutdownPrivilege', TRUE)
+ then EXIT(FALSE);
+
+ TRY
+   Result:= ExitWindowsEx(Flags, 0);
+   {$IFDEF Debug}
+   if NOT Result
+   then RaiseLastOSError; // handle errors...
+   {$ENDIF}
+ FINALLY
+   if NeedsPrivilege
+   then SetPrivilege('SeShutdownPrivilege', FALSE);
+ END;
 end;
 
 
@@ -384,11 +401,27 @@ end;
   Reboot: If TRUE, reboots after shutdown.
   Force: If TRUE, forcefully closes applications.
   Msg: Warning message displayed to users.
-  TimeOut: Seconds to display the warning before shutdown (0 = immediate). }
+  TimeOut: Seconds to display the warning before shutdown (0 = immediate).
+  The local shut down needs SE_SHUTDOWN_NAME in our own token, so a refusal stops it.
+  A remote one needs SE_REMOTE_SHUTDOWN_NAME "on the remote computer", so the local enable is only tried and a refusal does not stop the call.
+  https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-initiatesystemshutdownw }
+function InitSystemShutdownPrivilege(const ComputerName: WideString): string;
+begin
+  if ComputerName = ''                  // NULL or empty = the local computer
+  then Result:= 'SeShutdownPrivilege'         // SE_SHUTDOWN_NAME
+  else Result:= 'SeRemoteShutdownPrivilege';  // SE_REMOTE_SHUTDOWN_NAME
+end;
+
+
 function InitSystemShutdown(const ComputerName: WideString; Reboot, Force: Boolean; const Msg: string; TimeOut: Cardinal=0): Boolean;
+VAR
+  Privilege: string;
+  Enabled: Boolean;
 begin
   Result:= FALSE;
-  if SetPrivilege('SeShutdownPrivilege', TRUE)
+  Privilege:= InitSystemShutdownPrivilege(ComputerName);
+  Enabled:= SetPrivilege(Privilege, TRUE);
+  if Enabled OR (ComputerName <> '')
   then
     TRY
       Result:= InitiateSystemShutdown(
@@ -398,7 +431,8 @@ begin
         Force,                // Force apps to close?
         Reboot);              // Reboot after shutdown?
     FINALLY
-      SetPrivilege('SeShutdownPrivilege', FALSE);
+      if Enabled
+      then SetPrivilege(Privilege, FALSE);
     END;
 
   {$IFDEF Debug}

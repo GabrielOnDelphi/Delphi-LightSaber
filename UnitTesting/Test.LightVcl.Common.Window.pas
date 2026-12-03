@@ -59,6 +59,12 @@ type
     [Test]
     procedure Test_MaximizeForm_NilForm_RaisesException;
 
+    [Test]
+    procedure Test_MaximizeForm_OneForm_RestoresBounds;
+
+    [Test]
+    [Ignore('Open defect: MaximizeForm keeps the saved bounds in one unit variable, so two forms share them. The fix needs a choice of where to keep the bounds per form.')]
+    procedure Test_MaximizeForm_TwoForms_EachRestoresOwnBounds;
   end;
 
 
@@ -175,6 +181,55 @@ begin
     Exception,
     'Nil form should raise exception'
   );
+end;
+
+
+procedure AssertBounds(const Expected, Actual: TRect; const Msg: string);
+begin
+  Assert.AreEqual(Expected.Left,   Actual.Left,   Msg + ' (Left)');
+  Assert.AreEqual(Expected.Top,    Actual.Top,    Msg + ' (Top)');
+  Assert.AreEqual(Expected.Right,  Actual.Right,  Msg + ' (Right)');
+  Assert.AreEqual(Expected.Bottom, Actual.Bottom, Msg + ' (Bottom)');
+end;
+
+
+{ The forms are never shown: MaximizeForm needs only their window handle. }
+procedure TTestWindow.Test_MaximizeForm_OneForm_RestoresBounds;
+CONST
+  Bounds: TRect = (Left: 100; Top: 100; Right: 500; Bottom: 400);
+begin
+  FTestForm.BoundsRect:= Bounds;
+  MaximizeForm(FTestForm, TRUE);
+  Assert.IsFalse(EqualRect(Bounds, FTestForm.BoundsRect), 'Maximized: the form covers its monitor');
+
+  MaximizeForm(FTestForm, FALSE);
+  AssertBounds(Bounds, FTestForm.BoundsRect, 'Restored');
+end;
+
+
+{ Two forms maximized one after the other: each must get its own bounds back. }
+procedure TTestWindow.Test_MaximizeForm_TwoForms_EachRestoresOwnBounds;
+CONST
+  BoundsA: TRect = (Left: 100; Top: 100; Right: 500; Bottom: 400);
+  BoundsB: TRect = (Left: 200; Top: 150; Right: 700; Bottom: 550);
+VAR
+  FormB: TForm;
+begin
+  FormB:= TForm.CreateNew(NIL);
+  TRY
+    FTestForm.BoundsRect:= BoundsA;
+    FormB.BoundsRect:= BoundsB;
+
+    MaximizeForm(FTestForm, TRUE);
+    MaximizeForm(FormB, TRUE);
+    MaximizeForm(FTestForm, FALSE);
+    MaximizeForm(FormB, FALSE);
+
+    AssertBounds(BoundsA, FTestForm.BoundsRect, 'Form A restored');
+    AssertBounds(BoundsB, FormB.BoundsRect,     'Form B restored');
+  FINALLY
+    FreeAndNil(FormB);
+  END;
 end;
 
 

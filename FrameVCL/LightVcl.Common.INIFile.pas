@@ -244,7 +244,7 @@ VAR
   { Convert a current-DPI pixel value to its 96-DPI canonical equivalent for INI storage.
     MulDiv (Winapi.Windows) multiplies in 64-bit and rounds to nearest, so a 1px control at 144 PPI saves as 1 (not 0) and the round-trip stays stable.
     Negative values are legitimate for multi-monitor Left/Top, and MulDiv's signed arithmetic handles them.
-    Ctrl.CurrentPPI is never zero: it is set for any TControl parented to a form, which is always the case by the time SaveForm runs, and a freshly-created control with no parent falls back to Screen.PixelsPerInch. }
+    Ctrl.CurrentPPI (TControl.GetCurrentPPI, Vcl.Controls.pas): for a control that has a window, on a scaled form, it is the DPI Windows reports for that window (GetDpiForWindow); a control with no window returns the PPI stored in the control (FCurrentPPI), not Screen.PixelsPerInch. }
   function Canonical(Value: Integer): Integer;
   begin
     Result:= MulDiv(Value, 96, Ctrl.CurrentPPI);

@@ -45,7 +45,6 @@ TYPE
 
  procedure SetSystemColor (PropertyToChange: Integer; Color: TColor);  { Sets a color (system wide), for example the color of the window Caption. }
  function  GetDesktopResolutionAPI: TRect;                             { The simplest way is: Screen.DesktopWidth, Screen.DesktopHeight }
- function  GetDPI: Integer;
 
  { }
  function  DrawOnWindow        (Handle: HWND; X, Y: Integer; BMP : TBitmap): Boolean;
@@ -67,12 +66,6 @@ VAR r: TRect;
 begin
   SystemParametersInfo(SPI_GETWORKAREA, 0, @r, 0);
   Result:= r;                                                                                      { The simplest way is: Screen.DesktopWidth, Screen.DesktopHeight }
-end;
-
-
-function GetDPI: Integer;
-begin
- Result:= Screen.PixelsPerInch;                                                                    { Returns user DPI, standard is 96 }
 end;
 
 

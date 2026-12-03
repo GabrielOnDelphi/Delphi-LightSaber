@@ -344,18 +344,20 @@ begin
             name := Reg.ReadString ('');   // Get the name of this type
             if name <> '' then
               begin
-                // If not blank, open this type's shell key, but don't create it
-                if Reg.OpenKey ('\' + name + '\shell', False)
-                then Reg.Access := KEY_READ or KEY_WRITE;                              { Try to create a new key called command_name }
-
-                if Reg.OpenKey (CommandName, TRUE) then
+                // If not blank, open this type's shell key, but don't create it.
+                // A failed OpenKey leaves the extension key open, so without the shell key nothing may be created here: the command would land below the extension key.
+                if Reg.OpenKey ('\' + name + '\shell', False) then
                  begin
-                   Reg.WriteString ('', '&' + CommandName);                            { The default value will be displayed in the context menu }
-                   Reg.Access := KEY_READ or KEY_WRITE;
-                   if Reg.OpenKey ('command', TRUE) then
+                   Reg.Access := KEY_READ or KEY_WRITE;                                { Try to create a new key called command_name }
+                   if Reg.OpenKey (CommandName, TRUE) then
                     begin
-                      Reg.WriteString ('', command);                                   { Write the command string as the default value }
-                      Result:= TRUE;
+                      Reg.WriteString ('', '&' + CommandName);                         { The default value will be displayed in the context menu }
+                      Reg.Access := KEY_READ or KEY_WRITE;
+                      if Reg.OpenKey ('command', TRUE) then
+                       begin
+                         Reg.WriteString ('', command);                                { Write the command string as the default value }
+                         Result:= TRUE;
+                       end;
                     end;
                  end;
               end;
@@ -394,11 +396,12 @@ begin
 
    if NOT Rg.OpenKey(FileExt, False) then EXIT;
 
+   { A file type that is empty or has no key: stop. CloseKey leaves no key open, and OpenKey('') opens the root itself, so 'shellex\...' would be created at the root of HKEY_CLASSES_ROOT. }
    if FileExt <> '*' then
    begin
      FileType:= Rg.ReadString('');
      Rg.CloseKey;
-     Rg.OpenKey(FileType, False);
+     if (FileType = '') OR NOT Rg.OpenKey(FileType, False) then EXIT;
    end;
 
    Key:= Format('shellex\ContextMenuHandlers\%s', [UtilityName]);

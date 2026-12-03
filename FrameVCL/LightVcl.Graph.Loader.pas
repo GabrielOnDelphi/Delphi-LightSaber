@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Graph.Loader;
 
 {=============================================================================================================
-   2026.10.06
+   2026.12.03
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Helps you load common file formats (GIF, JPG, BMP, PNG, WB1, RainDrop, JPG2K) from disk.
@@ -305,10 +305,20 @@ end;
 function LoadGraph(CONST FileName: string; OUT FrameCount: Cardinal): TBitmap;                  { FrameCount is 0 in case of error (gif cannot be decoded) OR if the image is not a gif, 1 for static gifs, and >1 for animated gifs }
 VAR Signature: Integer;
 begin
+ FrameCount:= 0;
  if NOT FileExists(FileName)
  then raise EFileNotFoundException.Create('Cannot load image. File not found: ' + FileName);
- Signature:= DetectGraphSignature(FileName);                                                          { Detect image by signature, not by extension }
- FrameCount:= 0;
+
+ TRY
+   Signature:= DetectGraphSignature(FileName);                                                        { Detect image by signature, not by extension }
+ EXCEPT
+   on E: Exception do
+    begin
+     { A file that exists but cannot be read (locked, no access): log and return NIL, as the first overload does }
+     AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+     EXIT(NIL);
+    end;
+ END;
 
  if Signature = 3
  then Result:= LoadGIF(FileName, FrameCount)
@@ -964,7 +974,16 @@ begin
     TRY
       Result.Height:= Metafile.Height;
       Result.Width := Metafile.Width;
-      Result.Canvas.Draw(0, 0, Metafile);
+      Result.Canvas.Lock;   { Can run on a worker thread: see LightVcl.Graph.Bitmap.ReleaseCanvasDC }
+      TRY
+        TRY
+          Result.Canvas.Draw(0, 0, Metafile);
+        FINALLY
+          ReleaseCanvasDC(Result);
+        END;
+      FINALLY
+        Result.Canvas.Unlock;
+      END;
     EXCEPT
       on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
        begin
@@ -1044,7 +1063,19 @@ begin
 
    Result:= TBitmap.Create;
    TRY
-     Result.Assign(ICO1);
+     { TIcon.AssignTo draws the icon through Result.Canvas. For an icon with an alpha channel its last step is a
+       GetDIBits on Result.Canvas.Handle, so the canvas DC stays behind (c:\Delphi\Delphi 13\source\vcl\Vcl.Graphics.pas).
+       Can run on a worker thread: see LightVcl.Graph.Bitmap.ReleaseCanvasDC. }
+     Result.Canvas.Lock;
+     TRY
+       TRY
+         Result.Assign(ICO1);
+       FINALLY
+         ReleaseCanvasDC(Result);
+       END;
+     FINALLY
+       Result.Canvas.Unlock;
+     END;
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin

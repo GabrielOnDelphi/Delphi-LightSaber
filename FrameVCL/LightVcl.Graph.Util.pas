@@ -103,7 +103,7 @@ TYPE
  procedure ReplaceColor        (BMP: TBitmap; OldColor, NewColor: TColor; ToleranceR, ToleranceG, ToleranceB: Byte);  overload;
 
  function  GetAverageColor     (BMP: TBitmap; Fast: Boolean): TColor;
- function  GetAverageColorPf8  (BMP: TBitmap): Byte;
+ function  GetAverageColorPf8  (BMP: TBitmap): Byte;                                                { TO BE DELETED - duplicate of LightVcl.Graph.UtilGray.GetAverageColorPf8 }
 
 {-------------------------------------------------------------------------------------------------------------
    Lines
@@ -146,7 +146,7 @@ TYPE
 IMPLEMENTATION
 
 USES
-   LightCore.Colors;
+   LightVcl.Graph.UtilGray, LightCore.Colors;
 
 
 
@@ -738,31 +738,14 @@ begin
 end;
 
 
-{ Calculates the average grayscale value for an 8-bit grayscale bitmap.
-  Returns 0 for empty bitmaps. }
+{=====================================================================================================================
+   TO BE DELETED - DUPLICATE
+   This is a copy of LightVcl.Graph.UtilGray.GetAverageColorPf8. Call that one directly.
+   The body in UtilGray stays: it rounds the mean to the nearest value, so (1+1+1+0)/4 gives 1, where a truncating mean gives 0.
+=====================================================================================================================}
 function GetAverageColorPf8(Bmp: TBitmap): Byte;
-VAR
-   X, Y: Integer;
-   Row: PByte;
-   Summ: Int64;
-   PixelCount: Int64;
 begin
- Assert(Bmp <> NIL, 'GetAverageColorPf8: Bitmap cannot be nil');
- Assert(Bmp.PixelFormat = pf8bit, 'GetAverageColorPf8: Bitmap must be pf8bit');
-
- PixelCount:= Int64(bmp.Height) * Int64(bmp.Width);
- if PixelCount = 0
- then EXIT(0);
-
- Summ:= 0;
- for y := 0 to bmp.Height-1 do
-  begin
-   row := bmp.ScanLine[y];
-   for x := 0 to bmp.Width -1 do
-     Summ := Summ + row[x];
-  end;
-
- Result := Summ div PixelCount;
+ Result:= LightVcl.Graph.UtilGray.GetAverageColorPf8(Bmp);
 end;
 
 

@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.StringGrid;
 
 {=============================================================================================================
-   2026.06.12
+   2026.12.03
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -64,6 +64,8 @@ TYPE
     function  MouseOnSortPos     (MouseX, MouseColumn: Integer): Boolean;                               { Helper for Sort. If the mouse is between two cells the user wants to resize the cell, not to sort it }
     procedure NaturalSort        (SortCol: Integer);                                                    { Sorts numbers the way a human reads them: 1, 2, 10 - not 1, 10, 2 }
     procedure FastSort           (SortCol: Integer; CaseSensitive: Boolean);
+    { CONTENT }
+    procedure PasteText          (CONST Text: string);                                                  { Puts tab-delimited text into the grid, from the top-left cell of the selection on. What does not fit in the grid is dropped. Called by PasteFromClipboard. }
    public
     Delimiter: Char;                                                                                    { Delimiter between fields. Used when saving the file to disk }
     Tag1,Tag2,Tag3,Tag4,Tag5: string;                                                                   { User defined data to be stored when the grid is saved to disk }
@@ -95,7 +97,7 @@ TYPE
     function  GetSelectionContent(Delimiter: Char= ','): string;                                        { Returns the content of the selected cells. The cells are separated by 'Delimiter' }
     procedure CopySel2Clipboard  (Delimiter: Char= Tab);
     procedure CopyColumn;
-    procedure PasteFromClipboard;                                                                       { untested }
+    procedure PasteFromClipboard;
     procedure ImportColumnFromClpbrd;                                                                   { Put the clipboard content into the grid, at the current Column, starting at the current Row. }
     {$IFDEF AllowCSV}
     procedure ImportCSV(CsvBody: AnsiString; Separator: Char= ',');  {$ENDIF AllowCSV}
@@ -667,36 +669,46 @@ begin
 end;
 
 
-{ Pastes tab-delimited text from clipboard into the grid starting at current selection. Not tested. }
+{ Pastes tab-delimited text from clipboard into the grid starting at current selection. }
 procedure TEnhStrGrid.PasteFromClipboard;
-VAR
-  Grect: TGridRect;
-  S, CS: string;
-  L, R, C: Integer;
 begin
- GRect:= Selection;
- L := GRect.Left;
- R := GRect.Top;
- S := ClipBoard.AsText;
- R := R - 1;
- while Pos(#13, S) > 0 DO
-  begin
-    R  := R + 1;
-    C  := L - 1;
-    CS := system.COPY(S, 1, Pos(#13, S));
-    while Pos(Tab, CS) > 0 do
+ PasteText(ClipBoard.AsText);
+end;
+
+
+{ One line of Text is one row, Tab separates the cells.
+  TStrings.SetTextStr (System.Classes.pas) ends a line at CR+LF, at CR alone and at LF alone, and keeps a last line that has no line end.
+  A cell right of the last column or below the last row is dropped: TStringGrid.SetCells (Vcl.Grids.pas) would store it where nobody sees it. }
+procedure TEnhStrGrid.PasteText(CONST Text: string);
+VAR
+  Lines: TStringList;
+  Line: string;
+  i, TabPos, C, R: Integer;
+begin
+ Lines:= TStringList.Create;
+ TRY
+   Lines.Text:= Text;
+   for i:= 0 to Lines.Count-1 do
     begin
-      C:= C + 1;
-      if (C <= ColCount - 1) and (R <= RowCount - 1)
-      then Cells[C, R] := system.COPY(CS, 1,Pos(Tab, CS) - 1);
-      System.Delete(CS, 1,Pos(Tab, CS));
+     R:= Selection.Top + i;
+     if R >= RowCount then Break;
+
+     Line:= Lines[i];
+     C:= Selection.Left;
+     REPEAT
+       TabPos:= Pos(Tab, Line);
+       if C < ColCount then
+         if TabPos > 0
+         then Cells[C, R]:= System.Copy(Line, 1, TabPos - 1)
+         else Cells[C, R]:= Line;
+       if TabPos > 0
+       then System.Delete(Line, 1, TabPos);
+       Inc(C);
+     UNTIL TabPos = 0;
     end;
-    if (C <= ColCount - 1) and (R <= RowCount - 1)
-    then Cells[C + 1,R] := system.COPY(CS, 1,Pos(#13, CS) - 1);
-    System.Delete(S, 1,Pos(#13, S));
-    if system.COPY(S, 1,1) = #10
-    then System.Delete(S, 1,1);
-  end;
+ FINALLY
+   FreeAndNil(Lines);
+ END;
 end;
 
 

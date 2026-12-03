@@ -113,12 +113,14 @@ begin
  { Skip during DFM loading - trackbar value may change before Log is assigned. }
  if csLoading in ComponentState then EXIT;
 
+ { The label follows the trackbar also when no Log is wired yet }
+ VerboLabel.Caption:= 'Verbosity: '+ Verbosity2String(Verbosity);
+
  { Silent EXIT if Log is not yet wired. Showing a modal dialog from a trackbar
    change handler is intrusive — and the trackbar may legitimately fire before the host code calls SetLog (e.g., during early form construction). }
  if Log = NIL then EXIT;
 
  Log.Verbosity:= Verbosity;
- VerboLabel.Caption:= 'Verbosity: '+ Verbosity2String(Verbosity);
  Log.Populate;
 end;
 

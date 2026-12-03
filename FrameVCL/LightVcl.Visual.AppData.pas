@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.AppData;
 
 {=============================================================================================================
-   2026.11.22
+   2026.12.03
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    FEATURES
@@ -151,6 +151,7 @@ TYPE
   protected
     procedure setHintType(const aHintType: THintType); override;
     procedure setHideHint(const Value: Integer); override;
+    function  mainWindowHook(VAR Msg: TMessage): Boolean;   // Saves every form when Windows tells the application window that the session ends. Protected, not private: a unit test calls it through a descendant class, because a console test runner has no application window.
 
     // Installer
     procedure RegisterUninstaller;
@@ -166,6 +167,7 @@ TYPE
     constructor Create(CONST aAppName: string; CONST WindowClassName: string= ''; MultiThreaded: Boolean= FALSE); override;
     destructor Destroy; override;     // This is called automatically by the "Finalization" section. We need to call it as late as possible.
     procedure Run;
+    procedure SaveAllForms;           // Runs FormPreRelease and SaveForm of every TLightForm that is still alive and not saved yet. A form is saved only once, so a second call does nothing.
 
    {--------------------------------------------------------------------------------------------------
       App Single Instance
@@ -282,14 +284,53 @@ begin
   if NOT RunningHome
   then Translator.LoadLastTranslation;           // Load last language and apply it to all existing forms
 
+  Application.HookMainWindow(mainWindowHook);     // Does nothing in a program without an application window (a console test runner)
+
   { All done }
   doLogVerb(AppName+ GetVersionInfoV+ ' started.');
 end;
 
 
-destructor TAppData.Destroy;
+{ Window hook of the application window (Application.HookMainWindow).
+  Windows tells every top-level window of the program that the session ends (WM_ENDSESSION). When the application
+  window is told before a form, TApplication.WndProc calls Halt inside that message
+  (c:\Delphi\Delphi 13\source\vcl\Vcl.Forms.pas), so that form never gets its own WM_ENDSESSION and would be saved only
+  while the forms are destroyed, when other forms may be gone already. A window hook runs before that code, so the
+  forms are saved here, while all of them are alive.
+  Returns FALSE: the application window still handles the message. }
+function TAppData.mainWindowHook(VAR Msg: TMessage): Boolean;
+begin
+  Result:= FALSE;
+  if (Msg.Msg = WM_ENDSESSION) AND (Msg.WParam <> 0)   // WParam = 0: the logoff was canceled, the program lives on
+  then SaveAllForms;
+end;
+
+
+procedure TAppData.SaveAllForms;
 VAR i: Integer;
 begin
+  if Screen = NIL then EXIT;
+
+  for i:= Screen.FormCount - 1 downto 0 do
+    if Screen.Forms[i] is TLightForm then
+      try
+        TLightForm(Screen.Forms[i]).saveBeforeExit;
+      except
+        { Isolate one bad form's FormPreRelease/SaveForm from the REST of this loop and from the code that
+          follows in the caller: in TAppData.Destroy that is FreeAndNil(FFormLog/Translator) and inherited Destroy
+          -> SaveSettings/FreeAndNil(RamLog), and an unguarded raise here would skip all of that for a reason
+          unrelated to this one form. RamLog is still alive at this point, so logging (not reraising) is the correct boundary. }
+        on E: Exception
+        do doLogError('TAppData.SaveAllForms: saveBeforeExit failed for '+ Screen.Forms[i].Name+ ' ('+ Screen.Forms[i].ClassName+ '): '+ E.ClassName+ ' - '+ E.Message);
+      end;
+end;
+
+
+destructor TAppData.Destroy;
+begin
+  if Application <> NIL
+  then Application.UnhookMainWindow(mainWindowHook);
+
   { Save all still-alive TLightForms NOW, while AppData (and its RamLog) are fully functional.
     Reason: this destructor runs from this unit's FINALIZATION, and in ONE of the two shutdown paths the
     Application-owned forms are destroyed LATER than that. The two paths are written out in full in the
@@ -304,19 +345,8 @@ begin
     'AppData = Self' guard: Destroy also runs when a constructor RAISES (e.g. erroneous second
     TAppData creation). The global var does not point to that half-built instance, so we must not
     let it prematurely save/pre-release the forms of the healthy running instance. }
-  if (AppData = Self) AND (Screen <> NIL) then
-    for i:= Screen.FormCount - 1 downto 0 do
-      if Screen.Forms[i] is TLightForm then
-        try
-          TLightForm(Screen.Forms[i]).saveBeforeExit;
-        except
-          { Isolate one bad form's FormPreRelease/SaveForm from the REST of this loop and from the
-            code below (FreeAndNil(FFormLog/Translator), inherited Destroy -> SaveSettings/FreeAndNil
-            (RamLog)) - an unguarded raise here would skip all of that for a reason unrelated to this
-            one form. RamLog is still alive at this point, so logging (not reraising) is the correct boundary. }
-          on E: Exception
-          do doLogError('TAppData.Destroy: saveBeforeExit failed for '+ Screen.Forms[i].Name+ ' ('+ Screen.Forms[i].ClassName+ '): '+ E.ClassName+ ' - '+ E.Message);
-        end;
+  if AppData = Self
+  then SaveAllForms;
 
   FreeAndNil(FFormLog);
   FreeAndNil(Translator);

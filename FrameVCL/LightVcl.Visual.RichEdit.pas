@@ -31,6 +31,7 @@ TYPE
      FOnVScroll: TNotifyEvent;
    protected
      procedure WMVScroll(var Msg: TWMVScroll); message WM_VSCROLL;
+     procedure CopySelection; virtual;           { Called by CopyAll }
      // procedure CreateWindowHandle(const Params: TCreateParams); override;
    public
      procedure AddFormated(s: string);           { Accepts string that contain enters }
@@ -93,7 +94,15 @@ end;
 procedure TCubicRichEdit.CopyAll;
 begin
   SelectAll;                                                                              { This is mandatory else it won't copy nothing }
-  CopyToClipboard;                                                                        { Copy selection }
+  CopySelection;
+end;
+
+
+{ Copies the selection to the clipboard, with its rich text formats.
+  Virtual so that a test can see what CopyAll selected without touching the clipboard. }
+procedure TCubicRichEdit.CopySelection;
+begin
+  CopyToClipboard;
 end;
 
 

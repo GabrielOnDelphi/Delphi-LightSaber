@@ -5,7 +5,7 @@ UNIT LightCore.Graph.ResizeParams;
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Parameters for resamplers in LightVcl.Graph.Resize.pas
-   The record is filled with data from GUI (provided by LightVcl.Graph.ResizeParamEdt.pas).
+   The record is filled with data from GUI (provided by FrameVCL\LightVcl.Graph.ResizeParamFrame.pas).
    It also computes the optimal output width/height size based on user's input.
    Saves itself to a stream.
 

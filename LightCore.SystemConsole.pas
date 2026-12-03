@@ -1,7 +1,7 @@
 UNIT LightCore.SystemConsole;
 
 {=============================================================================================================
-   2026.09.12
+   2026.12.03
    www.GabrielMoraru.com
 
    Sets the foreground colour of the text that a console program writes, so that an error can be printed in
@@ -18,8 +18,30 @@ USES
 
 procedure SetConsoleColor(AColor: TColor);
 
+{$IFDEF MSWINDOWS}
+{ The console character attribute (FOREGROUND_* bits) that SetConsoleColor writes for AColor }
+function ConsoleColorAttribute(AColor: TColor): Word;
+{$ENDIF}
+
 
 IMPLEMENTATION
+
+
+{$IFDEF MSWINDOWS}
+function ConsoleColorAttribute(AColor: TColor): Word;
+begin
+  case AColor of
+    TColors.Red:    Result:= FOREGROUND_RED or FOREGROUND_INTENSITY;
+    TColors.Green:  Result:= FOREGROUND_GREEN or FOREGROUND_INTENSITY;
+    TColors.Blue:   Result:= FOREGROUND_BLUE or FOREGROUND_INTENSITY;
+    TColors.Maroon: Result:= FOREGROUND_RED;   { $000080, dark red: console colour 4. https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/color }
+    TColors.Purple: Result:= FOREGROUND_RED or FOREGROUND_BLUE or FOREGROUND_INTENSITY;
+    TColors.Aqua:   Result:= FOREGROUND_GREEN or FOREGROUND_BLUE or FOREGROUND_INTENSITY;
+  else
+    Result:= FOREGROUND_RED or FOREGROUND_GREEN or FOREGROUND_BLUE;  { White/default for unsupported colors }
+  end;
+end;
+{$ENDIF}
 
 
 { Change the color of console output.
@@ -28,24 +50,12 @@ procedure SetConsoleColor(AColor: TColor);
 {$IFDEF MSWINDOWS}
 VAR
   hConsole: THandle;
-  Attr: Word;
 begin
   hConsole:= GetStdHandle(STD_OUTPUT_HANDLE);
   if hConsole = INVALID_HANDLE_VALUE
   then EXIT;
 
-  case AColor of
-    TColors.Red:    Attr:= FOREGROUND_RED or FOREGROUND_INTENSITY;
-    TColors.Green:  Attr:= FOREGROUND_GREEN or FOREGROUND_INTENSITY;
-    TColors.Blue:   Attr:= FOREGROUND_BLUE or FOREGROUND_INTENSITY;
-    TColors.Maroon: Attr:= FOREGROUND_GREEN or FOREGROUND_RED or FOREGROUND_INTENSITY;
-    TColors.Purple: Attr:= FOREGROUND_RED or FOREGROUND_BLUE or FOREGROUND_INTENSITY;
-    TColors.Aqua:   Attr:= FOREGROUND_GREEN or FOREGROUND_BLUE or FOREGROUND_INTENSITY;
-  else
-    Attr:= FOREGROUND_RED or FOREGROUND_GREEN or FOREGROUND_BLUE;  { White/default for unsupported colors }
-  end;
-
-  SetConsoleTextAttribute(hConsole, Attr);
+  SetConsoleTextAttribute(hConsole, ConsoleColorAttribute(AColor));
 end;
 {$ELSE}
 begin

@@ -38,7 +38,7 @@ USES
   Each entry is in NAME=VALUE format.
   Returns True if successful, False if GetEnvironmentStrings fails.
   TSL must not be nil. }
-function ListEnvironmentVars(TSL: TStrings): Boolean;  overload;
+function ListEnvironmentVars(TSL: TStrings): Boolean;
 {$ENDIF}
 
 

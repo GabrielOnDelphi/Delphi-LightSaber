@@ -79,6 +79,9 @@ end;
 
 {-------------------------------------------------------------------------------------------------------------
    Enable/Disables a specific privilege in Windows.
+   Returns TRUE only when the privilege was really set.
+   AdjustTokenPrivileges also succeeds for a privilege the token does not hold, and then GetLastError gives ERROR_NOT_ALL_ASSIGNED
+   (https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-adjusttokenprivileges).
 -------------------------------------------------------------------------------------------------------------}
 function SetPrivilege(CONST PrivilegeName: string; bEnabled: Boolean): Boolean;
 VAR
@@ -103,7 +106,8 @@ begin
       else TP.Privileges[0].Attributes := 0;
 
       dwRetLen := 0;
-      Result := AdjustTokenPrivileges(Token, False, TP, SizeOf(TPPrev), TPPrev, dwRetLen);
+      Result := AdjustTokenPrivileges(Token, False, TP, SizeOf(TPPrev), TPPrev, dwRetLen)
+                AND (GetLastError = ERROR_SUCCESS);
     end;
   FINALLY
     CloseHandle(Token);

@@ -43,6 +43,9 @@ function  IsSingleInstance(CONST MutexName: string): Boolean;
 IMPLEMENTATION
 
 {$IFDEF MSWINDOWS}
+USES
+  LightCore.AppData;
+
 VAR
   SingleMutex: THandle = 0;
 
@@ -79,6 +82,14 @@ begin
   { The mutex is created in the global namespace which makes it possible to access across user sessions }
   SingleMutex:= CreateMutex(@SecurityAttr, TRUE, PChar(MUTEX_GLOBAL + MutexName));
   ErrCode:= GetLastError;
+
+  { CreateMutex returns 0 when it fails: a backslash in MutexName, or another kind of kernel object (an event, a semaphore) under the same name.
+    Without a mutex nothing proves that this is the only instance, so the answer is FALSE. }
+  if SingleMutex = 0 then
+    begin
+      TAppDataCore.LogError('IsSingleInstance: cannot create the mutex '+ MUTEX_GLOBAL + MutexName +'. '+ SysErrorMessage(ErrCode));
+      EXIT(FALSE);
+    end;
 
   { If the mutex already exists, another instance is running.
     Note: CreateMutex returns a valid handle even if mutex exists, but GetLastError returns ERROR_ALREADY_EXISTS }

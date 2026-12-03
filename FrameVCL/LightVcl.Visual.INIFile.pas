@@ -189,7 +189,8 @@ end;
 
 { It also does:
     * LoadForm will also set the font for all forms to be the same as the font of the MainForm.
-    * If the form is out of screen, LoadForm will also bring the form back to screen. }
+    * If the form is out of screen, LoadForm will also bring the form back to screen.
+  TLightForm.LoadForm calls this one. }
 procedure LoadForm(Form: TLightForm);
 VAR
    IniFile: TIniFileVCL;
@@ -200,11 +201,15 @@ begin
     AND (Form <> Application.MainForm)
     then Form.Font:= Application.MainForm.Font;
 
+  { The saved position is kept on screen only with poDesigned, and TIniFileApp.ReadCtrlPos raises for any other value.
+    The two-parameter TLightForm.Create sets it, but a form created through the one-parameter virtual constructor (Application.CreateForm, TFormClass.Create, which is how AppData creates forms) still has the Position of its DFM here.
+    No-op for a form that is already poDesigned. Otherwise TCustomForm.SetPosition recreates a window handle that already exists (Vcl.Forms.pas). }
+  Form.Position:= poDesigned;
+
   IniFile:= TIniFileVCL.Create(Form.Name);
   TRY
    TRY
      IniFile.LoadForm(Form, Form.AutoState);
-     CorrectFormPositionDesktop(Form);
    EXCEPT
      ON EIniFileException DO
        if AppData <> NIL
@@ -213,6 +218,8 @@ begin
   FINALLY
     FreeAndNil(IniFile);
   END;
+
+  CorrectFormPositionDesktop(Form); // Form is off screen?
 end;
 
 

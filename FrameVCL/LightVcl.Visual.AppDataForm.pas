@@ -1,7 +1,7 @@
 UNIT LightVcl.Visual.AppDataForm;
 
 {=============================================================================================================
-   2026.08.20
+   2026.12.03
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Motivation - Where to initialize own code?
@@ -79,6 +79,7 @@ TYPE
     FCloseOnEscape: Boolean;
     FAutoSaveForm: TAutoState;
     FPostInitDone: Boolean;      { RunPostInitialize must execute exactly once, no matter which of the two triggers arrives (the queued entry, or a legacy WM_POSTINIT posted by an application). }
+    class VAR FQueryEndSessionDepth: Integer;   { Above 0 while a TLightForm answers WM_QUERYENDSESSION. One counter for all forms: an MDI main form calls the CloseQuery of each child from inside its own answer. }
     procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
     procedure QueuedPostInitialize;   { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
     procedure RunPostInitialize;
@@ -97,7 +98,8 @@ TYPE
     procedure DoDestroy; override;
     procedure DoClose(VAR Action: TCloseAction); override;
     procedure CMDialogKey(VAR Msg: TCMDialogKey); message CM_DIALOGKEY;   { Escape closes the form when CloseOnEscape is TRUE. See the implementation. }
-    procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION;  { Save form state on Windows logoff/shutdown, but only when Msg.EndSession is TRUE (a canceled logoff must not save). The FFormSaved guard in saveBeforeExit prevents a double-save when CloseQuery already ran via WM_QUERYENDSESSION. }
+    procedure WMQueryEndSession(VAR Msg: TWMQueryEndSession); message WM_QUERYENDSESSION;  { Windows only asks whether the session may end: the form answers, but saves nothing and does not run FormPreRelease, because the logoff can still be canceled. }
+    procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION;  { Windows logoff/shutdown: saves every form of the program, but only when Msg.EndSession is TRUE (a canceled logoff must not save). }
   public
     constructor Create(AOwner: TComponent; AutoSaveForm: TAutoState); reintroduce; overload; virtual;
     function  CloseQuery: boolean; override;
@@ -426,10 +428,28 @@ begin
 end;
 
 
+{ Windows asks every top-level window whether the session may end. The answer comes from the VCL handler, which
+  returns CloseQuery (TCustomForm.WMQueryEndSession in c:\Delphi\Delphi 13\source\vcl\Vcl.Forms.pas).
+  The user, or another program, can still cancel the logoff after this question. So CloseQuery must not save while
+  the counter is above 0: the form lives on after a canceled logoff, and FormPreRelease would have freed its objects.
+  The save comes with WM_ENDSESSION (WMEndSession below, and TAppData.mainWindowHook). }
+procedure TLightForm.WMQueryEndSession(var Msg: TWMQueryEndSession);
+begin
+  Inc(FQueryEndSessionDepth);
+  TRY
+    inherited;
+  FINALLY
+    Dec(FQueryEndSessionDepth);
+  END;
+end;
+
+
 procedure TLightForm.WMEndSession(var Msg: TWMEndSession);
 begin
-  if Msg.EndSession                { Only save when the session is really ending. On a canceled logoff (EndSession=FALSE) saveBeforeExit would set FFormSaved=TRUE and suppress the real save on the later close. }
-  then saveBeforeExit;
+  if Msg.EndSession then           { Only save when the session is really ending. On a canceled logoff (EndSession=FALSE) saveBeforeExit would set FFormSaved=TRUE and suppress the real save on the later close. }
+    if AppData <> NIL
+    then AppData.SaveAllForms      { All forms, not only this one: when the application window gets its WM_ENDSESSION, the VCL halts the program, and the forms that were not told yet never get the message }
+    else saveBeforeExit;
   inherited;
 end;
 
@@ -453,6 +473,7 @@ begin
     The old order (save first) broke vetoed closes: OnCloseQuery returning CanClose=FALSE left FFormSaved=TRUE and FormPreRelease already executed on a still-live form — so the user kept working, but the LATER real close saved nothing (stale INI) and the "guaranteed once, before release" contract of FormPreRelease was violated. }
   Result:= inherited CloseQuery;
   if Result
+  AND (FQueryEndSessionDepth = 0)   { Not while Windows only asks whether the session may end: see WMQueryEndSession }
   then saveBeforeExit;
 end;
 
@@ -587,23 +608,10 @@ end;
     * Set the font for all forms to be the same as the font of the MainForm.
     * If the form is out of screen, LoadForm will also bring the form back to screen. }
 procedure TLightForm.LoadForm;
-VAR
-   IniFile: TIniFileVCL;
 begin
-  IniFile:= TIniFileVCL.Create(Self.Name);
-  TRY
-   TRY
-     IniFile.LoadForm(Self, AutoState);
-   EXCEPT
-     ON EIniFileException DO
-       if AppData <> NIL
-       then AppData.LogWarn('Cannot load INI file: '+ IniFile.FileName);
-   END;
-  FINALLY
-    FreeAndNil(IniFile);
-  END;
-
-  CorrectFormPositionDesktop(Self); // Form is off screen?
+  { Sets poDesigned (AppData creates forms through the one-parameter virtual constructor, so the DFM Position is still in place here), loads the INI file and brings the form back to screen.
+    Qualified: the bare name is this method. }
+  LightVcl.Visual.INIFile.LoadForm(Self);
 
   { Set font for secondary forms }
   {moved to TAppData.setGuiProperties

@@ -4,8 +4,20 @@ UNIT LightVcl.Common.CpuMonitor;
   CPU usage monitor and power-aware wallpaper change gating.
 
   TCpuMonitor:
-    Lightweight record using GetSystemTimes to measure total system CPU usage (0..100).
-    No dependencies beyond Winapi.Windows.
+    Lightweight record that measures the CPU usage of the whole system (0..100).
+    How: the CPU cycles that the idle threads used since the last call (QueryIdleProcessorCycleTime), divided by the
+    ticks of the processor's time-stamp counter in the same time, for all processors. What is not idle is busy.
+    Both numbers count the same clock; the reasoning is in the header of LightCore.CpuUsageProcess.pas.
+    On a system with more than 64 processors it measures the processor group of the calling thread
+    (https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-queryidleprocessorcycletime).
+    [UNVERIFIED] on Windows on ARM, where an x86/x64 program runs emulated.
+
+    Why not GetSystemTimes:
+      It has the fault that GetProcessTimes has on Windows 11 (header of LightCore.CpuUsageProcess.pas): it misses,
+      in lumps, work done in short bursts. Measured on Windows 11 with 12 processors, a load of 2 ms bursts that
+      used 12.8% of all processor time, three windows of 2 seconds: GetSystemTimes read 8.3%, 15.4% and 16.9%
+      for the whole system, the idle cycles 15.8%, 15.9% and 15.4%.
+      The test Usage_ShortBursts_AreNotMissed (UnitTesting\Test.LightVcl.Common.CpuMonitor.pas) repeats the measurement.
 
   TPowerSettings:
     Class that owns a TCpuMonitor + TTimer. 
@@ -13,7 +25,7 @@ UNIT LightVcl.Common.CpuMonitor;
     CpuIsBusy returns TRUE when the system is too busy (or on battery).
     LoadFromIni/SaveToIni persist the three user settings (keys 'PowerSettings.*'). The owner calls them; the class never does.
 
-    Requirements: Windows 10+ (GetSystemTimes guaranteed).
+    Requirements: Windows Vista+ (QueryIdleProcessorCycleTime).
 --------------------------------------------------------------------------------------------------------------}
 
 INTERFACE
@@ -25,13 +37,18 @@ CONST
   CPU_HISTORY_SIZE = 10;     { Rolling window size for Average. At 2-second intervals this gives a 20-second window. }
 
 TYPE
+  { The shape of QueryIdleProcessorCycleTime (Winapi.Windows). Returns FALSE when the query failed. }
+  TIdleCycleQuery = reference to function(VAR BufferLength: Cardinal; VAR ProcessorIdleCycleTime: UInt64): Boolean;
+
   TCpuMonitor = record
   private
-    FPrevIdle: Int64;
-    FPrevTotal: Int64;
+    FPrevIdle: UInt64;       { CPU cycles of the idle threads of all processors, at the last call }
+    FPrevStamp: UInt64;      { The processor's time-stamp counter at the last call. 0 = no call yet }
+    FQueryIdle: TIdleCycleQuery;  { NIL = ask Windows. A unit test puts a failing query here, because Windows never fails it on demand. A managed type, so a record declared as a local variable starts with NIL here too }
     FHistory: array[0..CPU_HISTORY_SIZE-1] of Integer;
     FCount: Integer;         { Number of samples collected so far (0..CPU_HISTORY_SIZE) }
     FIndex: Integer;         { Next write position in ring buffer }
+    function queryIdle(VAR BufferLength: Cardinal; VAR ProcessorIdleCycleTime: UInt64): Boolean;
   public
     function Usage: Integer;     { Collect a sample and return current CPU usage (0..100). Returns -1 on API error. }
     function Average: Integer;   { Rolling average of last CPU_HISTORY_SIZE samples (0..100). Returns 0 if no data. }
@@ -62,61 +79,56 @@ TYPE
 IMPLEMENTATION
 
 USES
-  System.SysUtils, System.Math, Winapi.Windows, LightVcl.Common.PowerUtils;
-
-{ Ensure GetSystemTimes is available. Declared in Winapi.Windows since at least XE2,
-  but we provide a fallback declaration for older or incomplete headers.
-  The API itself is available since Windows XP SP1 - guaranteed on Windows 10+. }
-{$IF NOT DECLARED(GetSystemTimes)}
-function GetSystemTimes(var lpIdleTime, lpKernelTime, lpUserTime: TFileTime): BOOL; stdcall; external kernel32 name 'GetSystemTimes';
-{$IFEND}
-
-
-function FileTimeToI64(const FT: TFileTime): Int64;
-begin
-  Result:= Int64(FT.dwHighDateTime) shl 32 + Int64(FT.dwLowDateTime);
-end;
-
+  System.SysUtils, System.Math, Winapi.Windows, LightCore.CpuUsageProcess, LightVcl.Common.PowerUtils;
 
 
 {-------------------------------------------------------------------------------------------------------------
    TCpuMonitor
 --------------------------------------------------------------------------------------------------------------}
 
+function TCpuMonitor.queryIdle(VAR BufferLength: Cardinal; VAR ProcessorIdleCycleTime: UInt64): Boolean;
+begin
+  if Assigned(FQueryIdle)
+  then Result:= FQueryIdle(BufferLength, ProcessorIdleCycleTime)
+  else Result:= QueryIdleProcessorCycleTime(BufferLength, ProcessorIdleCycleTime);
+end;
+
+
 function TCpuMonitor.Usage: Integer;
 var
-  IdleFT, KernelFT, UserFT: TFileTime;
-  Idle, Total: Int64;
-  IdleDelta, TotalDelta: Int64;
+  IdleOfProcessor: array[0..63] of UInt64;   { One entry per processor. A processor group holds at most 64 processors }
+  Len: Cardinal;
+  i: Integer;
+  Idle, Stamp: UInt64;
+  IdleDelta, StampDelta: Double;
 begin
-  if NOT GetSystemTimes(IdleFT, KernelFT, UserFT)
+  FillChar(IdleOfProcessor, SizeOf(IdleOfProcessor), 0);   { Windows fills one entry per processor; the others must stay 0, because all of them are summed }
+  Len:= SizeOf(IdleOfProcessor);
+  if NOT queryIdle(Len, IdleOfProcessor[0])
   then EXIT(-1);
+  Stamp:= ReadTimeStampCounter;
 
-  { KernelTime includes idle time (per MSDN).
-    Total = Kernel + User covers all CPU time across all cores. }
-  Idle:= FileTimeToI64(IdleFT);
-  Total:= FileTimeToI64(KernelFT) + FileTimeToI64(UserFT);
+  Idle:= 0;
+  for i:= Low(IdleOfProcessor) to High(IdleOfProcessor) do
+    Idle:= Idle + IdleOfProcessor[i];
 
-  { First call: store baseline, return 0 }
-  if FPrevTotal = 0 then
+  { First call: store baseline, return 0.
+    The same when a counter ran backwards (a time-stamp counter that differs between processors): the unsigned
+    subtractions below would wrap, so a new interval starts. }
+  if (FPrevStamp = 0) OR (Stamp <= FPrevStamp) OR (Idle < FPrevIdle) then
     begin
-    FPrevIdle:= Idle;
-    FPrevTotal:= Total;
-    EXIT(0);
+      FPrevIdle := Idle;
+      FPrevStamp:= Stamp;
+      EXIT(0);
     end;
 
-  IdleDelta:= Idle - FPrevIdle;
-  TotalDelta:= Total - FPrevTotal;
+  IdleDelta := Idle  - FPrevIdle;
+  StampDelta:= Stamp - FPrevStamp;
+  FPrevIdle := Idle;
+  FPrevStamp:= Stamp;
 
-  FPrevIdle:= Idle;
-  FPrevTotal:= Total;
-
-  if TotalDelta <= 0
-  then EXIT(0);
-
-  { CPU% = (busy time / total time) * 100
-    Busy time = total - idle }
-  Result:= Round((TotalDelta - IdleDelta) * 100.0 / TotalDelta);
+  { CPU% = 100 - idle%. Every processor could have used StampDelta cycles in this interval. }
+  Result:= Round(100 * (1 - IdleDelta / (StampDelta * CPUCount)));
 
   if Result < 0   then Result:= 0;
   if Result > 100  then Result:= 100;

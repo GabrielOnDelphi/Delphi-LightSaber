@@ -23,7 +23,7 @@ UNIT LightCore.Win.Registry;
    Thread safety: These functions are NOT thread-safe. Each call creates its own TRegistry
    instance, but concurrent access to the same registry keys may cause issues.
 
-   See LightCore.IO.GetProgramFilesDir for example of usage
+   See LightCore.Win.IO.GetProgramFilesDir for example of usage
 
    Windows-only unit, package LightCore.Win. All 23 routines take or return HKEY, the Windows registry handle type. A build for Android, macOS or iOS therefore stops at the top of this unit with a fatal compiler message, so no caller off Windows can receive a silent wrong answer.
 =============================================================================================================}

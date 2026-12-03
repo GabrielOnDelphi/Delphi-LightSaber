@@ -1,6 +1,6 @@
 UNIT LightVcl.Internet.HTML;
 
-// This should be moved to core
+// Cannot move to LightCore: MSHTML.pas (c:\Delphi\Delphi 13\source\internet\MSHTML.pas, its USES clause) uses Vcl.Graphics, Vcl.OleCtrls and Vcl.OleServer.
 
 {-------------------------------------------------------------------------------------------------------------
    2026.01

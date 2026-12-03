@@ -1,7 +1,7 @@
 UNIT LightVcl.Graph.FX.Rotate;
 
 {=============================================================================================================
-   2026.10.05
+   2026.12.03
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Rotate an image at a specified angle.
@@ -104,17 +104,16 @@ var
   Tmp: TGPBitmap;
   Matrix: TGPMatrix;
   C, S: Extended;
-  DiffW, DiffH: Integer;
   NewSize: TSize;
   Graphs: TGPGraphics;
   DC: HDC;
   OldBitmap: HGDIOBJ;
 begin
   Assert(Bmp <> NIL, 'RotateBitmapGDI: BMP cannot be NIL');
-  Tmp := TGPBitmap.Create(Bmp.Handle, Bmp.Palette);
+  Degs:= FMod(Degs, 360);   { Whole turns change nothing. Measured: without this line, 450 degrees lands one pixel off, while 90 degrees is exact (test TestRotateGDI_QuarterTurn_MapsEveryPixel) }
+  Tmp := TGPBitmap.Create(Bmp.Handle, Bmp.Palette);   { The image as it is now. Bmp itself is resized and cleared below, then Tmp is drawn into it }
   Matrix := TGPMatrix.Create;
   TRY
-    Matrix.RotateAt(Degs, MakePoint(0.5* Bmp.Width, 0.5* Bmp.Height));
     if AdjustSize then
     begin
       C := Cos(DegToRad(Degs));
@@ -124,6 +123,14 @@ begin
       Bmp.Width  := NewSize.cx;
       Bmp.Height := NewSize.cy;
     end;
+
+    { TGPMatrix puts each new step before the steps it already holds (MatrixOrderPrepend, the default), so a point is
+      first rotated around the origin and then moved to the centre of Bmp. The image is drawn with its own centre on
+      the origin (see DrawImage below), so its centre lands on the centre of Bmp at every angle: negative, above 360,
+      and with or without AdjustSize. }
+    Matrix.Translate(Bmp.Width / 2, Bmp.Height / 2);
+    Matrix.Rotate(Degs);
+
     { GDI+ draws through a private DC, not through Bmp.Canvas, so no canvas DC is left behind.
       Runs on the BioniX thumbnail worker (ExtractThumbnailJpg -> RotateExif): see LightVcl.Graph.Bitmap.ReleaseCanvasDC.
       Bmp.Handle frees any existing canvas DC first (TBitmap.GetHandle starts with "FreeContext;"). }
@@ -144,29 +151,8 @@ begin
             Graphs.SetSmoothingMode(SmoothingModeHighQuality);  }
           Graphs.SetTransform(Matrix);
 
-          { Calculate offset to center the rotated image }
-          if AdjustSize
-          then
-           begin
-             if Degs <= 90 then
-              begin
-               DiffW:= Integer(Tmp.GetWidth)- Bmp.Width;
-               DiffH:= Bmp.Height - Integer(Tmp.GetHeight);
-              end
-             else
-              begin
-               DiffW:= Bmp.Width  - Integer(Tmp.GetWidth);
-               DiffH:= Integer(Tmp.GetHeight)- Bmp.Height;
-              end;
-           end
-          else
-           begin
-            DiffW:= Bmp.Width  - Integer(Tmp.GetWidth);
-            DiffH:= Bmp.Height - Integer(Tmp.GetHeight);
-           end;
-
           //tmp.Save(getappdir + '2post.bmp', nil, nil);
-          Graphs.DrawImage(Tmp, DiffW / 2, DiffH / 2);
+          Graphs.DrawImage(Tmp, -Integer(Tmp.GetWidth) / 2, -Integer(Tmp.GetHeight) / 2);   { The centre of the image goes on the origin, the point the matrix rotates around }
           //Graphs.DrawImage(Tmp, Top.recta);  //DiffW, DiffH);
         FINALLY
           FreeAndNil(Graphs);

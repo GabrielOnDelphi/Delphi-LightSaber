@@ -111,7 +111,7 @@ TYPE
      FDrawn          : array of TDrawnEntry; { The drawn entries, top first. Only the first FDrawnCount are used. }
      FDrawnCount     : Integer;
      FDrawnLineTotal : Integer;              { Screen lines of the drawn entries }
-     FDrawnCapacity  : Integer;              { The capacity the page was drawn for }
+     FDrawnCapacity  : Integer;              { The capacity the page was drawn for. 0 = text was written past the draw code (see Change): the next draw is a full one. }
      FLastCut        : Boolean;              { The last drawn entry did not fit and was cut }
      FDrawnValid     : Boolean;              { FALSE = the rich edit does not hold the page described by the fields above }
      FLinePitch      : Integer;              { Height of one screen line, in pixels. 0 = not known yet. }
@@ -182,6 +182,7 @@ TYPE
      procedure WMPaint(var Message: TWMPaint); message WM_PAINT;
    protected
      Indent: Integer;    { Indent each drawn line with this many spaces }
+     function  TextToCopy: string;                               { The text CopyAll puts on the clipboard }
      procedure CreateParams(var Params: TCreateParams); override;
      procedure CreateWnd; override;
      procedure DestroyWnd; override;
@@ -1442,13 +1443,15 @@ end;
 { EN_CHANGE outside a draw: a program wrote into the rich edit (Text:=, Lines.Add, SelText), or the user typed or pasted into a page with ReadOnly FALSE.
   The page then no longer matches FDrawn, and trimTop would delete the wrong characters.
   So the next draw is a full one, from the log, and it removes the foreign text.
+  FDrawnCapacity 0 does that: capacity is at least 1, so Resize and showNewEntries take their full-redraw branch, and appendAtEnd never runs on the foreign text.
+  FDrawnValid stays TRUE, so isAtEnd still reads the page position: a page the user scrolled up is drawn again from the same TopEntry, not from the end of the log.
   The rich edit sends EN_CHANGE inside the SendMessage that changed the text, also with WM_SETREDRAW off, and never later (measured on RICHEDIT50W: EM_REPLACESEL, WM_SETTEXT).
   So a change made by the draw code arrives while FDrawing is TRUE, and an append stays an append.
   Lines.Text:= is not seen: TRichEditStrings.SetTextStr turns ENM_CHANGE off while it writes (c:\Delphi\Delphi 13\source\vcl\Vcl.ComCtrls.pas:15279-15286). }
 procedure TRichLog.Change;
 begin
  if NOT FDrawing
- then FDrawnValid:= FALSE;
+ then FDrawnCapacity:= 0;
  inherited Change;
 end;
 
@@ -1716,10 +1719,18 @@ begin
 end;
 
 
+{ The text that CopyAll puts on the clipboard: the whole log (also the lines the slider hides), as plain text.
+  A routine of its own so that a test can check the text without touching the clipboard. }
+function TRichLog.TextToCopy: string;
+begin
+ Result:= FRamLog.GetAsText;
+end;
+
+
 { Copies the whole log (also the lines the slider hides) as plain text. A busy clipboard is logged, not raised. }
 procedure TRichLog.CopyAll;
 begin
- if NOT StringToClipboard(FRamLog.GetAsText)
+ if NOT StringToClipboard(TextToCopy)
  then TAppDataCore.LogWarn('TRichLog.CopyAll: the clipboard is busy. The log was not copied.');
 end;
 

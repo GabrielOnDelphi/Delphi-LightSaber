@@ -5,7 +5,7 @@ UNIT LightCore.Win.Download;
 {$ENDIF}
 
 {-------------------------------------------------------------------------------------------------------------
-   2026.09.15
+   2026.12.03
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    DOWNLOADS A FILE FROM THE INTERNET
@@ -31,7 +31,7 @@ UNIT LightCore.Win.Download;
        E:\Backups\My projects\2021\2021.03 Stormy\BSalsa EmbeddedWB\Demos\Various Demos\07 - IEDownload_Demo\IEDownload_Simple_Demo\
 
    Tester:
-       c:\Projects\LightSaber\Demo\Demo Internet\
+       c:\Projects\LightSaber\Demo\Core\Demo Internet\
        c:\Projects\Testers\Internet download tester images\
 
    https://stackoverflow.com/questions/6565567/which-is-the-common-average-buffer-size-for-internetreadfile
@@ -51,7 +51,7 @@ UNIT LightCore.Win.Download;
      TimeOut      -  http://www.experts-exchange.com/Programming/Languages/Pascal/Delphi/Internet/Q_24986068.html
      Cryer        -  http://www.cryer.co.uk/brian/delphi/wininet.htm#InternetOpenUrl
 
-   Windows-only unit, package LightCore.Win. All three functions return a value and the whole transport is the Windows WinINet API: DownloadBytes and DownloadToFile return a Windows error code, and DownloadAsString returns an empty string on failure. A build for Android, macOS or iOS therefore stops at the top of this unit with a fatal compiler message. For a download that works on every platform use LightCore.Download, which is built on System.Net.HttpClient.
+   Windows-only unit, package LightCore.Win. All three functions return a value and the whole transport is the Windows WinINet API: DownloadBytes and DownloadToFile return a Windows error code or the HTTP error status, and DownloadAsString returns an empty string on failure. A build for Android, macOS or iOS therefore stops at the top of this unit with a fatal compiler message. For a download that works on every platform use LightCore.Download, which is built on System.Net.HttpClient.
 -------------------------------------------------------------------------------------------------------------}
 
 INTERFACE
@@ -91,8 +91,9 @@ USES
           http://stackoverflow.com/questions/1823542/how-to-send-a-http-post-request-in-delphi-using-wininet-api
           http://stackoverflow.com/questions/2977720/how-to-send-a-http-post-request-in-delphi-2010-using-wininet
 
-   Returns zero on success
-   If the URL is invalid, probably it will return the content of the 404 page (if the server automatically returns a 404 page).
+   Returns zero on success.
+   Returns the HTTP status (400..599) when the server answers with an HTTP error, for example 404 for a missing page. Data is then empty: the error page is not returned.
+   Any other value is a Windows (WinINet) error code.
 
    Header:
       Accept:
@@ -117,6 +118,9 @@ VAR
   port         : Integer;
   flags        : DWord;
   Header       : string;
+  StatusCode   : DWORD;
+  StatusSize   : DWORD;
+  HeaderIndex  : DWORD;
 begin
   Result := WinApi.Windows.ERROR_SUCCESS;  // 0 indicates success
   SetLength(Data, 0);
@@ -203,6 +207,18 @@ begin
           Exit;
         end;
 
+        { An HTTP error (4xx, 5xx) still comes with a page (the 404 page). That page is not the requested file, so the status is returned and no data.
+          HTTP_QUERY_FLAG_NUMBER returns the status as a DWORD: https://learn.microsoft.com/en-us/windows/win32/api/wininet/nf-wininet-httpqueryinfoa }
+        StatusSize := SizeOf(StatusCode);
+        HeaderIndex:= 0;
+        if not HttpQueryInfo(pRequest, HTTP_QUERY_STATUS_CODE OR HTTP_QUERY_FLAG_NUMBER, @StatusCode, StatusSize, HeaderIndex) then
+        begin
+          Result := GetLastError();
+          Exit;
+        end;
+        if StatusCode >= 400
+        then EXIT(StatusCode);
+
         repeat
           ZeroMemory(@Buffer, SizeOf(Buffer));
           if not InternetReadFile(pRequest, @Buffer, SizeOf(Buffer), BytesRead) then
@@ -244,13 +260,29 @@ end;
 
 
 
-{ Returns the downloaded file as string. Use it for HTML files }
+{ Returns the downloaded file as string. Use it for HTML files.
+  A byte-order mark selects its encoding, else UTF-8 is assumed. Bytes that are not valid in that encoding are decoded with the ANSI code page of Windows (TEncoding.Default).
+  The validity check comes first because TEncoding.GetString raises EEncodingError on bytes that UTF-8 cannot map (c:\Delphi\Delphi 13\source\rtl\sys\System.SysUtils.pas, TEncoding.GetString, and TUTF8Encoding.Create, which sets MB_ERR_INVALID_CHARS). }
 function DownloadAsString(CONST URL: string; Referer: string= ''): string;     { TESTED OK }
-VAR BinData: TBytes;
+VAR
+  BinData: TBytes;
+  Encoding: TEncoding;
+  PreambleSize, Count: Integer;
 begin
- if DownloadBytes(URL, Referer, BinData) = 0
- then Result:= StringOf(BinData)
- else Result:= '';
+  if DownloadBytes(URL, Referer, BinData) <> 0
+  then EXIT('');
+
+  Encoding:= NIL;   { NIL = detect: GetBufferEncoding returns the encoding of the BOM, or the default given here }
+  PreambleSize:= TEncoding.GetBufferEncoding(BinData, Encoding, TEncoding.UTF8);
+  Count:= Length(BinData) - PreambleSize;
+  if (Count > 0) AND NOT Encoding.IsBufferValid(@BinData[PreambleSize], Count) then
+    begin
+      Encoding:= TEncoding.Default;
+      PreambleSize:= 0;
+      Count:= Length(BinData);
+    end;
+
+  Result:= Encoding.GetString(BinData, PreambleSize, Count);
 end;
 
 
