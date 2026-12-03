@@ -252,7 +252,10 @@ CONST
 {--------------------------------------------------------------------------------------------------
    LIST FOLDER CONTENT
 --------------------------------------------------------------------------------------------------}
- function  ListDirectoriesOf   (CONST aFolder: string; CONST ReturnFullPath, DigSubdirectories: Boolean): TStringList;   { if DigSubdirectories is false, it will return only the top level directories, else it will return also the subdirectories of subdirectories. Returned folders are FullPath. Works also with Hidden/System folders }
+TYPE
+  EFolderPathTooLong = class(Exception);   { ListFilesOf refused a folder whose path has MAXPATH or more characters }
+
+ function  ListDirectoriesOf  (CONST aFolder: string; CONST ReturnFullPath, DigSubdirectories: Boolean): TStringList;   { if DigSubdirectories is false, it will return only the top level directories, else it will return also the subdirectories of subdirectories. Returned folders are FullPath. Works also with Hidden/System folders }
  function  ListFilesAndFolderOf(CONST aFolder: string; CONST ReturnFullPath: Boolean): TStringList;
  function  ListFilesOf         (CONST aFolder, FileType: string; CONST ReturnFullPath, DigSubdirectories: Boolean; ExcludeFolders: TStrings= nil): TStringList;
  function  FolderIsEmpty       (CONST FolderName: string): Boolean;                               { Check if folder is empty }
@@ -1313,10 +1316,22 @@ end;
 { Replaces the old System.SysUtils.ExtractFileDir
   If AcceptInvalidPaths= True, it will not raise an exception when the path is empty or has invalid chars }
 function ExtractFilePath(CONST FullPath: string; AcceptInvalidPaths: Boolean= TRUE): string;
+CONST
+  RtlPathLimit = 260;   { TPath.GetDirectoryName raises EPathTooLongException from this length on Windows before 10.0.14393 (TPath.CheckPathLength). On POSIX it raises from MAX_PATH (1024 or more) UTF-8 bytes, which 259 UTF-16 chars never reach }
+VAR
+  Trimmed: string;
 begin
   if (FullPath > '')
   AND PathNameIsValid(FullPath)
-  then Result:= Trail(TPath.GetDirectoryName(FullPath)) { WARNING: GetDirectoryName crashes when the filename is too long!!!!! }
+  then
+    if Length(FullPath) >= RtlPathLimit
+    then
+      begin
+        { The cut of TPath.DoGetDirectoryName for a path whose last separator is not part of its root }
+        Trimmed:= Trim(FullPath);
+        Result:= Trail(Copy(Trimmed, 1, LastDelimiter({$IFDEF MSWINDOWS}'\/'{$ELSE}'/'{$ENDIF}, Trimmed)- 1));
+      end
+    else Result:= Trail(TPath.GetDirectoryName(FullPath))
   else
     if AcceptInvalidPaths
     then Result:= ''
@@ -2071,14 +2086,29 @@ end;
 {--------------------------------------------------------------------------------------------------
    FILE COPY/MOVE
 --------------------------------------------------------------------------------------------------}
+{ Copies a file and overwrites an existing DestName. Returns FALSE when the copy fails; the reason goes to the log. }
 function CopyFile(const SourceName, DestName: string): Boolean;
 begin
-  try
-    TFile.Copy(SourceName, DestName, True); // Copy file, overwrite if destination exists
-    Result:= TFile.Exists(DestName);       // Check if file exists at destination
-  except
-    Result:= FALSE;
-  end;
+  TRY
+    TFile.Copy(SourceName, DestName, True);
+    Result:= TFile.Exists(DestName);
+  EXCEPT
+    on E: EInOutError do                                                                            { Includes EFileNotFoundException, EDirectoryNotFoundException, EPathTooLongException, and a failed CopyFile call }
+      begin
+        AppDataCore.LogError('CopyFile: cannot copy "'+ SourceName+ '" to "'+ DestName+ '". '+ E.Message);
+        Result:= FALSE;
+      end;
+    on E: EArgumentException do                                                                     { Empty path, or invalid characters in it }
+      begin
+        AppDataCore.LogError('CopyFile: invalid path "'+ SourceName+ '" or "'+ DestName+ '". '+ E.Message);
+        Result:= FALSE;
+      end;
+    on E: ENotSupportedException do                                                                 { A colon in the wrong place of the path }
+      begin
+        AppDataCore.LogError('CopyFile: invalid path "'+ SourceName+ '" or "'+ DestName+ '". '+ E.Message);
+        Result:= FALSE;
+      end;
+  END;
 end;
 
 
@@ -3350,7 +3380,8 @@ end;
   Returns a TStringList that the CALLER MUST FREE.
   Includes hidden/system files.
   Works with UNC paths.
-  Skips paths longer than MAXPATH to avoid EPathTooLongException.
+  Raises EFolderPathTooLong when aFolder has MAXPATH or more characters.
+  Skips a subfolder longer than MAXPATH, with a warning in the log, to avoid EPathTooLongException.
   Based on code from Marco Cantu Delphi 2010 HandBook. }
 function ListFilesOf(CONST aFolder, FileType: string; CONST ReturnFullPath, DigSubdirectories: Boolean; ExcludeFolders: TStrings= nil): TStringList;
 VAR
@@ -3374,10 +3405,6 @@ VAR
             EXIT(FALSE);
           end;
 
-    // Long paths will raise an EPathTooLongexception exception, so we simply don't process those folders
-    if Length(aFolder) > MAXPATH
-    then EXIT;
-
     FileList:= TDirectory.GetFiles (aFolder, Predicate);
     for strFile in FileList DO
      if strFile<> ''         { Bug somewhere here: it returns two empty entries ('') here. Maybe the root folder?  }
@@ -3399,7 +3426,7 @@ VAR
 begin
  { We need this in order to prevent the EPathTooLongexception (reported by some users) }
  if aFolder.Length >= MAXPATH
- then RAISE Exception.Create('Path is longer than '+ IntToStr(MAXPATH)+ ' characters!');
+ then RAISE EFolderPathTooLong.Create('Path is longer than '+ IntToStr(MAXPATH)+ ' characters!');
 
  if NOT System.IOUtils.TDirectory.Exists (aFolder)
  then RAISE exception.Create('Folder does not exist! '+ CRLFw+ aFolder);
@@ -3420,8 +3447,11 @@ begin
        if IsExcluded(s)
        then
        else
-         if LightCore.IO.DirectoryExists(s)  { This solves the problem caused by broken 'Symbolic Link' folders }
-         then ListFiles(s);
+         if Length(s) > MAXPATH     { Skipped: TDirectory.GetFiles raises EPathTooLongException from MAXPATH characters on Windows before 10.0.14393 (TDirectory.InternalCheckDirPathParam) }
+         then AppDataCore.LogWarn('ListFilesOf: folder skipped, its path is longer than '+ IntToStr(MAXPATH)+ ' characters: '+ s)
+         else
+           if LightCore.IO.DirectoryExists(s)  { This solves the problem caused by broken 'Symbolic Link' folders }
+           then ListFiles(s);
     end;
 
    { Remove full path }
