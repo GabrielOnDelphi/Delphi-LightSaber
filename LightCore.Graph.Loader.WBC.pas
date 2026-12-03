@@ -112,6 +112,9 @@ TYPE
 
 IMPLEMENTATION
 
+USES
+  {$IFDEF MSWINDOWS} Winapi.Windows, {$ENDIF}    { Lets the compiler inline AnsiSameStr (H2443) }
+  LightCore.AppData;
 
 
 
@@ -160,7 +163,11 @@ VAR
    Res: Boolean;
 begin
  Clear;
- Assert(FileExists(FullFileName), 'File not found: '+ FullFileName);
+ if NOT FileExists(FullFileName) then
+  begin
+   AppDataCore.LogError('TWbcObj.LoadFromFile: file not found: '+ FullFileName);
+   EXIT(FALSE);
+  end;
  FFileName:= FullFileName;
 
  TRY
