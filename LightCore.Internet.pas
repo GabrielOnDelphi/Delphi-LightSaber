@@ -773,14 +773,17 @@ end;
     4. ShortUrl starts with '?' - replaces the query and fragment of MainUrl
     5. ShortUrl starts with '#' - replaces the fragment of MainUrl
     6. ShortUrl is relative - appended to the folder of MainUrl
+  In cases 3 and 6 the dot segments ('./', '../') are removed from the path, as RFC 3986 (section 5.2.2) says.
 
   Examples (MainUrl = 'www.dnabaser.com/tools/'):
     'download/'       -> 'www.dnabaser.com/tools/download/'
+    '../img/a.png'    -> 'www.dnabaser.com/img/a.png'
     '/images/logo.png'-> 'www.dnabaser.com/images/logo.png'
     'http://other.com'-> 'http://other.com' }
 function ExpandURL(CONST ShortUrl, MainUrl: string): string;
 VAR
    i: Integer;
+   Domain: string;
 begin
   Assert(ShortUrl <> '', 'ExpandURL: ShortUrl is empty');
 
@@ -795,7 +798,7 @@ begin
    end;
 
   case ShortUrl[1] of
-    '/': Result:= UrlExtractProtAndDomain(MainUrl) + ShortUrl;    { Root-relative: append to domain }
+    '/': Result:= UrlExtractProtAndDomain(MainUrl) + ColapseUrlDots(ShortUrl);    { Root-relative: append to domain }
     '?': Result:= cutQueryAndFragment(MainUrl) + ShortUrl;
     '#': begin
           i:= Pos('#', MainUrl);
@@ -804,7 +807,11 @@ begin
           else Result:= MainUrl + ShortUrl;
          end;
   else
-    Result:= TrailLinuxPath(UrlExtractFilePath(cutQueryAndFragment(MainUrl))) + ShortUrl;  { Path-relative: append to the folder of MainUrl }
+    begin
+      Result:= TrailLinuxPath(UrlExtractFilePath(cutQueryAndFragment(MainUrl))) + ShortUrl;  { Path-relative: append to the folder of MainUrl }
+      Domain:= UrlExtractProtAndDomain(Result);
+      Result:= Domain + ColapseUrlDots(System.Copy(Result, Length(Domain)+ 1, MaxInt));   { When MainUrl has a host, the rest starts with '/', so a '..' cannot climb above the host }
+    end;
   end;
 end;
 
