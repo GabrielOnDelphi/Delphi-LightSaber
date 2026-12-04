@@ -19,6 +19,8 @@
    AppData.RunningHome=TRUE, which is FALSE on customer Android devices. Truly blocking
    user prompts under Android need a redesign (callback-based UX) and are outside this
    unit's scope.
+
+   Unattended: when TAppDataCore.Unattended is TRUE, no dialog is shown and MessageYesNo returns FALSE.
 =============================================================================================================}
 
 INTERFACE
@@ -50,12 +52,15 @@ function  MessageYesNo      (CONST MessageText: string; CONST Caption: string= '
 
 
 IMPLEMENTATION
-USES LightCore, LightCore.Time;
+USES LightCore, LightCore.Time, LightCore.AppData;
 
 
 // Note: FMX.DialogService.ShowMessage exists but doesn't support icons.
 procedure GenericMessage(CONST MessageText: string; CONST Caption: string= ''; DlgType: TMsgDlgType= TMsgDlgType.mtCustom);
 begin
+  if TAppDataCore.Unattended
+  then EXIT;   // Nobody at the keyboard: a modal dialog would wait for ever
+
   // FMX.DialogService.MessageDlg primarily uses the first parameter for message text.
   // Native dialogs might use it for the title too.
   VAR CombinedMsg := Caption + CRLF+ CRLF+ MessageText;
@@ -105,6 +110,9 @@ end;
   Android: returns FALSE without prompting — see header. }
 function MessageYesNo(CONST MessageText: string; CONST Caption: string= ''): boolean;
 begin
+  if TAppDataCore.Unattended
+  then EXIT(FALSE);   // Nobody at the keyboard: the safe answer is No
+
   {$IFDEF ANDROID}
   Result:= FALSE;
   {$ELSE}
