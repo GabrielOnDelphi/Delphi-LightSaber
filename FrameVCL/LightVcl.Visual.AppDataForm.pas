@@ -296,6 +296,10 @@ VAR
 begin
   if (AForm = NIL) OR NOT AForm.HandleAllocated then EXIT;
 
+  { Never place a form that is itself TOPMOST (the program set "stay on top" in FormPostInitialize).
+    SetWindowPos with a non-topmost window as hWndInsertAfter removes WS_EX_TOPMOST from our form: measured in Pixel Ruler, topmost FALSE with the AUTOPILOT define, TRUE without it. }
+  if (GetWindowLong(AForm.Handle, GWL_EXSTYLE) AND WS_EX_TOPMOST) <> 0 then EXIT;
+
   { Never place while a debugger runs the program.
     F9 starts the program under the IDE debugger, and the foreground window is then the IDE itself, so the placement put the program BEHIND the IDE: Gabriel saw only a taskbar button on 2026-10-06 (Debug build, maximized IDE).
     Ctrl+Shift+F9 (Run Without Debugging) attaches no debugger, so there the window is still placed beneath the IDE - Gabriel accepted that. }
