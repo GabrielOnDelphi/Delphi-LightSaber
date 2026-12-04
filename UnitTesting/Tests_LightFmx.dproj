@@ -167,6 +167,7 @@
         <DCCReference Include="Test.LightFmx.Common.AppData.Form.pas"/>
         <DCCReference Include="Test.LightFmx.Visual.SvgFlatButton.pas"/>
         <DCCReference Include="Test.LightFmx.Common.Dialogs.pas"/>
+        <DCCReference Include="Test.LightFmx.Common.DialogsBlocking.pas"/>
         <DCCReference Include="Test.LightFmx.Visual.AutoSizeBoxImg.pas"/>
         <DCCReference Include="..\LightCore.AppData.pas"/>
         <DCCReference Include="..\LightCore.IO.pas"/>
@@ -176,6 +177,7 @@
         <DCCReference Include="..\FrameFMX\LightFmx.Common.Styles.pas"/>
         <DCCReference Include="..\FrameFMX\LightFmx.Common.Screen.pas"/>
         <DCCReference Include="..\FrameFMX\LightFmx.Common.Dialogs.pas"/>
+        <DCCReference Include="..\FrameFMX\LightFmx.Common.DialogsBlocking.pas"/>
         <DCCReference Include="..\FrameFMX\LightFmx.Common.Graph.pas"/>
         <DCCReference Include="..\FrameFMX\LightFmx.Common.LogFilter.pas"/>
         <DCCReference Include="..\FrameFMX\LightFmx.Common.LogViewer.pas"/>
