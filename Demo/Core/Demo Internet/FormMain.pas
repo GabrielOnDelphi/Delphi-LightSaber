@@ -244,7 +244,7 @@ begin
  FreeAndNil(myDownload);
 
  c:= GetTickCount;
- myDownload:=LightCore.Download.Thread.TWinInetObj.Create(TRUE);  { You can't restart a thread once it is finished/terminated. https://stackoverflow.com/questions/6719949/restart-delphi-tthread-that-lives-the-entire-app-lifetime }
+ myDownload:=LightCore.Download.Thread.TWinInetObj.Create;  { Created suspended. You can't restart a thread once it is finished/terminated. https://stackoverflow.com/questions/6719949/restart-delphi-tthread-that-lives-the-entire-app-lifetime }
  myDownload.OnDownloadDone:= OnDownloadDone;  // WARNING! THIS IS CALLED EVEN IF THE DOWNLOAD FAILS!
  myDownload.UserAgent:= 'IEXPLORE';
  myDownload.Referer:= '';
