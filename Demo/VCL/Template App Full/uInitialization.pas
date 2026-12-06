@@ -31,7 +31,10 @@ USES
 
 
 procedure LateInitialization;
+VAR LicenceStatus: string;                 { Shown in the final caption of the main form. Empty while the licence is in force }
 begin
+  LicenceStatus:= '';
+
   { Add your brand here (optional) }
   AppData.CompanyName    := 'BuyTime Ltd';
   AppData.ProductHome    := 'https://GabrielMoraru.com';
@@ -58,8 +61,10 @@ begin
   MainForm.Proteus.DefaultKey   := MainForm.Proteus.GenerateTrialKey(3, 'TrialEdition');
   MainForm.Proteus.Initialize;
 
-  if MainForm.Proteus.CurCertif.Demo
-  then MainForm.MainFormCaption('Trial expired!');
+  if MainForm.Proteus.CurCertif.Demo then
+    if MainForm.Proteus.CurCertif.IsTrial
+    then LicenceStatus:= 'Trial expired!'
+    else LicenceStatus:= 'Licence expired!';     { A paid licence (Rent key) that ended, or an uninstalled one }
   {$ENDIF}
 
   { Splash screen }
@@ -120,7 +125,7 @@ begin
   MainForm.FontSizeChanged;
   Winapi.ShellApi.DragAcceptFiles(MainForm.Handle, True);     // Accept the dropped files from Windows Explorer
   Application.OnHint:= MainForm.CanShowHint;
-  MainForm.MainFormCaption('');
+  MainForm.MainFormCaption(LicenceStatus);   { The captions above are progress messages. The final one keeps the licence status readable }
 end;
 
 
