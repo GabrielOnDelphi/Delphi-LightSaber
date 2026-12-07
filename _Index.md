@@ -157,7 +157,7 @@ procedure LogFile_Add (s: string); { Write in Log }
 function GenerateCompilerReport: string;
 ```
 
-## LightCore.Download (6)
+## LightCore.Download (7)
 
 ```pascal
 procedure Reset; // Load default values in these fields
@@ -166,6 +166,7 @@ function DownloadToStream(CONST URL: string; OUT ErrorMsg: string; CustomHeaders
 function DownloadAsString(CONST URL: string; OUT ErrorMsg: string; CustomHeaders: TNetHeaders = nil; HttpOptions: PHttpOptions = NIL): string; overload;
 function DownloadAsString(CONST URL: string): string; overload;
 function DownloadImageToFile(CONST URL, LocalPath: string; OUT DownloadedSize: Int64): Boolean;
+function IsHtmlPageFile(CONST FileName: string): Boolean; { TRUE if the file starts like an HTML page (looks at the first 1 KB only). Raises if the file cannot be opened. }
 ```
 
 ## LightCore.Download.Thread (4)
@@ -299,8 +300,8 @@ procedure Convert(Res: TResizeOpp_; FT: TFillType_); { Convert from old BioniX v
 ## LightCore.Graphics (2)
 
 ```pascal
-function DetectGraphFormatBySig(CONST FileName: string): string; { Returns canonical extension ('.jpg', '.png', '.gif', '.bmp', '.pdf', '.tif', '.webp', '.jp2', '.wb1', '.RainDrop') or '' on unknown/error. }
-function DetectGraphSignature (CONST FileName: string): Integer; { Legacy integer code. 0=unknown (incl. PDF/TIFF/WEBP not in legacy range), 1=BMP, 2=PNG, 3=GIF, 4=JPG, 5=JP2, 6=WB1, 7=RainDrop. }
+function DetectGraphFormatBySig(CONST FileName: string): string; { Returns canonical extension ('.jpg', '.png', '.gif', '.bmp', '.pdf', '.tif', '.webp', '.jp2', '.wb1', '.RainDrop') or '' on unknown format or missing file. Raises (and logs nothing) if the file exists but cannot be read. }
+function DetectGraphSignature (CONST FileName: string): Integer; { Legacy integer code. 0=unknown (incl. PDF/TIFF/WEBP not in legacy range), 1=BMP, 2=PNG, 3=GIF, 4=JPG, 5=JP2, 6=WB1, 7=RainDrop. Raises like DetectGraphFormatBySig. }
 ```
 
 ## LightCore.GuiSettings (3)
@@ -4408,4 +4409,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3194 public routines across 241 units._
+_3195 public routines across 241 units._
