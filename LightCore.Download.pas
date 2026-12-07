@@ -1,7 +1,7 @@
 UNIT LightCore.Download;
 
 {-------------------------------------------------------------------------------------------------------------
-   2026.07.07
+   2026.12.07
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    DOWNLOADS A FILE FROM THE INTERNET
@@ -67,12 +67,13 @@ function  DownloadAsString(CONST URL: string): string; overload;
 
 
 function DownloadImageToFile(CONST URL, LocalPath: string; OUT DownloadedSize: Int64): Boolean;
+function IsHtmlPageFile(CONST FileName: string): Boolean;    { TRUE if the file starts like an HTML page (looks at the first 1 KB only). Raises if the file cannot be opened. }
 
 
 IMPLEMENTATION
 
 USES
-  LightCore, LightCore.IO, LightCore.TextFile, LightCore.AppData, LightCore.Types;
+  LightCore, LightCore.IO, LightCore.TextFile, LightCore.AppData, LightCore.LogTypes, LightCore.Types;
 
 
 procedure RHttpOptions.Reset;
@@ -219,11 +220,69 @@ begin
 end;
 
 
+CONST
+  HTML_HEAD_SIZE = 1024;   { How many bytes IsHtmlPageFile reads from the start of the file }
+
+
+{ TRUE if the file is an HTML page: after an optional UTF-8 BOM (EF BB BF) and white space, the first byte is '<',
+  and the first HTML_HEAD_SIZE bytes hold '<html' or '<!doctype html' (any case).
+  Size does not matter: some servers answer a dead image URL with their whole home page and HTTP 200.
+  It compares bytes, so a binary file (JPEG, PNG) never goes through a text decoder. }
+function IsHtmlPageFile(CONST FileName: string): Boolean;
+VAR
+  Stream: TFileStream;
+  Head: TBytes;
+  Count, i: Integer;
+  HeadText: string;
+begin
+  Stream:= TFileStream.Create(FileName, fmOpenRead OR fmShareDenyWrite);
+  try
+    if Stream.Size < HTML_HEAD_SIZE
+    then Count:= Stream.Size
+    else Count:= HTML_HEAD_SIZE;
+    SetLength(Head, Count);
+    if Count > 0
+    then Stream.ReadBuffer(Head[0], Count);
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  { # Skip the BOM and the white space before the first tag }
+  i:= 0;
+  if (Count >= 3) AND (Head[0] = $EF) AND (Head[1] = $BB) AND (Head[2] = $BF)
+  then i:= 3;
+  while (i < Count) AND (Head[i] in [9, 10, 13, 32]) do
+    Inc(i);
+  if (i >= Count) OR (Head[i] <> Ord('<'))
+  then EXIT(FALSE);
+
+  { # Look for the tags. One Char per byte: the tags are plain ASCII }
+  SetLength(HeadText, Count);
+  for i:= 0 to Count-1 do
+    HeadText[i+1]:= Char(Head[i]);
+  HeadText:= LowerCase(HeadText);
+  Result:= (Pos('<html', HeadText) > 0) OR (Pos('<!doctype html', HeadText) > 0);
+end;
+
+
+{ The older, looser test for a small file: the HTML tags may sit anywhere in the text }
+function containsHtmlTags(CONST FileContent: string): Boolean;
+begin
+  Result:= (  (PosInsensitive('<html', FileContent) > 0)
+          AND (PosInsensitive('<body', FileContent) > 0))
+        OR (PosInsensitive('<!doctype ', FileContent) > 0)
+        OR (PosInsensitive('<meta name', FileContent) > 0);
+end;
+
+
 {--------------------------------------------------------------------------------------------------
    Validates the downloaded file:
      - Rejects files smaller than 500 bytes
-     - Detects HTML 404 pages disguised as downloadable files
+     - Detects HTML 404 pages disguised as downloadable files:
+         any size:     the file starts like an HTML page (IsHtmlPageFile)
+         under 25 KB:  the HTML tags appear anywhere in the file (containsHtmlTags)
    DownloadedSize is set to the file size on success, -1 on failure.
+   A rejected file is deleted.
 --------------------------------------------------------------------------------------------------}
 function DownloadImageToFile(CONST URL, LocalPath: string; OUT DownloadedSize: Int64): Boolean;
 VAR
@@ -246,15 +305,12 @@ begin
        end
      else
        begin
-         { Some websites return a downloadable 404 page that looks like HTML. }
-         VAR FileContent:= StringFromFile(LocalPath);
-         if (DownloadedSize < 25*KB)
-         AND ( (  (PosInsensitive('<html', FileContent) > 0)
-              AND (PosInsensitive('<body', FileContent) > 0))
-             OR (PosInsensitive('<!doctype ', FileContent) > 0)
-             OR (PosInsensitive('<meta name', FileContent) > 0) ) then
+         { Some websites return a downloadable 404 page that looks like HTML. The whole file is read only when it is small.
+           laNever: a page instead of an image is a fault of the website, so the log window stays closed. }
+         if IsHtmlPageFile(LocalPath)
+         OR ((DownloadedSize < 25*KB) AND containsHtmlTags(StringFromFile(LocalPath))) then
            begin
-             AppDataCore.LogWarn('Received HTML file from server instead of image file: '+ URL);
+             AppDataCore.LogWarn('Received HTML file from server instead of image file: '+ URL, laNever);
              Result:= FALSE;
            end;
        end;
@@ -266,7 +322,8 @@ begin
        end;
    end
  else
-   AppDataCore.LogWarn('Failed to download: '+ URL);
+   { laNever: a dead picture URL (404, no Internet) is not a fault of the program, so the log window stays closed. }
+   AppDataCore.LogWarn('Failed to download: '+ URL, laNever);
 end;
 
 
