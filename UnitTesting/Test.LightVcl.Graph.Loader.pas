@@ -204,6 +204,13 @@ type
 
     [Test]
     procedure TestLoadEMF_CorruptFile_ReturnsNil;
+
+    { Log level of a load failure }
+    [Test]
+    procedure TestLoadGraph_HtmlNamedJpg_LogsWarningWithoutPopUp;
+
+    [Test]
+    procedure TestLoadGraph_LockedFile_LogsError;
   end;
 
 implementation
@@ -215,10 +222,29 @@ uses
   CCR.Exif,
   LightCore.Graphics,
   LightVcl.Graph.Loader,
+  LightCore.AppData, LightCore.LogRam, LightCore.LogTypes,
   Test.RunFolder;
 
 CONST
   RunPrefix = 'TestVclGraphLoader';
+
+TYPE
+  { Counts the pop-up requests of AppDataCore.RamLog. Registered last, so it is the newest observer: the one PopUpWindow calls, and no real log window opens }
+  TLoaderPopUpCounter = class(TInterfacedObject, ILogObserver)
+  public
+    PopUps: Integer;
+    procedure Populate;
+    procedure PopUpWindow;
+  end;
+
+procedure TLoaderPopUpCounter.Populate;
+begin
+end;
+
+procedure TLoaderPopUpCounter.PopUpWindow;
+begin
+  Inc(PopUps);
+end;
 
 
 procedure TTestGraphLoader.Setup;
@@ -1467,6 +1493,95 @@ begin
   FINALLY
     FreeAndNil(Bmp);
   END;
+end;
+
+
+
+
+{ Log level of a load failure }
+
+{ A web page saved as .jpg (a soft 404 from a wallpaper site) is the user's data, not a fault of the program:
+  one warning line, and the log window does not pop up although ShowLogOnError is TRUE }
+procedure TTestGraphLoader.TestLoadGraph_HtmlNamedJpg_LogsWarningWithoutPopUp;
+VAR
+  Counter: TLoaderPopUpCounter;
+  CounterRef: ILogObserver;
+  OldShow, GotBitmap: Boolean;
+  WarnsBefore, ErrorsBefore: Integer;
+  HtmlFile: string;
+  Bmp: TBitmap;
+begin
+  Assert.IsNotNull(AppDataCore, 'Precondition: the runner created AppDataCore');
+  Assert.IsNotNull(AppDataCore.RamLog, 'Precondition: AppDataCore has its log');
+
+  HtmlFile:= TPath.Combine(FTempDir, 'soft404.jpg');
+  TFile.WriteAllText(HtmlFile, '<!DOCTYPE html>'#13#10'<html lang="en"><head><title>HD Wallpapers</title></head>'#13#10
+                             + '<body><p>' + StringOfChar('x', 30000) + '</p></body></html>', TEncoding.ASCII);
+
+  Counter:= TLoaderPopUpCounter.Create;
+  CounterRef:= Counter;
+  OldShow:= AppDataCore.ShowLogOnError;
+  AppDataCore.RamLog.RegisterLogObserver(CounterRef);
+  try
+    AppDataCore.ShowLogOnError:= TRUE;
+    WarnsBefore := AppDataCore.RamLog.Count(TRUE, lvWarnings);   { Warnings and errors }
+    ErrorsBefore:= AppDataCore.RamLog.Count(TRUE, lvErrors);
+
+    Bmp:= LoadGraph(HtmlFile);
+    GotBitmap:= Bmp <> NIL;
+    FreeAndNil(Bmp);
+
+    Assert.IsFalse(GotBitmap, 'An HTML page is not an image');
+    Assert.AreEqual(WarnsBefore+ 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'One line at warning level or above');
+    Assert.AreEqual(ErrorsBefore, AppDataCore.RamLog.Count(TRUE, lvErrors), 'A file that is not an image must not log an error');
+    Assert.AreEqual(0, Counter.PopUps, 'A file that is not an image must not pop up the log window');
+  finally
+    AppDataCore.RamLog.UnregisterLogObserver(CounterRef);
+    AppDataCore.ShowLogOnError:= OldShow;
+  end;
+end;
+
+
+{ Control: a file that cannot be opened (another handle holds it with no sharing) is a real I/O failure and stays an error }
+procedure TTestGraphLoader.TestLoadGraph_LockedFile_LogsError;
+VAR
+  Counter: TLoaderPopUpCounter;
+  CounterRef: ILogObserver;
+  OldShow, GotBitmap: Boolean;
+  ErrorsBefore, WarnsBefore: Integer;
+  Lock: TFileStream;
+  Bmp: TBitmap;
+begin
+  Assert.IsNotNull(AppDataCore, 'Precondition: the runner created AppDataCore');
+  CreateTempBmpFile;
+
+  Counter:= TLoaderPopUpCounter.Create;
+  CounterRef:= Counter;
+  OldShow:= AppDataCore.ShowLogOnError;
+  AppDataCore.RamLog.RegisterLogObserver(CounterRef);
+  try
+    AppDataCore.ShowLogOnError:= TRUE;
+    ErrorsBefore:= AppDataCore.RamLog.Count(TRUE, lvErrors);
+    WarnsBefore := AppDataCore.RamLog.Count(TRUE, lvWarnings);   { Warnings and errors }
+
+    Lock:= TFileStream.Create(FTempBmpFile, fmOpenReadWrite OR fmShareExclusive);
+    TRY
+      Bmp:= LoadGraph(FTempBmpFile);
+      GotBitmap:= Bmp <> NIL;
+      FreeAndNil(Bmp);
+    FINALLY
+      FreeAndNil(Lock);
+    END;
+
+    Assert.IsFalse(GotBitmap, 'A locked file gives NIL');
+    { Exactly one: DetectGraphFormatBySig (LightCore.Graphics) only raises; LoadGraph catches the exception and logs it }
+    Assert.AreEqual(ErrorsBefore+ 1, AppDataCore.RamLog.Count(TRUE, lvErrors), 'A locked file must log exactly one error');
+    Assert.AreEqual(WarnsBefore+ 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'A locked file must log one line at warning level or above: the error, no warning');
+    Assert.IsTrue(Counter.PopUps > 0, 'An error pops up the log window when ShowLogOnError is TRUE');
+  finally
+    AppDataCore.RamLog.UnregisterLogObserver(CounterRef);
+    AppDataCore.ShowLogOnError:= OldShow;
+  end;
 end;
 
 
