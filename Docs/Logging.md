@@ -196,6 +196,8 @@ procedure AddImpo    (CONST Msg: string);
 procedure AddWarn    (CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop = laAuto);  // laAuto: pops the window when ShowOnError is TRUE
 procedure AddError   (CONST Msg: string; Bold: Boolean = FALSE; PopUp: TLogAutoPop = laAuto);  // laNever: never pops the window (ShowOnError ignored)
 // laNever is for code that shows its own message box about the same failure: one window, never two.
+// Second use: a broken or missing picture from a file or a website is not a fault of the program.
+// LoadGraph (a file that is not a valid image) and DownloadImageToFile (the server sent an HTML page instead of an image, or the download failed: 404, no Internet) log a warning with laNever.
 // TAppDataCore.LogWarn / LogError take the same PopUp parameter; MessageErrorLog (VCL and FMX) uses LogError(..., laNever).
 // TLogAutoPop is declared in LightCore.LogTypes.pas.
 
