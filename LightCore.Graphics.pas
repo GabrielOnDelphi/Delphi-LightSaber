@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.Graphics;
 
 {=============================================================================================================
-   2026.04.25
+   2026.12.07
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   RTL-only graphics utilities. No VCL/FMX dependencies — safe to use from any platform layer.
@@ -20,12 +20,12 @@ INTERFACE
 
 USES
    System.SysUtils, System.Classes,
-   LightCore.IO, LightCore.AppData;
+   LightCore.IO;
 
 
 
-function DetectGraphFormatBySig(CONST FileName: string): string;        { Returns canonical extension ('.jpg', '.png', '.gif', '.bmp', '.pdf', '.tif', '.webp', '.jp2', '.wb1', '.RainDrop') or '' on unknown/error. }
-function DetectGraphSignature  (CONST FileName: string): Integer;       { Legacy integer code. 0=unknown (incl. PDF/TIFF/WEBP not in legacy range), 1=BMP, 2=PNG, 3=GIF, 4=JPG, 5=JP2, 6=WB1, 7=RainDrop. }
+function DetectGraphFormatBySig(CONST FileName: string): string;        { Returns canonical extension ('.jpg', '.png', '.gif', '.bmp', '.pdf', '.tif', '.webp', '.jp2', '.wb1', '.RainDrop') or '' on unknown format or missing file. Raises (and logs nothing) if the file exists but cannot be read. }
+function DetectGraphSignature  (CONST FileName: string): Integer;       { Legacy integer code. 0=unknown (incl. PDF/TIFF/WEBP not in legacy range), 1=BMP, 2=PNG, 3=GIF, 4=JPG, 5=JP2, 6=WB1, 7=RainDrop. Raises like DetectGraphFormatBySig. }
 
 
 IMPLEMENTATION
@@ -40,21 +40,13 @@ begin
   Result:= '';
   if NOT FileExists(FileName) then EXIT;
 
-  { Magic-byte detection. }
-  FS:= NIL;
+  { Magic-byte detection.
+    An I/O failure (locked file, no access) raises and is not logged here: the caller must distinguish it from "unknown format", and the caller logs it (LoadGraph does). }
+  FS:= TFileStream.Create(FileName, fmOpenRead OR fmShareDenyNone);
   TRY
-    TRY
-      FS:= TFileStream.Create(FileName, fmOpenRead OR fmShareDenyNone);
-      BytesRead:= FS.Read(Buf, SizeOf(Buf));
-    FINALLY
-      FreeAndNil(FS);
-    END;
-  EXCEPT
-    on E: Exception do
-      begin
-        TAppDataCore.LogError(E.ClassName + ': ' + E.Message + ' - ' + FileName);
-        RAISE;   // never swallow: caller must distinguish I/O failure from "unknown format"
-      end;
+    BytesRead:= FS.Read(Buf, SizeOf(Buf));
+  FINALLY
+    FreeAndNil(FS);
   END;
 
   if BytesRead < 4 then
