@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Graph.Loader;
 
 {=============================================================================================================
-   2026.12.03
+   2026.12.07
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Helps you load common file formats (GIF, JPG, BMP, PNG, WB1, RainDrop, JPG2K) from disk.
@@ -104,7 +104,7 @@ USES
    FastJpegDecHelper,
    LightVcl.Graph.Resize, LightCore.Graph.Loader.Resolution, LightVcl.Graph.UtilGray,
    LightVcl.Graph.Loader.WB1, LightVcl.Graph.RainShelter, LightCore.IO, LightCore.Graphics, LightVcl.Common.IO, LightVcl.Graph.FX.Rotate,
-   LightCore.AppData, LightVcl.Graph.GrabAviFrame, LightVcl.Graph.Bitmap;
+   LightCore.AppData, LightCore.LogTypes, LightVcl.Graph.GrabAviFrame, LightVcl.Graph.Bitmap;
 
 
 
@@ -121,7 +121,20 @@ USES
       The errors seen most often are EInvalidGraphic (JPEG error #53) and EReadError (Stream read error).
   A caller that prefers NIL to an exception must test FileExists itself first. TBkgImgLoader.ProcessFile
   (LightVcl.Graph.Loader.Thread.pas) does exactly that.
+
+  The log line of a BAD file (logLoadFailure):
+    * The file is not a valid image (EInvalidGraphic and its descendants: the WIC decoder, EJPEG, GIFException)
+      -> a warning that never pops up the log window. A web page saved as .jpg is the user's data, not a fault of the program.
+    * Anything else (locked file, no access, out of memory) -> an error, which pops up the log window when ShowLogOnError is TRUE.
 -------------------------------------------------------------------------------------------------------------}
+
+
+procedure logLoadFailure(E: Exception; CONST FileName: string);
+begin
+  if E is EInvalidGraphic
+  then AppDataCore.LogWarn (E.ClassName+': '+ E.Message + ' - '+ FileName, laNever)
+  else AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+end;
 
 
 
@@ -159,7 +172,7 @@ begin
         on E: Exception do
          begin
           { Don't crash on invalid images. Show the problem in log }
-          AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+          logLoadFailure(E, FileName);
           EXIT(NIL);
          end;
       END;
@@ -170,7 +183,7 @@ begin
       EXCEPT
         on E: Exception do
          begin
-          AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+          logLoadFailure(E, FileName);
           FreeAndNil(Result);
          end;
       END;
@@ -203,7 +216,7 @@ begin
    on E: Exception do     //todo 1: trap only specific exceptions
     begin
      FreeAndNil(Result);
-     AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+     logLoadFailure(E, FileName);
     end;
  END;
 end;
@@ -240,7 +253,7 @@ begin
   EXCEPT
    on E: Exception do
     begin
-     AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+     logLoadFailure(E, FileName);
      EXIT(NIL);       { Do not crash on failure }
     end;
   END;
@@ -315,7 +328,7 @@ begin
    on E: Exception do
     begin
      { A file that exists but cannot be read (locked, no access): log and return NIL, as the first overload does }
-     AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+     logLoadFailure(E, FileName);
      EXIT(NIL);
     end;
  END;
@@ -351,7 +364,7 @@ begin
   EXCEPT
     on E: Exception do
      begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
      end;
   END;
@@ -440,7 +453,7 @@ begin
  EXCEPT
    on E: Exception do     //todo 1: trap only specific exceptions
     begin
-     AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+     logLoadFailure(E, FileName);
      FreeAndNil(Result);    { Don't crash on invalid images }
     end;
  end;
@@ -523,7 +536,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        EXIT(NIL);
       end;
    END;
@@ -552,7 +565,7 @@ begin
    EXCEPT
      on E: Exception do      { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
       end;
    END;
@@ -663,7 +676,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(JPG);
        EXIT(NIL);
       end;
@@ -682,7 +695,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
       end;
    end;
@@ -714,7 +727,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(JP2);
        EXIT(NIL);
       end;
@@ -730,7 +743,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
       end;
    end;
@@ -807,7 +820,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(GIF);
        EXIT(NIL);
       end;
@@ -826,7 +839,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
       end;
    end;
@@ -861,7 +874,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(PNG);
        EXIT(NIL);
       end;
@@ -878,7 +891,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
       end;
    end;
@@ -911,7 +924,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result_);
       end;
    END;
@@ -938,7 +951,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
        EXIT(NIL);
       end;
@@ -965,7 +978,7 @@ begin
     EXCEPT
       on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
        begin
-        AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+        logLoadFailure(E, FileName);
         EXIT(NIL);
        end;
     END;
@@ -987,7 +1000,7 @@ begin
     EXCEPT
       on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
        begin
-        AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+        logLoadFailure(E, FileName);
         FreeAndNil(Result);
        end;
     END;
@@ -1012,7 +1025,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(WB1);
        EXIT(NIL);
       end;
@@ -1029,7 +1042,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
       end;
    end;
@@ -1055,7 +1068,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(ICO1);
        EXIT(NIL);
       end;
@@ -1079,7 +1092,7 @@ begin
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
-       AppDataCore.LogError(E.ClassName+': '+ E.Message + ' - '+ FileName);
+       logLoadFailure(E, FileName);
        FreeAndNil(Result);
       end;
    end;
