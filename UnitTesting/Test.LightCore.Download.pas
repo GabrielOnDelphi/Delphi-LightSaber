@@ -1,7 +1,7 @@
 unit Test.LightCore.Download;
 
 {=============================================================================================================
-   2026.10.07
+   2026.12.07
    Unit tests for LightCore.Download.pas
    Tests HTTP download functionality
 
@@ -38,7 +38,9 @@ TYPE
     procedure Serve;
     procedure AnswerClient(Client: TSocket);
   public
-    constructor Create(CONST Body: string);
+    constructor Create(CONST Body: string); overload;
+    constructor Create(CONST Body: TBytes); overload;   { Raw bytes, sent as they are: for binary bodies such as a JPEG }
+    constructor Create(CONST Body: TBytes; CONST StatusLine: string); overload;   { StatusLine example: 'HTTP/1.1 404 Not Found' }
     destructor Destroy; override;
     function  Url(CONST Path: string = '/'): string;
     procedure Stop;                                  { Raises if the server thread died on an exception }
@@ -93,28 +95,139 @@ TYPE
 
     [Test]
     procedure TestDownloadAsString_SimpleOverload_InvalidUrl;
+
+    { DownloadImageToFile: a soft 404 (an HTML page sent with HTTP 200) must be rejected at any size }
+    [Test]
+    procedure TestDownloadImage_HtmlPageOver25KB_Rejected;
+
+    [Test]
+    procedure TestDownloadImage_HtmlPageWithBomOver25KB_Rejected;
+
+    [Test]
+    procedure TestDownloadImage_HtmlPageUnder25KB_Rejected;
+
+    [Test]
+    procedure TestDownloadImage_JpegOver25KB_Accepted;
+
+    [Test]
+    procedure TestDownloadImage_HtmlPage_LogsWarningWithoutPopUp;
+
+    [Test]
+    procedure TestDownloadImage_Http404_LogsWarningWithoutPopUp;
+
+    { IsHtmlPageFile }
+    [Test]
+    procedure TestIsHtmlPageFile_SvgIsNotHtml;
+
+    [Test]
+    procedure TestIsHtmlPageFile_TextBeforeFirstTag;
+
+    [Test]
+    procedure TestIsHtmlPageFile_EmptyFile;
   end;
 
 implementation
 
 USES
+  LightCore.AppData, LightCore.LogRam, LightCore.LogTypes,
   Test.RunFolder;
 
 CONST
   RunPrefix = 'TestLcDownload';
+
+  { The size of the home page hdwallpapers.in sends with HTTP 200 for a dead image URL (BioniX T408) }
+  SOFT404_PAGE_SIZE = 31611;
+
+
+TYPE
+  { Counts the pop-up requests of AppDataCore.RamLog. Registered last, so it is the newest observer: the one PopUpWindow calls, and no real log window opens }
+  TDownloadPopUpCounter = class(TInterfacedObject, ILogObserver)
+  public
+    PopUps: Integer;
+    procedure Populate;
+    procedure PopUpWindow;
+  end;
+
+procedure TDownloadPopUpCounter.Populate;
+begin
+end;
+
+procedure TDownloadPopUpCounter.PopUpWindow;
+begin
+  Inc(PopUps);
+end;
+
+
+{ An HTML page of exactly Size bytes: Prefix, then a home-page head, then filler, then the closing tags }
+function makeHtmlPage(CONST Prefix: TBytes; CONST TagLine: string; Size: Integer): TBytes;
+VAR
+  Head, Tail, Filler: TBytes;
+begin
+  Head:= Prefix + TEncoding.ASCII.GetBytes(TagLine + #13#10'<head><title>HD Wallpapers | Ultra HD 4K Wallpapers</title></head>'#13#10'<body>'#13#10);
+  Tail:= TEncoding.ASCII.GetBytes(#13#10'</body>'#13#10'</html>'#13#10);
+  Assert.IsTrue(Size > Length(Head) + Length(Tail), 'makeHtmlPage: Size too small');
+  SetLength(Filler, Size - Length(Head) - Length(Tail));
+  FillChar(Filler[0], Length(Filler), Ord('x'));
+  Result:= Head + Filler + Tail;
+end;
+
+
+{ Size bytes that start like a JFIF file (FF D8 FF E0) and end with the JPEG end marker (FF D9).
+  The text '<html' sits at offset 5000, far past the head, as it could inside an EXIF or XMP comment. }
+function makeJpegBytes(Size: Integer): TBytes;
+CONST
+  HtmlTag: array[0..4] of Byte = (Ord('<'), Ord('h'), Ord('t'), Ord('m'), Ord('l'));
+VAR
+  i: Integer;
+begin
+  Assert.IsTrue(Size > 6000, 'makeJpegBytes: Size too small');
+  SetLength(Result, Size);
+  for i:= 0 to Size-1 do
+    Result[i]:= Byte(i MOD 251);
+  Result[0]:= $FF;  Result[1]:= $D8;  Result[2]:= $FF;  Result[3]:= $E0;
+  Move(HtmlTag[0], Result[5000], Length(HtmlTag));
+  Result[Size-2]:= $FF;  Result[Size-1]:= $D9;
+end;
+
+
+{ Serves Body from the local test server and passes its URL to DownloadImageToFile }
+function downloadImage(CONST Body: TBytes; CONST LocalPath: string; OUT DownloadedSize: Int64): Boolean;
+VAR
+  Server: TLocalHttpServer;
+begin
+  Server:= TLocalHttpServer.Create(Body);
+  try
+    Result:= DownloadImageToFile(Server.Url('/walls/dead_image.jpg'), LocalPath, DownloadedSize);
+    Server.Stop;
+  finally
+    FreeAndNil(Server);
+  end;
+end;
 
 
 {-------------------------------------------------------------------------------------------------------------
    TLocalHttpServer
 -------------------------------------------------------------------------------------------------------------}
 constructor TLocalHttpServer.Create(CONST Body: string);
+begin
+  Create(TEncoding.UTF8.GetBytes(Body));
+end;
+
+
+constructor TLocalHttpServer.Create(CONST Body: TBytes);
+begin
+  Create(Body, 'HTTP/1.1 200 OK');
+end;
+
+
+constructor TLocalHttpServer.Create(CONST Body: TBytes; CONST StatusLine: string);
 VAR
   BodyBytes: TBytes;
   Head: string;
 begin
   inherited Create;
-  BodyBytes:= TEncoding.UTF8.GetBytes(Body);
-  Head:= 'HTTP/1.1 200 OK' + #13#10
+  BodyBytes:= Body;
+  Head:= StatusLine + #13#10
        + 'Content-Type: text/plain; charset=utf-8' + #13#10
        + 'Content-Length: ' + IntToStr(Length(BodyBytes)) + #13#10
        + 'Connection: close' + #13#10
@@ -446,6 +559,191 @@ begin
   finally
     FreeAndNil(Server);
   end;
+end;
+
+
+
+
+{ DownloadImageToFile }
+
+procedure TTestDownload.TestDownloadImage_HtmlPageOver25KB_Rejected;
+VAR
+  FilePath: string;
+  Size: Int64;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'soft404.jpg');
+  Assert.IsFalse(downloadImage(makeHtmlPage(NIL, '<!DOCTYPE html>'#13#10'<html lang="en">', SOFT404_PAGE_SIZE), FilePath, Size),
+                 'A 31611-byte HTML page was accepted as an image');
+  Assert.AreEqual(Int64(-1), Size, 'DownloadedSize must be -1 on failure');
+  Assert.IsFalse(FileExists(FilePath), 'The rejected HTML page must be deleted');
+end;
+
+
+{ UTF-8 BOM, then blank lines and spaces, then <html> without a DOCTYPE }
+procedure TTestDownload.TestDownloadImage_HtmlPageWithBomOver25KB_Rejected;
+VAR
+  FilePath: string;
+  Size: Int64;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'soft404bom.jpg');
+  Assert.IsFalse(downloadImage(makeHtmlPage(TBytes.Create($EF, $BB, $BF, 13, 10, 32, 32, 9), '<HTML>', 40000), FilePath, Size),
+                 'A 40000-byte HTML page with a BOM was accepted as an image');
+  Assert.AreEqual(Int64(-1), Size, 'DownloadedSize must be -1 on failure');
+  Assert.IsFalse(FileExists(FilePath), 'The rejected HTML page must be deleted');
+end;
+
+
+procedure TTestDownload.TestDownloadImage_HtmlPageUnder25KB_Rejected;
+VAR
+  FilePath: string;
+  Size: Int64;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'small404.jpg');
+  Assert.IsFalse(downloadImage(makeHtmlPage(NIL, '<!doctype html>'#13#10'<html>', 3000), FilePath, Size),
+                 'A 3000-byte HTML page was accepted as an image');
+  Assert.AreEqual(Int64(-1), Size, 'DownloadedSize must be -1 on failure');
+  Assert.IsFalse(FileExists(FilePath), 'The rejected HTML page must be deleted');
+end;
+
+
+{ Control: a JPEG over 25 KB is kept, even with the text '<html' inside its body }
+procedure TTestDownload.TestDownloadImage_JpegOver25KB_Accepted;
+VAR
+  FilePath: string;
+  Size: Int64;
+  Jpeg: TBytes;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'photo.jpg');
+  Jpeg:= makeJpegBytes(SOFT404_PAGE_SIZE);
+  Assert.IsTrue(downloadImage(Jpeg, FilePath, Size), 'A 31611-byte JPEG was rejected');
+  Assert.AreEqual(Int64(SOFT404_PAGE_SIZE), Size, 'DownloadedSize');
+  Assert.IsTrue(FileExists(FilePath), 'The JPEG must stay on disk');
+  VAR Saved:= TFile.ReadAllBytes(FilePath);
+  Assert.AreEqual(Length(Jpeg), Length(Saved), 'Saved file length');
+  Assert.AreEqualMemory(@Jpeg[0], @Saved[0], Length(Jpeg), 'The file must hold the exact bytes sent');
+end;
+
+
+{ A web page sent instead of an image is a fault of the website, not of the program:
+  one warning line, and the log window does not pop up although ShowLogOnError is TRUE.
+  The LogWarn at the end proves the counter sees a pop-up. }
+procedure TTestDownload.TestDownloadImage_HtmlPage_LogsWarningWithoutPopUp;
+VAR
+  Counter: TDownloadPopUpCounter;
+  CounterRef: ILogObserver;
+  OldShow, Accepted: Boolean;
+  WarnsBefore, ErrorsBefore: Integer;
+  Size: Int64;
+begin
+  Assert.IsNotNull(AppDataCore, 'Precondition: the runner created AppDataCore');
+  Assert.IsNotNull(AppDataCore.RamLog, 'Precondition: AppDataCore has its log');
+
+  Counter:= TDownloadPopUpCounter.Create;
+  CounterRef:= Counter;
+  OldShow:= AppDataCore.ShowLogOnError;
+  AppDataCore.RamLog.RegisterLogObserver(CounterRef);
+  try
+    AppDataCore.ShowLogOnError:= TRUE;
+    WarnsBefore := AppDataCore.RamLog.Count(TRUE, lvWarnings);   { Warnings and errors }
+    ErrorsBefore:= AppDataCore.RamLog.Count(TRUE, lvErrors);
+
+    Accepted:= downloadImage(makeHtmlPage(NIL, '<!DOCTYPE html>'#13#10'<html lang="en">', SOFT404_PAGE_SIZE), TPath.Combine(FTestDir, 'soft404.jpg'), Size);
+
+    Assert.IsFalse(Accepted, 'Precondition: the HTML page is rejected');
+    Assert.AreEqual(WarnsBefore+ 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'One line at warning level or above');
+    Assert.AreEqual(ErrorsBefore, AppDataCore.RamLog.Count(TRUE, lvErrors), 'A web page sent instead of an image must not log an error');
+    Assert.AreEqual(0, Counter.PopUps, 'A web page sent instead of an image must not pop up the log window');
+
+    TAppDataCore.LogWarn('TestDownloadImage_HtmlPage control');
+    Assert.AreEqual(1, Counter.PopUps, 'Control: a plain LogWarn pops up the log window');
+  finally
+    AppDataCore.RamLog.UnregisterLogObserver(CounterRef);
+    AppDataCore.ShowLogOnError:= OldShow;
+  end;
+end;
+
+
+{ A dead picture URL (HTTP 404) is not a fault of the program:
+  one warning line, and the log window does not pop up although ShowLogOnError is TRUE.
+  The LogWarn at the end proves the counter sees a pop-up. }
+procedure TTestDownload.TestDownloadImage_Http404_LogsWarningWithoutPopUp;
+VAR
+  Server: TLocalHttpServer;
+  Counter: TDownloadPopUpCounter;
+  CounterRef: ILogObserver;
+  OldShow, Accepted: Boolean;
+  WarnsBefore, ErrorsBefore: Integer;
+  Size: Int64;
+  FilePath: string;
+begin
+  Assert.IsNotNull(AppDataCore, 'Precondition: the runner created AppDataCore');
+  Assert.IsNotNull(AppDataCore.RamLog, 'Precondition: AppDataCore has its log');
+
+  FilePath:= TPath.Combine(FTestDir, 'dead_image.jpg');
+  Counter:= TDownloadPopUpCounter.Create;
+  CounterRef:= Counter;
+  OldShow:= AppDataCore.ShowLogOnError;
+  AppDataCore.RamLog.RegisterLogObserver(CounterRef);
+  try
+    AppDataCore.ShowLogOnError:= TRUE;
+    WarnsBefore := AppDataCore.RamLog.Count(TRUE, lvWarnings);   { Warnings and errors }
+    ErrorsBefore:= AppDataCore.RamLog.Count(TRUE, lvErrors);
+
+    Server:= TLocalHttpServer.Create(TEncoding.ASCII.GetBytes('Not Found'), 'HTTP/1.1 404 Not Found');
+    try
+      Accepted:= DownloadImageToFile(Server.Url('/walls/dead_image.jpg'), FilePath, Size);
+      Server.Stop;
+    finally
+      FreeAndNil(Server);
+    end;
+
+    Assert.IsFalse(Accepted, 'Precondition: a 404 answer is a failed download');
+    Assert.AreEqual(Int64(-1), Size, 'DownloadedSize must be -1 on failure');
+    Assert.IsFalse(FileExists(FilePath), 'A failed download must not leave a file');
+    Assert.AreEqual(WarnsBefore+ 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'One line at warning level or above');
+    Assert.AreEqual(ErrorsBefore, AppDataCore.RamLog.Count(TRUE, lvErrors), 'A dead picture URL must not log an error');
+    Assert.AreEqual(0, Counter.PopUps, 'A dead picture URL must not pop up the log window');
+
+    TAppDataCore.LogWarn('TestDownloadImage_Http404 control');
+    Assert.AreEqual(1, Counter.PopUps, 'Control: a plain LogWarn pops up the log window');
+  finally
+    AppDataCore.RamLog.UnregisterLogObserver(CounterRef);
+    AppDataCore.ShowLogOnError:= OldShow;
+  end;
+end;
+
+
+{ IsHtmlPageFile }
+
+{ An SVG starts with '<' too, but holds neither <html nor <!doctype html }
+procedure TTestDownload.TestIsHtmlPageFile_SvgIsNotHtml;
+VAR FilePath: string;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'image.svg');
+  TFile.WriteAllText(FilePath, '<?xml version="1.0" encoding="UTF-8"?>'#13#10'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>', TEncoding.ASCII);
+  Assert.IsFalse(IsHtmlPageFile(FilePath), 'An SVG file is not an HTML page');
+end;
+
+
+{ The first byte after the white space must be '<' }
+procedure TTestDownload.TestIsHtmlPageFile_TextBeforeFirstTag;
+VAR FilePath: string;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'notes.txt');
+  TFile.WriteAllText(FilePath, 'Notes about the tag <html> and <!DOCTYPE html>', TEncoding.ASCII);
+  Assert.IsFalse(IsHtmlPageFile(FilePath), 'A text that only mentions the tags is not an HTML page');
+
+  TFile.WriteAllText(FilePath, '  '#13#10'<!DOCTYPE html><html></html>', TEncoding.ASCII);
+  Assert.IsTrue(IsHtmlPageFile(FilePath), 'White space before the first tag is allowed');
+end;
+
+
+procedure TTestDownload.TestIsHtmlPageFile_EmptyFile;
+VAR FilePath: string;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'empty.jpg');
+  TFile.WriteAllBytes(FilePath, NIL);
+  Assert.IsFalse(IsHtmlPageFile(FilePath), 'An empty file is not an HTML page');
 end;
 
 
