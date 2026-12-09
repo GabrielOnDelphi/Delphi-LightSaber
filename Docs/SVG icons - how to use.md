@@ -159,7 +159,7 @@ Capture every window that shows icons under three skins: no skin, one dark skin 
 - Capture an open menu with `-Screen`: in BioniX, `PrintWindow` half-painted two menus under no skin.
 - Look at each icon in the normal, hot, pressed, disabled and highlighted-menu-item states, and compare with the log line of the measured colours.
 
-BioniX's captures and verdicts: `c:\Projects\BioniX\Experiment in progress - SVG icons\Screenshots\` (`Judgement.md`, `Judgement - rim.md`, `Judgement - surfaces.md`).
+BioniX's captures and verdicts: `c:\Projects\BioniX\ToDo\T52 - SVG icons left over\Screenshots\` (`Judgement.md`, `Judgement - rim.md`, `Judgement - surfaces.md`).
 
 ## 7. Traps found in BioniX
 
