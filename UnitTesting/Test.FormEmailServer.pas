@@ -181,14 +181,26 @@ type
 
     [Test]
     procedure TestTLSRequired_SetsRequireTLS;
+
+    { Save step run twice (a close whose SaveForm raised, then the next close of the user) }
+    [Test]
+    procedure TestSaveStepTwice_PasswordStoredEncodedOnce;
   end;
 
 implementation
 
 uses
+  System.StrUtils, System.IniFiles,
   LightCore.AppData,
   LightVcl.Visual.AppData,
   FormEmailServer;
+
+CONST
+  RunPrefix = 'LightSaberTest_';   { The AppName of TestSaveStepTwice_PasswordStoredEncodedOnce starts with it, and so does the name of its folder }
+
+type
+  { Gives the fixture write access to the protected class var TAppDataCore.FAppName }
+  TAppDataCoreAccess = class(TAppDataCore);
 
 
 procedure TTestFormEmailServer.Setup;
@@ -897,6 +909,75 @@ begin
 
   Assert.AreEqual(utUseRequireTLS, FSMTP.UseTLS,
     'radTslRequire should set utUseRequireTLS');
+end;
+
+
+{ Save step run twice.
+  When SaveForm raises after FormPreRelease returned, the form stays open and the next close of the user runs the save step
+  (FormPreRelease, then SaveForm) a second time (TLightForm.saveBeforeExit).
+  The INI file must then hold the password encoded exactly once, the open form must keep the plain password, and a new form
+  must load the plain password back.
+  AppName gets a value unique to the run, so the INI file goes into a folder that only this test created, never into the
+  INI file of the test runner. The forms are freed before the old AppName comes back. }
+procedure TTestFormEmailServer.TestSaveStepTwice_PasswordStoredEncodedOnce;
+CONST
+  Password        = 'Secret1';
+  PasswordEncoded = 'Tfdsfu2';   { SimpleEncode (LightCore.EncodeXOR.pas) shifts every character up by 1 }
+VAR
+  OldAppName, Folder, IniPath: string;
+  Form, Reloaded: TfrmSmtpSettings;
+  Ini: TMemIniFile;
+begin
+  OldAppName:= TAppDataCore.AppName;
+  Folder  := '';
+  IniPath := '';
+  Form    := NIL;
+  Reloaded:= NIL;
+  TAppDataCoreAccess.FAppName:= RunPrefix+ StringReplace(StringReplace(TGUID.NewGuid.ToString, '{', '', []), '}', '', []);
+  TRY
+    VAR RunFolder:= IncludeTrailingPathDelimiter(TAppDataCore.AppDataFolder);
+    Assert.IsFalse(DirectoryExists(RunFolder), 'Precondition: the folder of the run must not exist yet: '+ RunFolder);
+    Assert.IsTrue(ForceDirectories(RunFolder), 'Precondition: the test must be able to create its folder: '+ RunFolder);
+    Folder := RunFolder;   { Set only now: the cleanup deletes only inside a folder that this run created }
+    IniPath:= TAppDataCore.IniFile;
+    Assert.IsTrue(StartsText(Folder, IniPath), 'Precondition: the INI file must lie in the folder of the run: '+ IniPath);
+
+    Form:= TfrmSmtpSettings.Create(NIL);
+    Form.Initialize;                    { Nothing was saved yet: loads an empty password }
+    Form.edtPsw.Text:= Password;
+
+    Form.FormPreRelease;                { The close of the user: the save step }
+    Form.SaveForm;
+    Form.FormPreRelease;                { The next close of the user runs the save step again }
+    Form.SaveForm;
+
+    Ini:= TMemIniFile.Create(IniPath);
+    TRY
+      Assert.AreEqual(PasswordEncoded, Ini.ReadString(Form.Name, Form.edtPsw.Name, ''), 'The INI file must hold the password encoded exactly once');
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+    Assert.AreEqual(Password, Form.edtPsw.Text, 'The open form must keep the plain password: UseExternalMailer sends it to the server');
+    FreeAndNil(Form);
+
+    Reloaded:= TfrmSmtpSettings.Create(NIL);
+    Reloaded.Initialize;
+    Assert.AreEqual(Password, Reloaded.edtPsw.Text, 'A new form must load the password that the user typed');
+  FINALLY
+    FreeAndNil(Reloaded);
+    FreeAndNil(Form);
+    TAppDataCoreAccess.FAppName:= OldAppName;
+
+    { Deletes only the INI file and the folder of this run: the folder name must carry the prefix of this test }
+    if (Folder <> '')
+    AND (Pos(PathDelim+ RunPrefix, Folder) > 0) then
+      begin
+        if FileExists(IniPath)
+        AND StartsText(Folder, IniPath)
+        then System.SysUtils.DeleteFile(IniPath);
+        RemoveDir(Folder);    { Removes the folder only when it is empty, so nothing the test did not write can go }
+      end;
+  END;
 end;
 
 

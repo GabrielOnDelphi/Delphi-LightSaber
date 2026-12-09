@@ -49,15 +49,65 @@ type
     procedure TestMainFormCaption_WithCaption;
   end;
 
+  { A save that raised (FormPreRelease or SaveForm) is tried again by the next close of the user only, never by the
+    automatic saves: TAppData.Destroy (it calls saveBeforeExit) and the destructor of the form (TLightForm.FSaveFailed).
+    In FMX the close of the user reaches saveBeforeExit through Close -> DoClose. }
+  [TestFixture]
+  TTestLightFormFailedSave = class
+  private
+    FWasInitializing: Boolean;
+    FCaughtClass: ExceptClass;    { The class of the exception that reached Application.OnException }
+    procedure CatchException(Sender: TObject; E: Exception);
+  public
+    [Setup]
+    procedure Setup;
+
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure TestFailedSave_RetriedByNextUserClose_NotByAutomaticSave;
+
+    [Test]
+    procedure TestFailedSave_NotRetriedByDestructor;
+
+    [Test]
+    procedure TestFailedSave_ModalForm_RetriedByNextClose;
+  end;
+
 implementation
 
 uses
+  System.UITypes,
   FMX.Forms,
   LightFmx.Common.AppData,
   LightFmx.Common.AppData.Form;
 
 type
   TLightFormCracker = class(TLightForm);   { Protected-member access for the tests (FFormSaved) }
+
+  { Gives the fixture write access to the protected class var TAppDataCore.FInitializing.
+    saveBeforeExit does nothing while Initializing is TRUE, and a console test runner may never run the queued step that ends it. }
+  TAppDataCoreAccess = class(TAppDataCore);
+
+  ETestSaveFailed = class(Exception);
+
+  { Counts the calls of FormPreRelease, the step that TLightForm.saveBeforeExit runs before it saves the form }
+  TPreReleaseTestForm = class(TLightForm)
+  public
+    PreReleaseCount: Integer;
+    RaiseInPreRelease: Boolean;      { TRUE: FormPreRelease counts the call, then raises }
+    procedure FormPreRelease; override;
+  end;
+
+
+procedure TPreReleaseTestForm.FormPreRelease;
+begin
+  inherited;
+  Inc(PreReleaseCount);
+  if RaiseInPreRelease
+  then RAISE ETestSaveFailed.Create('TPreReleaseTestForm: FormPreRelease failed on purpose');
+end;
 
 
 { TTestLightForm }
@@ -205,7 +255,120 @@ begin
 end;
 
 
+{ TTestLightFormFailedSave }
+
+procedure TTestLightFormFailedSave.Setup;
+begin
+  Assert.IsNotNull(AppData, 'Precondition: the test runner created AppData');
+  FWasInitializing:= TAppDataCore.Initializing;
+  TAppDataCoreAccess.FInitializing:= FALSE;
+end;
+
+
+procedure TTestLightFormFailedSave.TearDown;
+begin
+  TAppDataCoreAccess.FInitializing:= FWasInitializing;
+end;
+
+
+procedure TTestLightFormFailedSave.TestFailedSave_RetriedByNextUserClose_NotByAutomaticSave;
+var Form: TPreReleaseTestForm;
+begin
+  Form:= TPreReleaseTestForm.Create(NIL, asNone);
+  TRY
+    Form.RaiseInPreRelease:= TRUE;
+    Assert.WillRaise(
+      procedure
+      begin
+        Form.Close;
+      end, ETestSaveFailed, 'The failed save reaches the caller of Close');
+    Assert.AreEqual(1, Form.PreReleaseCount, 'The first close of the user tried the save');
+
+    Form.saveBeforeExit;   { What TAppData.Destroy calls for every form that is still open }
+    Assert.AreEqual(1, Form.PreReleaseCount, 'The automatic save must not try a save that failed again');
+
+    Form.RaiseInPreRelease:= FALSE;
+    Form.Close;
+    Assert.AreEqual(2, Form.PreReleaseCount, 'The next close of the user must try the failed save again (the old code marked the form as saved after the failure)');
+
+    Form.Close;
+    Form.saveBeforeExit;
+    Assert.AreEqual(2, Form.PreReleaseCount, 'Once the save worked, the form is saved once only');
+  FINALLY
+    Form.RaiseInPreRelease:= FALSE;   { The destructor must not raise if a failed assert left the save undone }
+    FreeAndNil(Form);
+  END;
+end;
+
+
+{ A save that keeps failing must not raise again inside the destructor }
+procedure TTestLightFormFailedSave.TestFailedSave_NotRetriedByDestructor;
+var Form: TPreReleaseTestForm;
+begin
+  Form:= TPreReleaseTestForm.Create(NIL, asNone);
+  Form.RaiseInPreRelease:= TRUE;   { Stays TRUE while the form is freed }
+  Assert.WillRaise(
+    procedure
+    begin
+      Form.Close;
+    end, ETestSaveFailed, 'The failed save reaches the caller of Close');
+  Assert.AreEqual(1, Form.PreReleaseCount, 'The close of the user tried the save');
+
+  Assert.WillNotRaise(
+    procedure
+    begin
+      FreeAndNil(Form);
+    end, NIL, 'The destructor must not try a failed save again');
+end;
+
+
+procedure TTestLightFormFailedSave.CatchException(Sender: TObject; E: Exception);
+begin
+  FCaughtClass:= ExceptClass(E.ClassType);
+end;
+
+
+{ A modal form closes through CloseModal, not through Close: the modal loop (TPlatformWin.ShowWindowModal in FMX.Platform.Win.pas) calls CloseModal when ModalResult is set.
+  CloseModal (FMX.Forms.pas) runs CloseQuery and DoClose, catches a raise, sets ModalResult:= mrNone (the form stays open) and passes the exception to Application.HandleException.
+  The test calls CloseModal directly: a real ShowModal puts a window on screen, and no test in this folder may do that.
+  Application.OnException catches the exception, so HandleException shows no message box. }
+procedure TTestLightFormFailedSave.TestFailedSave_ModalForm_RetriedByNextClose;
+var
+  Form: TPreReleaseTestForm;
+  OldOnException: TExceptionEvent;
+begin
+  OldOnException:= Application.OnException;
+  Application.OnException:= CatchException;
+  Form:= TPreReleaseTestForm.Create(NIL, asNone);
+  TRY
+    FCaughtClass:= NIL;
+    Form.RaiseInPreRelease:= TRUE;
+    Form.ModalResult:= mrOk;     { What the user's OK button does; the modal loop then calls CloseModal }
+    Form.CloseModal;
+    Assert.AreEqual(1, Form.PreReleaseCount, 'The first modal close tried the save');
+    Assert.IsTrue(FCaughtClass = ETestSaveFailed, 'CloseModal passes the failed save to Application.HandleException');
+    Assert.AreEqual(Integer(mrNone), Integer(Form.ModalResult), 'After the failed save the modal form stays open (ModalResult = mrNone)');
+
+    Form.saveBeforeExit;   { What TAppData.Destroy calls for every form that is still open }
+    Assert.AreEqual(1, Form.PreReleaseCount, 'The automatic save must not try a save that failed again');
+
+    FCaughtClass:= NIL;
+    Form.RaiseInPreRelease:= FALSE;
+    Form.ModalResult:= mrOk;
+    Form.CloseModal;
+    Assert.AreEqual(2, Form.PreReleaseCount, 'The next modal close must try the failed save again');
+    Assert.IsTrue(FCaughtClass = NIL, 'The save worked, so no exception reached Application.HandleException');
+    Assert.AreEqual(Integer(mrOk), Integer(Form.ModalResult), 'After the save worked the modal form closes (ModalResult kept)');
+  FINALLY
+    Application.OnException:= OldOnException;
+    Form.RaiseInPreRelease:= FALSE;   { The destructor must not raise if a failed assert left the save undone }
+    FreeAndNil(Form);
+  END;
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestLightForm);
+  TDUnitX.RegisterTestFixture(TTestLightFormFailedSave);
 
 end.

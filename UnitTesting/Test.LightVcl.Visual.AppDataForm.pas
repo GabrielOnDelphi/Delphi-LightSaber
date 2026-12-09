@@ -16,6 +16,9 @@ unit Test.LightVcl.Visual.AppDataForm;
    In a test runner TAppData.Initializing stays TRUE, and saveBeforeExit does nothing while it is TRUE.
    So Setup ends the initialization through a descendant class and TearDown puts the old value back.
 
+   A save that raised (FormPreRelease or SaveForm) is tried again by the next close of the user only, never by
+   SaveAllForms or the destructor (TLightForm.FSaveFailed).
+
    TTestLightFormIniFile checks that a form whose AutoState is above asNone writes its INI file at saveBeforeExit.
 =============================================================================================================}
 
@@ -101,6 +104,12 @@ type
 
     [Test]
     procedure TestSaveAllForms_OneFormRaises_TheOthersAreStillSaved;
+
+    [Test]
+    procedure TestFailedSave_RetriedByNextUserClose_NotBySaveAllForms;
+
+    [Test]
+    procedure TestFailedSave_NotRetriedByDestructor;
   end;
 
   { A TLightForm whose AutoState is above asNone writes its INI file when saveBeforeExit runs.
@@ -384,6 +393,52 @@ begin
     Third.RaiseInPreRelease:= FALSE;   { See TearDown }
     FreeAndNil(Third);
   END;
+end;
+
+
+{ A save that raised during a close of the user does not mark the form as saved: the next close of the user tries again.
+  The automatic save of SaveAllForms (Windows ends the session) does not try a failed save again. }
+procedure TTestLightFormEndSession.TestFailedSave_RetriedByNextUserClose_NotBySaveAllForms;
+begin
+  FForm.RaiseInPreRelease:= TRUE;
+  Assert.WillRaise(
+    procedure
+    begin
+      FForm.CloseQuery;
+    end, EInvalidOperation, 'The failed save reaches the caller of the close');
+  Assert.AreEqual(1, FForm.PreReleaseCount, 'The first close of the user tried the save');
+
+  AppData.SaveAllForms;
+  Assert.AreEqual(1, FForm.PreReleaseCount, 'SaveAllForms must not try a save that failed again');
+
+  FForm.RaiseInPreRelease:= FALSE;
+  Assert.IsTrue(FForm.CloseQuery, 'Nothing refuses the second close');
+  Assert.AreEqual(2, FForm.PreReleaseCount, 'The next close of the user must try the failed save again (the old code marked the form as saved after the failure)');
+
+  FForm.CloseQuery;
+  AppData.SaveAllForms;
+  Assert.AreEqual(2, FForm.PreReleaseCount, 'Once the save worked, the form is saved once only');
+end;
+
+
+{ A save that keeps failing must not raise again inside the destructor }
+procedure TTestLightFormEndSession.TestFailedSave_NotRetriedByDestructor;
+var Failing: TSessionTestForm;
+begin
+  Failing:= newForm;
+  Failing.RaiseInPreRelease:= TRUE;   { Stays TRUE while the form is freed }
+  Assert.WillRaise(
+    procedure
+    begin
+      Failing.CloseQuery;
+    end, EInvalidOperation, 'The failed save reaches the caller of the close');
+  Assert.AreEqual(1, Failing.PreReleaseCount, 'The close of the user tried the save');
+
+  Assert.WillNotRaise(
+    procedure
+    begin
+      FreeAndNil(Failing);
+    end, NIL, 'The destructor must not try a failed save again');
 end;
 
 

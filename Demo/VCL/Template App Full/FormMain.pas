@@ -108,6 +108,7 @@ TYPE
     {$ENDIF}
     procedure FormPostInitialize; override;  { Called after the main form was fully created }
     procedure FormPreRelease; override;
+    destructor Destroy; override;
     procedure FontSizeChanged;
  end;
 
@@ -212,17 +213,27 @@ begin
 end;
 
 
-{ It is enough to put SaveBeforeExit in thse two places only: OnCloseQueryand & OnDestroy.
-  Details: https://groups.google.com/forum/#!msg/borland.public.delphi.objectpascal/82AG0_kHonU/ft53lAjxWRMJ }
+{ Saves only, frees nothing: it can run twice.
+  When it or SaveForm raises, the form stays open and the next close of the user calls it again (TLightForm.saveBeforeExit).
+  So the open form must still find GuiSettings and Updater (actSettingsExecute, actUpdaterExecute), and the second call must find GuiSettings too.
+  The two objects are freed in Destroy. }
 procedure TMainForm.FormPreRelease;
 begin
   inherited FormPreRelease;
-  if NOT FFormSaved then
-   begin
-     GuiSettings.Save;
-     FreeAndNil(GuiSettings);
-     FreeAndNil(Updater);
-   end;
+  if GuiSettings <> NIL      { NIL if the program closes before uInitialization.LateInitialization created it }
+  then GuiSettings.Save;
+end;
+
+
+{ Frees what uInitialization.LateInitialization created.
+  After inherited: TLightForm.DoDestroy (called by inherited) may still run FormPreRelease, which uses GuiSettings.
+  An application that called Application.Run destroys its forms before the finalization of LightVcl.Visual.AppData frees AppData,
+  so the destructor of TUpdater can still save its settings to the INI file (see the comment in TAppData.Destroy). }
+destructor TMainForm.Destroy;
+begin
+  inherited Destroy;
+  FreeAndNil(GuiSettings);
+  FreeAndNil(Updater);       { Its destructor saves the updater settings }
 end;
 
 
