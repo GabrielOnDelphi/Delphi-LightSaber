@@ -66,7 +66,7 @@ TYPE
     FInitialized: Boolean;
     function GetTLSMode: TIdUseTLS;
   public
-    procedure FormPreRelease; override;
+    procedure SaveForm; override;
     procedure UseExternalMailer(SMTP: TIdSMTP);
     procedure UseInternalMailer(SMTP: TIdSMTP);
     function  IsValid(SMTP: TIdSMTP): Boolean;
@@ -117,13 +117,26 @@ begin
 end;
 
 
-{ Encrypts password BEFORE SaveForm writes the INI (FormPreRelease runs first - see TLightForm.saveBeforeExit).
-  Must not run in FormDestroy: by then SaveForm has already persisted the plaintext. }
-procedure TfrmSmtpSettings.FormPreRelease;
+{ Writes the password ENCODED to the INI file, then puts the plain password back into edtPsw.
+  The encoding must not be in FormPreRelease, because the save step can run more than once on the same open form:
+  when SaveForm raises, the form stays open and the next close of the user runs FormPreRelease and SaveForm again (TLightForm.saveBeforeExit).
+  An encode there would encode the password twice, and would leave the encoded text in edtPsw of a form that stays alive (closed with caHide), so UseExternalMailer would send the wrong password.
+  Not initialized: edtPsw still holds the password as loaded (encoded), so it is saved as it is. }
+procedure TfrmSmtpSettings.SaveForm;
 begin
-  inherited;
-  if FInitialized
-  then edtPsw.Text:= SimpleEncode(edtPsw.Text);
+  if NOT FInitialized then
+    begin
+      inherited SaveForm;
+      EXIT;
+    end;
+
+  VAR PlainPsw:= edtPsw.Text;
+  edtPsw.Text:= SimpleEncode(PlainPsw);
+  try
+    inherited SaveForm;
+  finally
+    edtPsw.Text:= PlainPsw;
+  end;
 end;
 
 

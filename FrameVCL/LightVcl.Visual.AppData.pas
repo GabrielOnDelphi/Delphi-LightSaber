@@ -341,7 +341,9 @@ begin
     In that second path a form that was never closed (e.g. created via CreateFormHidden) would run its
     FormPreRelease/SaveForm in a dead context: the AppData var is already NIL and AppDataCore was nilled
     by our finalization - TIniFileApp.WriteComp asserts on it.
-    Saving here makes the late destruction a no-op (FFormSaved=TRUE guard).
+    Saving here makes the late destruction a no-op: after a save that worked, the FFormSaved guard stops the destructor of
+    the form from saving again; after a save that raised (here or at an earlier close), the FSaveFailed guard stops it from
+    trying again (TLightForm.saveBeforeExit).
     'AppData = Self' guard: Destroy also runs when a constructor RAISES (e.g. erroneous second
     TAppData creation). The global var does not point to that half-built instance, so we must not
     let it prematurely save/pre-release the forms of the healthy running instance. }

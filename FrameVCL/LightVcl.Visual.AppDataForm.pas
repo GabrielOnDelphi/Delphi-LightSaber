@@ -46,6 +46,7 @@ UNIT LightVcl.Visual.AppDataForm;
 
          Optionally you can use the FormPreRelease event to execute your code on application shutdown.
          Unlike other events, FormPreRelease is guaranteed to be called once and only once!
+         Exception: when FormPreRelease (or SaveForm) raises, the close is canceled and the form stays open. The next close of the user runs FormPreRelease again, so write it to survive a second call after a failed first one.
 
          Execution order: FormPreRelease -> FormClose -> FormDestroy
 
@@ -84,8 +85,9 @@ TYPE
     procedure QueuedPostInitialize;   { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
     procedure RunPostInitialize;
   protected
-    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set in the finally, AFTER FormPreRelease/SaveForm) — prevents double-save on shutdown. FormPreRelease's contract (see its declaration comment) is to observe this as FALSE during its own call, so descendants can gate one-time cleanup on "if NOT FFormSaved then ..." (see Demo\VCL\Template App Full\FormMain.FormPreRelease). }
-    FSavingInProgress: Boolean; { TRUE from the moment saveBeforeExit starts working — separate reentrancy guard so a second Close arriving while FormPreRelease/SaveForm pump messages (e.g. a confirmation dialog) cannot re-enter and run FormPreRelease twice. Cannot reuse FFormSaved for this: it must stay FALSE until FormPreRelease returns (see above). }
+    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception) — prevents double-save on shutdown. FormPreRelease's contract (see its declaration comment) is to observe this as FALSE during its own call, so descendants can gate one-time cleanup on "if NOT FFormSaved then ..." (see Demo\VCL\Template App Full\FormMain.FormPreRelease). Such a gate is one-time only while the save works: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. }
+    FSavingInProgress: Boolean; { TRUE while saveBeforeExit works — separate reentrancy guard so a second Close arriving while FormPreRelease/SaveForm pump messages (e.g. a confirmation dialog) cannot re-enter and run FormPreRelease twice. Cannot reuse FFormSaved for this: it must stay FALSE until FormPreRelease returns (see above). }
+    FSaveFailed: Boolean;       { TRUE after FormPreRelease or SaveForm raised. The automatic calls (SaveAllForms, DoDestroy) then do not try again, so a save that keeps failing cannot raise inside a destructor. A close of the user (CloseQuery) clears it and tries again. }
     procedure Loaded; override;
 
     {$IFDEF AUTOPILOT}
@@ -106,7 +108,7 @@ TYPE
 
     procedure SchedulePostInitialize;        // Queue FormPostInitialize to run once the message loop is pumping. Called by TAppData.CreateMainForm. See the implementation for why this is NOT a posted window message.
     procedure FormPostInitialize; virtual;   // Takes place after the form was fully created
-    procedure FormPreRelease; virtual;       // Takes place before the form is destroyed. It is guaranteed to be called excetly once.
+    procedure FormPreRelease; virtual;       // Takes place before the form is destroyed. It is guaranteed to be called exactly once, unless it or SaveForm raises: then the next close of the user calls it again.
     procedure saveBeforeExit;                // Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization (in Vcl.Forms' finalization).
 
     procedure LoadForm; virtual;
@@ -134,6 +136,7 @@ begin
   Showhint  := TRUE;
   FFormSaved:= FALSE;
   FSavingInProgress:= FALSE;
+  FSaveFailed:= FALSE;
 
   FAutoSaveForm := AutoSaveForm; // Default value. Can be overriden by AppData.CreateForm
 end;
@@ -477,12 +480,15 @@ begin
     The old order (save first) broke vetoed closes: OnCloseQuery returning CanClose=FALSE left FFormSaved=TRUE and FormPreRelease already executed on a still-live form — so the user kept working, but the LATER real close saved nothing (stale INI) and the "guaranteed once, before release" contract of FormPreRelease was violated. }
   Result:= inherited CloseQuery;
   if Result
-  AND (FQueryEndSessionDepth = 0)   { Not while Windows only asks whether the session may end: see WMQueryEndSession }
-  then saveBeforeExit;
+  AND (FQueryEndSessionDepth = 0) then  { Not while Windows only asks whether the session may end: see WMQueryEndSession }
+   begin
+    FSaveFailed:= FALSE;                { The user closes again after a failed save: try once more }
+    saveBeforeExit;
+   end;
 end;
 
 
-{ This code is guaranteed to be called ONLY once.
+{ This code saves the form ONLY once. A save that raised is tried again only by the next close of the user (FSaveFailed).
 
   Tech details: It is enough to put SaveBeforeExit in these two places only: OnCloseQueryand & OnDestroy.
   Details: https://groups.google.com/forum/#!msg/borland.public.delphi.objectpascal/82AG0_kHonU/ft53lAjxWRMJ }
@@ -490,22 +496,29 @@ procedure TLightForm.saveBeforeExit;
 begin
   if NOT FFormSaved
   AND NOT FSavingInProgress   // Reentrancy guard - see the field's declaration comment.
+  AND NOT FSaveFailed         // A failed save is tried again only by a close of the user - see the field's declaration comment.
   AND NOT AppData.Initializing then
   begin
     FSavingInProgress:= TRUE;
     try
-      FormPreRelease;
+      try
+        FormPreRelease;
 
-      if AutoState > asNone  // Give the user the option not to save the form
-      then SaveForm;
+        if AutoState > asNone  // Give the user the option not to save the form
+        then SaveForm;
+        FFormSaved:= TRUE;      // Only here: after an exception the form is not saved, and the next close of the user saves it
+      except
+        FSaveFailed:= TRUE;
+        RAISE;
+      end;
     finally
-      FFormSaved:= TRUE;        // Make sure it is put to true even on accidents, otherwise we might call it multiple times.
+      FSavingInProgress:= FALSE;
     end;
   end;
 end;
 
 
-{ Called ONLY once, when FFormSaved = False }
+{ Called once, when FFormSaved = False. Called again, at the next close of the user, only after it or SaveForm raised (see saveBeforeExit) }
 procedure TLightForm.FormPreRelease;
 begin
   // Give user a chance to call its own finalization code (guaranteed once)
