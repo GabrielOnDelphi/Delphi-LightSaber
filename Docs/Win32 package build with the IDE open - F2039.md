@@ -1,6 +1,6 @@
 # Win32 package build with the Delphi IDE open - F2039
 
-The rule (in `C:\Projects\CLAUDE.md` and `C:\Projects\Biology\CLAUDE.md`): close the IDE before a Win32 package build; Win64 builds with the IDE open. The failed build is harmless - repair nothing, close the IDE and build Win32 again, never kill `bds.exe`. This file holds why.
+The rule (in `C:\Projects\CLAUDE.md`): close the IDE before a Win32 package build; Win64 builds with the IDE open. The failed build is harmless - repair nothing, close the IDE and build Win32 again, never kill `bds.exe`. This file holds why.
 
 **Only the Win32 build fails with the IDE open. Both were run, not reasoned (2026-11-01, `C:\Projects\Biology\!BioControl Lib\BioControl.dproj` Debug, same `bds.exe` session):**
 - Win32: `status: error`, exit code 1, after 0.8 s:
