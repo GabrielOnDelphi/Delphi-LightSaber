@@ -165,6 +165,8 @@
         <DCCReference Include="TrayIcon\SimpleTimer.pas"/>
         <DCCReference Include="TrayIcon\CoolTrayIcon.pas"/>
         <DCCReference Include="TrayIcon\TextTrayIcon.pas"/>
+        <DCCReference Include="OpenJpeg2K\OpenJpeg2000.pas"/>
+        <DCCReference Include="OpenJpeg2K\OpenJpeg2000Bitmap.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
