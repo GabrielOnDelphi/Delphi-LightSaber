@@ -235,12 +235,13 @@ USES
 constructor TAppDataCore.Create(CONST aAppName: string; CONST WindowClassName: string= ''; MultiThreaded: Boolean= FALSE);
 begin
   inherited Create;
-  FInitializing:= TRUE;                            // Set to FALSE by EndInitialization, which the post-init step of TLightForm calls just BEFORE FormPostInitialize.
 
-  { Sanity check via class var }
+  { Sanity check via class var. It must come before every write to a class var: a failed second Create must not change the state of the instance that already runs. }
   if FCreated
   then RAISE Exception.Create('Error! AppDataCore already constructed!')
   else FCreated:= TRUE;
+
+  FInitializing:= TRUE;                            // Set to FALSE by EndInitialization, which the post-init step of TLightForm calls just BEFORE FormPostInitialize.
 
   { App name }
   Assert(System.IOUtils.TPath.HasValidPathChars(aAppName, FALSE), 'Invalid characters in AppName'+ aAppName);
@@ -292,7 +293,7 @@ end;
 { This destructor is called automatically from the "Finalization" section.
 
   Warning:
-    At this point the AppData var is already nil because FreeAndNil (called in the initialization section), first puts the var to Nil, then calls the .Free.
+    At this point the AppData var is already nil because FreeAndNil (called in the finalization section), first puts the var to Nil, then calls the .Free.
     So we need to destroy the Log form here, and not in the Finalization section! }
 destructor TAppDataCore.Destroy;
 begin
@@ -810,7 +811,10 @@ begin
     Minimize2Tray := IniFileObj.Read('Minimize2Tray'      , Minimize2Tray);
     Opacity       := IniFileObj.Read('Opacity'            , Opacity);
     FShowOnError  := IniFileObj.Read('ShowOnError'        , FShowOnError);
-    HintType      := THintType(IniFileObj.Read('HintStyle', Ord(HintType)));
+    VAR HintStyle := IniFileObj.Read('HintStyle', Ord(HintType));
+    if (HintStyle >= Ord(Low(THintType))) AND (HintStyle <= Ord(High(THintType)))
+    then HintType:= THintType(HintStyle)                                // A cast does not range-check
+    else doLogWarn('Invalid HintStyle '+ IntToStr(HintStyle)+ ' in '+ IniFile+ '. The default is used.');
     HideHint      := IniFileObj.Read('HideHint'           , HideHint);
     LastFile      := IniFileObj.Read('LastFile'           , LastFile);
     FLastFolder   := IniFileObj.Read('LastFolder'         , FLastFolder);
