@@ -64,7 +64,6 @@ TYPE
     procedure FormCloseQuery          (Sender: TObject; var CanClose: Boolean);
     procedure FormCreate              (Sender: TObject);
     procedure spnHideHintChange       (Sender: TObject);
-    procedure FormKeyPress            (Sender: TObject; var Key: Char);
     procedure spnOpacity2Change        (Sender: TObject);
     procedure FontDialogClose(Sender: TObject);
     procedure FontDialogShow(Sender: TObject);
@@ -137,16 +136,7 @@ end;
 {--------------------------------------------------------------------------------------------------
  CLOSE
 --------------------------------------------------------------------------------------------------}
-procedure TfrmSettings.FormKeyPress(Sender: TObject; var Key: Char);
-begin
-  Assert(KeyPreview, 'In order to close with Esc we need to activate KeyPreview!');
-  
-  {KeyDown event is less safer. If the form has a drop down controls with event assigned then form will close before the actual control finishes his drop-down behavior (like lookup combobox for example). Also if the form has caFree set on Close and combobox has OnCloseUp event you could get an AV because the form is closed before the combobox closeup event is called!
-  https://stackoverflow.com/questions/41940049/onkeypress-for-escape-closes-form-by-default }
-  if Ord(key) = vk_Escape then Close;
-end;
-
-
+{ Esc closes the form: CloseOnEscape = True in the DFM (TLightForm.CMDialogKey). Like the X button, the close saves the settings (FormPreRelease). }
 procedure TfrmSettings.FormClose(Sender: TObject; var Action: TCloseAction);
 begin
  Action := caFree;
