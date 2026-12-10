@@ -57,7 +57,9 @@ contains
   CCR.Exif.XMPUtils in 'Exif\CCR.Exif.XMPUtils.pas',
   SimpleTimer in 'TrayIcon\SimpleTimer.pas',
   CoolTrayIcon in 'TrayIcon\CoolTrayIcon.pas',
-  TextTrayIcon in 'TrayIcon\TextTrayIcon.pas';
+  TextTrayIcon in 'TrayIcon\TextTrayIcon.pas',
+  OpenJpeg2000 in 'OpenJpeg2K\OpenJpeg2000.pas',
+  OpenJpeg2000Bitmap in 'OpenJpeg2K\OpenJpeg2000Bitmap.pas';
 
 end.
 
