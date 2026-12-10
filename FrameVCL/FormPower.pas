@@ -116,7 +116,8 @@ begin
   chkBatteries.OnClick:= SettingChanged;
   chkOutOfJuice.OnClick:= SettingChanged;
 
-  Container.Parent:= Parent;
+  { Not Container.Parent:= Parent. The host form (a TLightForm) gives Container back to Self before the host is destroyed }
+  (GetParentForm(Parent, FALSE) as TLightForm).BorrowControl(Container, Parent);
   TimerPwr.Enabled:= TRUE;  // Start collecting CPU usage data
 
   Assert(WindowState = wsNormal, 'TfrmPower.WindowState <> wsNormal');
