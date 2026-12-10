@@ -1,7 +1,7 @@
-UNIT LightVcl.Visual.AppDataForm;
+﻿UNIT LightVcl.Visual.AppDataForm;
 
 {=============================================================================================================
-   2026.12.03
+   2026.12.09
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Motivation - Where to initialize own code?
@@ -59,6 +59,12 @@ UNIT LightVcl.Visual.AppDataForm;
 
          Override SaveForm/LoadForm if you want to do your own loading/saving (in this case, don't call inherited)!
 
+      Borrowed controls
+
+         To show a control of another form on this form, call BorrowControl(OtherForm.Panel, NewParent) instead of setting Panel.Parent.
+         The control goes back to its own form automatically, before this form's OnDestroy runs.
+         Setting Parent directly crashes at shutdown when OnDestroy frees the other form. See BorrowControl in the implementation.
+
 =============================================================================================================}
 
 INTERFACE
@@ -76,7 +82,13 @@ CONST
 
 TYPE
   TLightForm = class(TForm)
+  private type
+    TBorrowedControl = record
+      Control: TControl;       { A control of another form, shown on this form }
+      Home   : TWinControl;    { Its parent before BorrowControl moved it: it goes back there before this form is destroyed }
+    end;
   private
+    FBorrowed: array of TBorrowedControl;   { Filled by BorrowControl, emptied by returnBorrowedControls. Notification drops an entry whose control or home is freed. }
     FCloseOnEscape: Boolean;
     FAutoSaveForm: TAutoState;
     FPostInitDone: Boolean;      { RunPostInitialize must execute exactly once, no matter which of the two triggers arrives (the queued entry, or a legacy WM_POSTINIT posted by an application). }
@@ -84,11 +96,13 @@ TYPE
     procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
     procedure QueuedPostInitialize;   { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
     procedure RunPostInitialize;
+    procedure returnBorrowedControls;
   protected
     FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception) — prevents double-save on shutdown. FormPreRelease's contract (see its declaration comment) is to observe this as FALSE during its own call, so descendants can gate one-time cleanup on "if NOT FFormSaved then ..." (see Demo\VCL\Template App Full\FormMain.FormPreRelease). Such a gate is one-time only while the save works: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. }
     FSavingInProgress: Boolean; { TRUE while saveBeforeExit works — separate reentrancy guard so a second Close arriving while FormPreRelease/SaveForm pump messages (e.g. a confirmation dialog) cannot re-enter and run FormPreRelease twice. Cannot reuse FFormSaved for this: it must stay FALSE until FormPreRelease returns (see above). }
     FSaveFailed: Boolean;       { TRUE after FormPreRelease or SaveForm raised. The automatic calls (SaveAllForms, DoDestroy) then do not try again, so a save that keeps failing cannot raise inside a destructor. A close of the user (CloseQuery) clears it and tries again. }
     procedure Loaded; override;
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 
     {$IFDEF AUTOPILOT}
     procedure CreateParams(VAR Params: TCreateParams); override;   // Autopilot builds only: bring the startup window up WITHOUT taking the keyboard focus. See the implementation.
@@ -115,6 +129,7 @@ TYPE
     procedure SaveForm; virtual;
 
     procedure MainFormCaption(const Caption: string);
+    procedure BorrowControl(Control: TControl; NewParent: TWinControl);   // Show a control of another form on this form. It goes back to its own form before this form is destroyed. See the implementation.
   published
     property AutoState: TAutoState   read FAutoSaveForm   write FAutoSaveForm;
     property CloseOnEscape: Boolean  read FCloseOnEscape  write FCloseOnEscape;    // Close this form when the Esc key is pressed
@@ -463,8 +478,86 @@ end;
 procedure TLightForm.DoDestroy;
 begin
   TThread.RemoveQueuedEvents(QueuedPostInitialize);   { Cancel the entry queued by SchedulePostInitialize, if it did not run yet (form freed before the message queue drained) - it holds Self. Same guard as the FMX twin. }
+  returnBorrowedControls;   { Before inherited, which runs OnDestroy: OnDestroy may free the forms that own the borrowed controls. Before saveBeforeExit, so a save that raises cannot skip it. }
   saveBeforeExit;
   inherited;
+end;
+
+
+{-----------------------------------------------------------------------------------------------------------------------
+   BORROWED CONTROLS
+
+   BorrowControl shows a control of another form on this form: BorrowControl(frmSecondary.chkUpload, tabReceiver).
+   Use it instead of setting Parent directly: returnBorrowedControls gives the control back to its old parent before this form is destroyed.
+
+   Why the control must go back.
+   The other form owns the control and frees it.
+   When this form's OnDestroy frees the other form, the control dies while it still sits on this form, and ActiveControl may still point into it.
+   During destruction this form is csDestroying, and TCustomForm.DefocusControl exits at once in that state (Vcl.Forms.pas), so nobody clears ActiveControl.
+   A tab sheet destroyed later calls TPageControl.ChangeActivePage, which reads ActiveControl and calls ContainsControl on it (Vcl.ComCtrls.pas): an access violation on a freed object.
+   Details: C:\Projects\.claude\DelphiQuirks.md, section "A control borrowed from another form must go back before that form is freed".
+-----------------------------------------------------------------------------------------------------------------------}
+procedure TLightForm.BorrowControl(Control: TControl; NewParent: TWinControl);
+VAR
+  i: Integer;
+  Borrowed: TBorrowedControl;
+begin
+  Assert(Control <> NIL, 'BorrowControl: Control is NIL!');
+  Assert(NewParent <> NIL, 'BorrowControl: NewParent is NIL!');
+  Assert(NOT (csDestroying in ComponentState), 'BorrowControl: this form is being destroyed!');
+  Assert(GetParentForm(NewParent, FALSE) = Self, 'BorrowControl: NewParent must be a control of this form!');
+
+  { A second borrow of the same control keeps its first home }
+  for i:= 0 to High(FBorrowed) do
+    if FBorrowed[i].Control = Control then
+      begin
+        Control.Parent:= NewParent;
+        EXIT;
+      end;
+
+  Borrowed.Control:= Control;
+  Borrowed.Home   := Control.Parent;
+  Control.FreeNotification(Self);
+  if Borrowed.Home <> NIL
+  then Borrowed.Home.FreeNotification(Self);
+  FBorrowed:= FBorrowed + [Borrowed];
+
+  Control.Parent:= NewParent;
+end;
+
+
+{ Called by DoDestroy. ActiveControl is cleared first, because this form is csDestroying and nothing else clears it (see BORROWED CONTROLS above). }
+procedure TLightForm.returnBorrowedControls;
+VAR
+  i: Integer;
+  Control: TControl;
+begin
+  for i:= High(FBorrowed) downto 0 do
+    begin
+      Control:= FBorrowed[i].Control;
+
+      if (ActiveControl <> NIL)
+      AND ((ActiveControl = Control)
+           OR ((Control is TWinControl) AND TWinControl(Control).ContainsControl(ActiveControl)))
+      then ActiveControl:= NIL;
+
+      Control.Parent:= FBorrowed[i].Home;
+    end;
+
+  FBorrowed:= NIL;
+end;
+
+
+{ Drops a borrowed control from the list when the control, or its home, is freed. }
+procedure TLightForm.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+
+  if Operation = opRemove then
+    for VAR i:= High(FBorrowed) downto 0 do
+      if (FBorrowed[i].Control = AComponent)
+      OR (FBorrowed[i].Home    = AComponent)
+      then Delete(FBorrowed, i, 1);
 end;
 
 procedure TLightForm.DoClose(var Action: TCloseAction);
