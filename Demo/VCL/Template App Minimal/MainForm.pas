@@ -1,10 +1,10 @@
 UNIT MainForm;
 
 {=============================================================================================================
-   2025.03
+   2026.12
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
-   Use this as a template when you start a new mini application (usually for code-testing purposes)
+   Use this as a template when you start a new simple application.
 =============================================================================================================}
 
 INTERFACE
@@ -16,14 +16,13 @@ USES
 
 type
   TfrmMain = class(TLightForm)
-    CheckBox: TCheckBox;
+    pnlMain: TPanel;
+    btnOK: TButton;
+    chkBox1: TCheckBox;
+    chkBox2: TCheckBox;
     RadioButton1: TRadioButton;
     RadioButton2: TRadioButton;
-    CheckBox1: TCheckBox;
-    Panel1: TPanel;
-    Button1: TButton;
-  private
-  public
+    lblInfo: TLabel;
   end;
 
 
