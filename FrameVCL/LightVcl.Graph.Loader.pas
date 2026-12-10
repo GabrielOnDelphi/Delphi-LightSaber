@@ -99,7 +99,7 @@ CONST
 IMPLEMENTATION
 
 USES
-   {$IFDEF Jpg2000}OpenJpeg2000Bitmap,{$ENDIF} // Download OpenJpeg Pas library from: www.github.com/galfar/PasJpeg2000
+   {$IFDEF Jpg2000}OpenJpeg2000Bitmap,{$ENDIF}
    Winapi.ActiveX,
    FastJpegDecHelper,
    LightVcl.Graph.Resize, LightCore.Graph.Loader.Resolution, LightVcl.Graph.UtilGray,
