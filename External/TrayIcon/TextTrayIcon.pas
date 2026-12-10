@@ -160,7 +160,11 @@ begin
      FreeAndNil(FFont);
      FreeAndNil(FTextBitmap);
      FreeAndNil(FOffsetOptions);
+    //try
      FreeAndNil(FBackgroundIcon);
+    //except
+     // Do nothing; the background icon seems to be invalid
+    //end;
   finally
     inherited Destroy;
   end;

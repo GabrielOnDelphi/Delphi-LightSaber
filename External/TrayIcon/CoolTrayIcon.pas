@@ -4,21 +4,18 @@ UNIT CoolTrayIcon;
     A component for placing icons in the notification area of the Windows systray/taskbar
 --------------------------------------------------------------------------------------------------------------
     Code updated 09.2026
+    
     GabrielMoraru.com
        BREAKING: ShowBalloonHint and ShowBalloonHintUnicode lost their last parameter, TimeoutSecs.
        Windows has ignored the balloon timeout since Vista - it now comes from the system accessibility settings - so the parameter did nothing at all.
        The break is on purpose: the compiler now stops at every call site, instead of letting the caller believe a timeout is applied. Fix a call by deleting the last argument.
        Full explanation and the Microsoft source: the comment on TBalloonHintTimeOut in the interface section.
 
-    Code updated 08.2026
-    GabrielMoraru.com
        New FocusFormOnShow field. TRUE (the default) is exactly the old behavior, so nothing changes for
        existing applications. Set it to FALSE and the component stops calling SetForegroundWindow when the
        owner form is shown - needed by an app that must appear on screen WITHOUT taking the keyboard focus
        away from the user. See the field's own comment for why it is public and not published.
 
-    Code updated 07.2026
-    GabrielMoraru.com
        MinimizeToTray no longer needs an OnMinimizeToTray handler. Only the taskbar route used to work
        without one; the form's own minimize button now goes to the tray too.
        Note for existing users: with MinimizeToTray=TRUE and no handler, the form's minimize button is
@@ -1416,9 +1413,12 @@ procedure TCoolTrayIcon.PutIconOnlyInTray;
 begin
  Assert(NOT Application.MainFormOnTaskbar, 'MainFormOnTaskbar must be false otherwise PutIconOnlyInTray won''t work!');
 
- //HideTaskbarIcon;
- ShowWindow(Application.Handle, SW_HIDE);
- ShowWindow(Application.MainForm.Handle, SW_HIDE);
+ { Hide through the VCL (Visible:= False), never with a raw ShowWindow(MainForm.Handle, SW_HIDE).
+   A raw hide leaves MainForm.Visible = True, so the Visible:= True in ShowMainForm (the tray click) changes nothing and the form never comes back.
+   Measured on Demo\VCL\Template App Full started with StartMinim=1: after a tray click the tray icon was gone and the main form stayed hidden. }
+ { Not HideMainForm: that one does nothing when the Owner is not a TWinControl, and this routine always hid the windows }
+ Application.MainForm.Visible := False;   // Main form first,
+ HideTaskbarIcon;                         // then the taskbar button of the TApplication window
  IconVisible := True;
  Application.ShowMainForm := False;
 end;

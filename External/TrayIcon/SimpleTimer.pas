@@ -249,11 +249,8 @@ function TSimpleTimer.Stop(Disable: Boolean): Boolean;
 begin
   if Disable
   then FEnabled := FALSE;
-  if not Assigned(SimpleTimerHandler) then
-   begin
-    Result := False;
-    Exit;
-   end;
+  if not Assigned(SimpleTimerHandler) then Exit(False);
+
   Result := KillTimer(SimpleTimerHandler.FWindowHandle, FId);
     if Result and (SimpleTimerHandler.ActiveCount > 0)
     then Dec(SimpleTimerHandler.ActiveCount);
