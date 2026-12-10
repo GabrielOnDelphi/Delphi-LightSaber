@@ -20,6 +20,7 @@ object frmSettings: TfrmSettings
   ScreenSnap = True
   ShowHint = True
   SnapBuffer = 5
+  CloseOnEscape = True
   OnClose = FormClose
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
