@@ -192,6 +192,12 @@ type
     [Test]
     procedure TestLoadSettings_LegacyHintTypeKeyIsIgnored;
 
+    [Test]
+    procedure TestLoadSettings_HintStyleOutOfRangeGetsDefault;
+
+    [Test]
+    procedure TestSecondCreate_LeavesInitializingAlone;
+
     { RunningFirstTime Tests }
     [Test]
     procedure TestRunningFirstTime;
@@ -776,6 +782,55 @@ begin
     Assert.IsTrue (Ini.ValueExists('HintStyle'), 'SaveSettings must write the new HintStyle key');
   finally
     FreeAndNil(Ini);
+  end;
+end;
+
+{ A hand-edited or damaged INI can hold a HintStyle that is no THintType. A cast does not range-check, so it would put an invalid value into HintType. }
+procedure TTestAppDataCore.TestLoadSettings_HintStyleOutOfRangeGetsDefault;
+begin
+  VAR Ini:= TIniFileEx.Create('AppData Settings', TAppDataCore.IniFile);
+  try
+    Ini.EraseSection('AppData Settings');
+    Ini.Write('HintStyle', 7);                             // THintType has 3 values: 0..2
+  finally
+    FreeAndNil(Ini);
+  end;
+
+  TAppDataCoreAccess(AppDataCore).defaultSettings;
+  TAppDataCoreAccess(AppDataCore).loadSettings;
+
+  Assert.AreEqual(Ord(htTooltips), Ord(AppDataCore.HintType), 'An out-of-range HintStyle must give the default htTooltips');
+
+  Ini:= TIniFileEx.Create('AppData Settings', TAppDataCore.IniFile);
+  try
+    Ini.Write('HintStyle', -1);
+  finally
+    FreeAndNil(Ini);
+  end;
+
+  TAppDataCoreAccess(AppDataCore).defaultSettings;
+  TAppDataCoreAccess(AppDataCore).loadSettings;
+
+  Assert.AreEqual(Ord(htTooltips), Ord(AppDataCore.HintType), 'A negative HintStyle must give the default htTooltips');
+end;
+
+{ The test runner already created AppDataCore, so a second Create must raise.
+  It must raise before it touches the class var FInitializing: a failed second Create must not switch a running program back into its start-up state. }
+procedure TTestAppDataCore.TestSecondCreate_LeavesInitializingAlone;
+begin
+  VAR WasInitializing:= TAppDataCore.Initializing;
+  TAppDataCoreAccess.FInitializing:= FALSE;
+  try
+    Assert.WillRaise(
+      procedure
+      begin
+        VAR Second:= TAppDataCore.Create('LightSaberSecondInstance');
+        FreeAndNil(Second);                                 // Reached only when the double-create check is broken
+      end, Exception);
+
+    Assert.IsFalse(TAppDataCore.Initializing, 'A failed second Create must leave Initializing FALSE');
+  finally
+    TAppDataCoreAccess.FInitializing:= WasInitializing;
   end;
 end;
 
