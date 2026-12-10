@@ -32,44 +32,69 @@
          MainForm in 'MainForm.pas' {frmMain);   // Deliberately closed with a round paren, not a curly brace - see the warning further down, right before this comment block's real closing line.
        begin
          AppData:= TAppData.Create('MyAppName', '', MultiThreaded);
-         Application.MainFormOnTaskbar:= TRUE;                       // Optional. Standard Delphi flag. See below.
+         Application.MainFormOnTaskbar:= FALSE;                      // Optional. Only for an app that must NOT own a taskbar button (tray apps). TAppData.Create already set it to TRUE. See below.
          AppData.CreateMainForm(TMainForm, MainForm, asFull);
          AppData.CreateForm(TSecondFrom, frmSecond);                 // Secondary form (optional)
          AppData.Run;
        end.
 
      DPR file
-        In the DPR file these lines of code are not necessary anymore and you MUST remove them.
+        In the DPR file these lines of code are not necessary anymore and we MUST remove them.
            Application.Title := 'x';
            MainForm.Show;
-
-     The two standard VCL flags
-        CreateMainForm does NOT take them as parameters - they are Application-wide settings, not per-form
-        settings, so you set them in the DPR BEFORE calling CreateMainForm, exactly like the IDE-generated DPR does:
-
-           Application.MainFormOnTaskbar:= TRUE;   // RTL default is FALSE. TRUE = the taskbar button belongs to the main form.
-           Application.ShowMainForm     := FALSE;  // RTL default is TRUE.  FALSE = start hidden (systray apps, splash, skin loading).
-
-        CreateMainForm READS Application.ShowMainForm to decide whether to show the form. It is ignored if
-        StartMinim is TRUE, in which case the app starts minimized.
-
-        BEFORE, still - but this is a style rule, not a correctness rule. Setting MainFormOnTaskbar late makes
-        TApplication.SetMainFormOnTaskBar recreate the main form's window handle (FMainForm.Perform(CM_RECREATEWND),
-        in Vcl.Forms.pas): visible flicker and a focus dance, nothing worse. The recreated handle cannot lose your
-        startup code, because TLightForm.SchedulePostInitialize queues the post-init step with TThread.ForceQueue,
-        which belongs to no window.
 
  ____________________________________________________________________________________________________________
 
    DOCUMENTATION
 
      The APPDATA global var
-        It is important to create the AppData object as soon as the application starts.
-        Not necessary to free AppData. It frees itself.
+        Create the AppData object as soon as the application starts!
+        AppData frees itself.
 
 
      OnFormCreate
         See LightVcl.Visual.AppDataForm.FormPostInitialize()
+
+
+     Application.MainFormOnTaskbar
+        Application-wide, not per-form.
+        TAppData.Create sets it to TRUE. The RTL default is FALSE.
+           TRUE   ->  The taskbar button belongs to the main form and shows its caption.
+           FALSE  ->  The taskbar button belongs to the hidden TApplication window and shows Application.Title.
+
+        Where to change it
+           An app that needs FALSE sets it in the DPR AFTER TAppData.Create (a FALSE written before Create is overwritten) and BEFORE CreateMainForm.
+           CreateMainForm never writes it.
+           Setting it after CreateMainForm makes TApplication.SetMainFormOnTaskBar recreate the main form's window handle (FMainForm.Perform(CM_RECREATEWND), in Vcl.Forms.pas): visible flicker and a focus dance, nothing worse.
+           The recreated handle cannot lose your startup code,
+           because TLightForm.SchedulePostInitialize queues the post-init step with TThread.ForceQueue, which belongs to no window.
+
+        What TRUE costs: the main form owns every other form
+           With TRUE, TCustomForm.CreateParams (Vcl.Forms.pas) makes the main form the Windows owner of every secondary form whose PopupMode is pmNone (the default).
+           PopupMode = pmExplicit without a PopupParent ends at the main form too.
+           Windows rules for an owned window (https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#owned-windows):
+             - it is always above its owner in the z-order, so the main form can never cover a secondary form;
+             - it is hidden when its owner is minimized.
+           With FALSE the owner is the hidden TApplication window, so the main form and the secondary forms can cover each other.
+           When a secondary form must stay on top on purpose, make it modal or use fsStayOnTop.
+
+        [AERO]
+           Windows Aero effects (live taskbar thumbnails, Windows Flip, Windows Flip 3D) work only with TRUE [UNVERIFIED].
+
+        [TCoolTrayIcon]
+           Needs FALSE, otherwise its 'Start minimized' option does not work.
+           TCoolTrayIcon.PutIconOnlyInTray asserts it (External\TrayIcon\CoolTrayIcon.pas).
+
+        Details
+           https://stackoverflow.com/questions/66720721/
+           https://stackoverflow.com/questions/14587456/how-can-i-stop-my-application-showing-on-the-taskbar
+
+
+     Application.ShowMainForm
+        Application-wide, not per-form. RTL default: TRUE. Set it in the DPR before CreateMainForm.
+        CreateMainForm READS it to decide whether to show the form, and never writes it.
+        It is ignored if StartMinim is TRUE, in which case the app starts minimized.
+        FALSE prevents form flicker during skin loading, and lets a TCoolTrayIcon app start minimized to the systray.
 
 
      AppData.Initializing (read-only)
@@ -78,31 +103,6 @@
         Usage:
           Used by SaveForm in LightVcl.Common.IniFile.pas/LightVcl.Visual.INIFile.pas (and a few other places) to signal not to save the form if the application has crashed while still in the initialization phase.
           You can use it also personally, to avoid executing some of your code during the initialization stages.
-
-
-     MainFormOnTaskbar
-        Set it in the DPR - "Application.MainFormOnTaskbar:= TRUE;" - BEFORE AppData.CreateMainForm.
-
-        [TASKBAR]
-           if TRUE = A taskbar button represents the application's main form & displays its caption.
-           if FALSE= A taskbar button represents the application's (hidden) main window & displays the application's Title.
-
-        [Modality]
-           if TRUE = All child forms will stay on top of the MainForm.
-                     Bad since we don't really want "modal" forms all over in our app.
-                     When we do want a child form to stay on top, then we make it modal or use fsStayOnTop.
-
-        [AERO]
-           Windows Aero effects (Live taskbar thumbnails, Dynamic Windows, Windows Flip, Windows Flip 3D)
-                if TRUE  = Aero effects work
-                if FALSE = Aero effects do not work
-
-        [TCoolTrayIcon]
-           This must be FALSE in order to make 'Start minimized' option work
-
-        Details
-           https://stackoverflow.com/questions/66720721/
-           https://stackoverflow.com/questions/14587456/how-can-i-stop-my-application-showing-on-the-taskbar
 
 
      Known issues
@@ -119,7 +119,7 @@
 
 =============================================================================================================}
 
-//ToDo: don't create the LogForm when application starts.Created when needed
+//ToDo: don't create the LogForm when application starts. Created when needed
 
 INTERFACE
 
@@ -207,7 +207,7 @@ TYPE
    {--------------------------------------------------------------------------------------------------
       FORMS
    --------------------------------------------------------------------------------------------------}
-    { Set Application.MainFormOnTaskbar / Application.ShowMainForm in the DPR BEFORE these - see the unit header }
+    { Two Application-wide flags are set in the DPR BEFORE these - see the unit header }
     procedure CreateMainForm  (aClass: TFormClass;                AutoState: TAutoState= asPosOnly); overload;
     procedure CreateMainForm  (aClass: TFormClass; OUT Reference; AutoState: TAutoState= asPosOnly); overload;
 
@@ -262,6 +262,7 @@ begin
   RegistersUninstaller:= TRUE;
 
   { App stuff }
+  Application.MainFormOnTaskbar   := TRUE;       // See the unit header
   Application.Title               := aAppName;
   Application.HintColor           := $c0c090;
   Application.HintShortPause      := 40;         // Specifies the time period to wait before bringing up a hint if another hint has already been shown. Windows' default is 50 ms
@@ -401,12 +402,7 @@ end;
     Reference         - Output parameter receiving the created form instance
     AutoState         - Controls INI file persistence: asNone/asPosOnly/asFull
 
-  Two plain VCL flags belong in the DPR, set BEFORE this call.
-  They are Application-wide, not per-form:
-    Application.MainFormOnTaskbar - TRUE: the taskbar button belongs to the main form. RTL default: FALSE
-    Application.ShowMainForm      - FALSE: do not show the form now. RTL default: TRUE. Read (not written) below
-
-  The form goes through: 
+  The form goes through:
   creation 
    -> LoadForm
     -> SetGuiProperties
@@ -425,10 +421,7 @@ begin
   // Create the log BEFORE we create the main form so we can log possible problems.
   getGlobalLog;
 
-  { Create form.
-    Application.MainFormOnTaskbar and Application.ShowMainForm are deliberately NOT written here - the DPR owns
-    them, like in an IDE-generated DPR. ShowMainForm=FALSE prevents form flicker during skin loading, and lets a
-    TCoolTrayIcon app start minimized to the systray. }
+  { Create form }
   { WARNING: ShowMainForm=FALSE can make a STARTUP crash INVISIBLE. An unhandled exception before Application.Run shows its error box owned by the still-hidden main form, so the box never appears and the app freezes in a modal loop while LOOKING alive (window up, process Responding=TRUE). Bit DnaBaser on Win64 2026-07 (a DWORD_PTR range-check error). If startup hangs with no visible dialog, enumerate the process #32770 windows INCLUDING invisible ones and read their Static text. }
   Application.CreateForm(aClass, Reference);
 
@@ -791,8 +784,7 @@ end;
 
 { Hides Application's TaskBar Button
   Source: http://stackoverflow.com/questions/14811935/how-to-hide-an-application-from-taskbar-in-windows-7
-  If Application.MainFormOnTaskbar is true, a taskbar button represents the application's main form and displays its caption.
-  All child forms will stay on top of the MainForm (bad)! If False, a taskbar button represents the application's (hidden) main window and bears the application's Title. Must be True to use Windows (Vista) Aero effects (ive taskbar thumbnails, Dynamic Windows, Windows Flip, Windows Flip 3D). https://stackoverflow.com/questions/66720721/ }     //Do this in DPR
+  It hides the TApplication window, which owns the taskbar button only when Application.MainFormOnTaskbar is FALSE - see the unit header. }
 procedure TAppData.HideFromTaskbar;
 begin
  ShowWindow(Application.Handle, SW_HIDE);
