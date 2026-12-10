@@ -144,8 +144,6 @@
         <DCCReference Include="LightVcl.Graph.RainDropParamEditorForm.pas"/>
         <DCCReference Include="LightVcl.Graph.RainShelter.pas"/>
         <DCCReference Include="LightVcl.Graph.ResizeWinGDI.pas"/>
-        <DCCReference Include="..\External\OpenJpeg2K\OpenJpeg2000.pas"/>
-        <DCCReference Include="..\External\OpenJpeg2K\OpenJpeg2000Bitmap.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
