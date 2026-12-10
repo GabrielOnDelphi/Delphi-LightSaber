@@ -1,12 +1,12 @@
 program VCL_TemplateFull;
 
 uses
-  {$IFDEF DEBUG}FastMM4, {$ENDIF}
-  
+  {$IFDEF DEBUG}
+  FastMM4,
+  {$ENDIF }
   Vcl.Themes,
   Vcl.Styles,
   Vcl.Forms,
-
   FormMain in 'FormMain.pas' {MainForm},
   FormSettings in 'FormSettings.pas',
   uInitialization in 'uInitialization.pas',
@@ -19,8 +19,11 @@ uses
   FormTranslEditor in '..\..\..\FrameVCL\AutoTranslator\FormTranslEditor.pas',
   LightVcl.TranslatorAPI in '..\..\..\FrameVCL\AutoTranslator\LightVcl.TranslatorAPI.pas',
   FormTranslDeepL in '..\..\..\FrameVCL\AutoTranslator\FormTranslDeepL.pas',
-  {$IFDEF AUTOPILOT}Autopilot.Bridge.Vcl in 'c:\Projects\Projects AI\Autopilot for Delphi\Source\Bridge\Autopilot.Bridge.Vcl.pas',{$ENDIF}{Optional}
-  FormTranslatorIniEditor in '..\..\..\FrameVCL\AutoTranslator\FormTranslatorIniEditor.pas';
+  {$IFDEF AUTOPILOT}
+  Autopilot.Bridge.Vcl in '..\..\..\..\Projects AI\Autopilot for Delphi\Source\Bridge\Autopilot.Bridge.Vcl.pas',
+  {$ENDIF }
+  FormTranslatorIniEditor in '..\..\..\FrameVCL\AutoTranslator\FormTranslatorIniEditor.pas',
+  TextTrayIcon in '..\..\..\External\TrayIcon\TextTrayIcon.pas';
 
 {$R *.res}
 
@@ -35,14 +38,10 @@ begin
   AppData:= TAppData.Create(AppName, '', MultiThreaded);
 
   { Skins. MUST run BEFORE CreateMainForm - LoadLastStyle raises if the main form already exists.
-    Applying a style with the main form alive leaks its TMainMenuBarStyleHook (AV on the next menu click)
-    and replaces the form's window handle. See FormSkinsDisk.pas. }
-  if AppData.RunningFirstTime
-  AND NOT AppData.RunningHome
-  then LoadLastStyle('Light AmethystKamri.vsf') // 'Light AmethystKamri.vsf' has too much blue
-  else LoadLastStyle();
+    Applying a style with the main form alive leaks its TMainMenuBarStyleHook (AV on the next menu click) and replaces the form's window handle. See FormSkinsDisk.pas. }
+  LoadLastStyle('Light AmethystKamri.vsf'); // 'Light AmethystKamri.vsf' has too much blue
 
-  Application.MainFormOnTaskbar:= FALSE;   { Explicit: this app must NOT own a taskbar button }
+  Application.MainFormOnTaskbar:= FALSE;   // Explicit: this app must NOT own a taskbar button
   AppData.CreateMainForm(TMainForm, MainForm, asFull);
 
   { Optional: Via Autopilot, Claude can run/debug/test this program for you. For example, <press a button of this program and check the result>.

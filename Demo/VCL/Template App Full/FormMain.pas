@@ -32,7 +32,7 @@ INTERFACE
 USES
   WinApi.Windows, WinApi.Messages, System.SysUtils, System.Classes, System.Actions,
   Vcl.Menus, Vcl.AppEvnts, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.Forms, Vcl.Controls, Vcl.ExtCtrls, Vcl.ActnList, Vcl.Graphics,
-  CoolTrayIcon,           {Delete this line if you don't have CoolTrayIcon library}
+  CoolTrayIcon,
   {$IFDEF PROTEUS} cpProteus, cpProteusIO, {$ENDIF}
   LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.SystemTime, LightVcl.Common.Clipboard, LightVcl.Visual.PathEdit, LightVcl.Visual.StatusBar, LightCore.GuiSettings, LightVcl.Visual.AppDataForm, LightCore, LightCore.Time;
 
