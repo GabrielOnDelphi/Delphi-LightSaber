@@ -503,6 +503,7 @@ VAR
   Borrowed: TBorrowedControl;
 begin
   Assert(Control <> NIL, 'BorrowControl: Control is NIL!');
+  Assert(NOT (Control is TCustomForm), 'BorrowControl: Control is a whole form! Borrow a panel of that form instead.');   { A form usually has no parent, so giving it back means Parent:= NIL, which turns it into a top-level window again at shutdown }
   Assert(NewParent <> NIL, 'BorrowControl: NewParent is NIL!');
   Assert(NOT (csDestroying in ComponentState), 'BorrowControl: this form is being destroyed!');
   Assert(GetParentForm(NewParent, FALSE) = Self, 'BorrowControl: NewParent must be a control of this form!');
