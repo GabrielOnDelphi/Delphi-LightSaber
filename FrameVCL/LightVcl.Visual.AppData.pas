@@ -422,7 +422,14 @@ begin
   getGlobalLog;
 
   { Create form }
-  { WARNING: ShowMainForm=FALSE can make a STARTUP crash INVISIBLE. An unhandled exception before Application.Run shows its error box owned by the still-hidden main form, so the box never appears and the app freezes in a modal loop while LOOKING alive (window up, process Responding=TRUE). Bit DnaBaser on Win64 2026-07 (a DWORD_PTR range-check error). If startup hangs with no visible dialog, enumerate the process #32770 windows INCLUDING invisible ones and read their Static text. }
+  { WARNING: with Application.ShowMainForm = FALSE, an error box at startup can get lost, and the DPR then waits in it for ever while the program looks alive.
+    The case: an exception inside a window procedure (a paint, an owner-draw) before Application.Run.
+    The VCL catches it (TWinControl.MainWndProc -> Application.HandleException) and shows it with Application.MessageBox, whose owner is the active window or else the hidden TApplication window (Vcl.Forms.pas: TApplication.MessageBox, TApplication.GetActiveFormHandle).
+    The box itself is visible (WS_VISIBLE, on screen), but its owner is hidden, so the box gets no taskbar button (https://learn.microsoft.com/en-us/windows/win32/shell/taskbar), and with the main form hidden the program has no taskbar button at all.
+    Once another window covers the box, nothing leads back to it. With ShowMainForm = TRUE the taskbar button of the main form brings the box back.
+    Measured with a test app in every combination of ShowMainForm and MainFormOnTaskbar, started normal, hidden, minimized and without focus.
+    DnaBaser hit it on Win64 (an ERangeError in a combo owner-draw).
+    If startup hangs with no dialog in sight, list every window of the process and read the Static child of the #32770 box, which holds the error text: c:\AI\Tools\GUI driving\Find-ProcessWindows.ps1 -Process <name> -Details }
   Application.CreateForm(aClass, Reference);
 
   { Load form size and position
