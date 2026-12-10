@@ -66,7 +66,8 @@ class function TfrmUpdaterSettings.CreateParented(Container: TWinControl): TfrmU
 begin
   TAppData.RaiseIfStillInitializing;
   AppData.CreateFormHidden(TfrmUpdaterSettings, Result);
-  Result.Container.Parent:= Container;
+  { Not Result.Container.Parent:= Container. The host form must be a TLightForm: it gives Container back to Result before the host is destroyed }
+  (GetParentForm(Container, FALSE) as TLightForm).BorrowControl(Result.Container, Container);
   Result.btnApply.Visible:= TRUE;
   Result.btnOK.Visible:= FALSE;
   Result.Align:= alClient;
