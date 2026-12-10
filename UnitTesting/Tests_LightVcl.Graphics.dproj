@@ -233,6 +233,9 @@
         <DCCReference Include="Test.LightVcl.Graph.RainShelter.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Loader.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.Loader.pas"/>
+        <DCCReference Include="..\External\OpenJpeg2K\OpenJpeg2000.pas"/>
+        <DCCReference Include="..\External\OpenJpeg2K\OpenJpeg2000Bitmap.pas"/>
+        <DCCReference Include="Test.OpenJpeg2000Bitmap.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

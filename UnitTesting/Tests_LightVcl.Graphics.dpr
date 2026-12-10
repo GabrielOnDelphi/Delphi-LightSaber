@@ -93,7 +93,10 @@ uses
   LightVcl.Graph.RainShelter in '..\FrameVCL\LightVcl.Graph.RainShelter.pas',
   Test.LightVcl.Graph.RainShelter in 'Test.LightVcl.Graph.RainShelter.pas',
   LightVcl.Graph.Loader in '..\FrameVCL\LightVcl.Graph.Loader.pas',
-  Test.LightVcl.Graph.Loader in 'Test.LightVcl.Graph.Loader.pas';
+  Test.LightVcl.Graph.Loader in 'Test.LightVcl.Graph.Loader.pas',
+  OpenJpeg2000 in '..\External\OpenJpeg2K\OpenJpeg2000.pas',
+  OpenJpeg2000Bitmap in '..\External\OpenJpeg2K\OpenJpeg2000Bitmap.pas',
+  Test.OpenJpeg2000Bitmap in 'Test.OpenJpeg2000Bitmap.pas';
 
 {$IFNDEF TESTINSIGHT}
 var
@@ -132,7 +135,11 @@ begin
     TDUnitX.CheckCommandLine;
 
     // The fixtures this runner's tests read, relative to the EXE folder. Test.LightVcl.Graph.GrabAviFrame reads the PNG through AppDataCore.AppSysDir.
-    MissingFixtures:= FixturesMissing(['System\video_player_icon.png']);
+    MissingFixtures:= FixturesMissing(['System\video_player_icon.png',
+                                       '..\External\OpenJpeg2K\Samples\Tigers16.jp2',
+                                       '..\External\OpenJpeg2K\Samples\Tigers32.jp2',
+                                       '..\External\OpenJpeg2K\Samples\Tigers64.jp2',
+                                       '..\External\OpenJpeg2K\Samples\CodeStream.j2k']);
 
     // Create the test runner
     runner:= TDUnitX.CreateRunner;
