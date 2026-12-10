@@ -70,9 +70,7 @@ contains
   LightVcl.Graph.UtilGray in 'LightVcl.Graph.UtilGray.pas',
   LightVcl.Graph.RainDropParamEditorForm in 'LightVcl.Graph.RainDropParamEditorForm.pas',
   LightVcl.Graph.RainShelter in 'LightVcl.Graph.RainShelter.pas',
-  LightVcl.Graph.ResizeWinGDI in 'LightVcl.Graph.ResizeWinGDI.pas',
-  OpenJpeg2000 in '..\External\OpenJpeg2K\OpenJpeg2000.pas',
-  OpenJpeg2000Bitmap in '..\External\OpenJpeg2K\OpenJpeg2000Bitmap.pas';
+  LightVcl.Graph.ResizeWinGDI in 'LightVcl.Graph.ResizeWinGDI.pas';
 
 (*
 Note:
