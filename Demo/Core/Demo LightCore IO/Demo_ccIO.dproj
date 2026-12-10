@@ -46,7 +46,7 @@
     <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;$(DCC_Namespace)</DCC_Namespace>
     <DCC_UnitSearchPath>..\..\..\;..\..\..\FrameVCL\;..\..\..\External\;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     <Icon_MainIcon>$(BDS)\bin\delphi_PROJECTICON.ico</Icon_MainIcon>
-    <VerInfo_AutoIncVersion>true</VerInfo_AutoIncVersion>
+    <VerInfo_AutoIncVersion>false</VerInfo_AutoIncVersion>
     <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
     <VerInfo_Keys>CompanyName=GM;FileDescription=Gabriel Moraru;FileVersion=0.7.0.0;InternalName=;LegalCopyright=Gabriel Moraru;LegalTrademarks=Gabriel Moraru;OriginalFilename=;ProductName=Demo app;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
     <VerInfo_Locale>1033</VerInfo_Locale>

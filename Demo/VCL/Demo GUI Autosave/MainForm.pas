@@ -168,7 +168,7 @@ VAR
   frmContainer: TfrmContainer;
 begin
   AppData.CreateForm(TfrmContainer, frmContainer, FALSE, asFull);
-  frmContainer.grpContainer.Parent:= Self;
+  BorrowControl(frmContainer.grpContainer, Self);   { Not Parent:= Self. TLightForm gives grpContainer back to frmContainer before this form is destroyed }
   frmContainer.grpContainer.Align := alTop;
 end;
 

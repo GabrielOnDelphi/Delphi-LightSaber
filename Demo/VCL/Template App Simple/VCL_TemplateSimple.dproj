@@ -63,7 +63,7 @@
     <DCC_UnitSearchPath>..\..\..\;..\..\..\FrameVCL;..\..\..\External\;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     <Icon_MainIcon>$(BDS)\bin\delphi_PROJECTICON.ico</Icon_MainIcon>
     <Manifest_File>$(BDS)\bin\default_app.manifest</Manifest_File>
-    <VerInfo_AutoIncVersion>true</VerInfo_AutoIncVersion>
+    <VerInfo_AutoIncVersion>false</VerInfo_AutoIncVersion>
     <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
     <VerInfo_Keys>CompanyName=GM;FileDescription=Gabriel Moraru;FileVersion=0.1.0.0;InternalName=Template;LegalCopyright=Gabriel Moraru;LegalTrademarks=Gabriel Moraru;OriginalFilename=;ProductName=Demo app;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
     <VerInfo_Locale>1033</VerInfo_Locale>
@@ -85,8 +85,8 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Cfg_1_Win32)'!=''">
     <DCC_RemoteDebug>false</DCC_RemoteDebug>
-    <VerInfo_Build>15</VerInfo_Build>
-    <VerInfo_Keys>CompanyName=GM;FileDescription=Gabriel Moraru;FileVersion=0.1.0.15;InternalName=Template;LegalCopyright=Gabriel Moraru;LegalTrademarks=Gabriel Moraru;OriginalFilename=;ProductName=Demo app;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
+    <VerInfo_Build>16</VerInfo_Build>
+    <VerInfo_Keys>CompanyName=GM;FileDescription=Gabriel Moraru;FileVersion=0.1.0.16;InternalName=Template;LegalCopyright=Gabriel Moraru;LegalTrademarks=Gabriel Moraru;OriginalFilename=;ProductName=Demo app;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Cfg_2)'!=''">
     <DCC_Define>RELEASE;$(DCC_Define)</DCC_Define>
