@@ -15,7 +15,6 @@ begin
   ReportMemoryLeaksOnShutdown:= TRUE;
 
   AppData:= TAppData.Create('Light Demo Visual Controls');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TfrmMain, frmMain, asFull);
   { Optional: Via Autopilot, Claude can run/debug/test this program for you. For example, read the Width of an AutoSize TLightCheckBox.
     Don't have AUTOPILOT? Undefine $AUTOPILOT or get it from www.GabrielMoraru.com }

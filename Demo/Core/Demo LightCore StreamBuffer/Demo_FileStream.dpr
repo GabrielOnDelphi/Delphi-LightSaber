@@ -15,7 +15,6 @@ begin
   ReportMemoryLeaksOnShutdown:= TRUE;
 
   AppData:= TAppData.Create('LightStream Demo');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TMainForm, asFull);    // Main form
   AppData.Run;
 end.

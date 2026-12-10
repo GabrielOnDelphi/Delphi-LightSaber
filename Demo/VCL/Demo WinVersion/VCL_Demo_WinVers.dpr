@@ -15,7 +15,6 @@ begin
   ReportMemoryLeaksOnShutdown:= TRUE;
 
   AppData:= TAppData.Create('Light Tester WinVer');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TfrmTester, asFull);
   AppData.Run;
 end.

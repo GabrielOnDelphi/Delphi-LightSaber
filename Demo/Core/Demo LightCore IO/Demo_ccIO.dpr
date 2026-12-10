@@ -13,7 +13,6 @@ begin
   ReportMemoryLeaksOnShutdown:= TRUE;
 
   AppData:= TAppData.Create('Light Demo IO');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TfrmTestIO, frmTestIO, asFull);
   AppData.Run;
 end.

@@ -16,7 +16,6 @@ begin
   ReportMemoryLeaksOnShutdown:= TRUE;
   
   AppData:= TAppData.Create('Light Demo cGraphText');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TfrmDemoShadow, asFull);
   AppData.Run;
 end.

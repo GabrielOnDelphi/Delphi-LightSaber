@@ -25,7 +25,6 @@ begin
   AppData:= TAppData.Create(AppName, '', MultiThreaded);
 
   Updater:= TUpdater.Create(UpdaterDemoURL);
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TFrmUpdater, asFull);
   Updater.CheckForNews;
 

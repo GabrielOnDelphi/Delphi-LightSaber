@@ -21,7 +21,6 @@ begin
   // leaks its TMainMenuBarStyleHook (AV on the next menu click) and replaces the form handle. See FormSkinsDisk.pas.
   //TStyleManager.TrySetStyle('Auric');
 
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TMainForm, MainForm, asFull);
 
   { Optional: Via Autopilot, Claude can run/debug/test this program for you.

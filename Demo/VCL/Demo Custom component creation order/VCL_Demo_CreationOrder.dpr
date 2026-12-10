@@ -12,7 +12,6 @@ uses
 
 begin
   AppData:= TAppData.Create('Light Demo Creation Order');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TForm1, Form1, asPosOnly);
   AppData.Run;
 end.

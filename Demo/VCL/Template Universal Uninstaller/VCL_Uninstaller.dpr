@@ -36,7 +36,6 @@ begin
   UninstallerForm.PrepareOwnFolder;
   AppData:= TAppData.Create(UninstallerAppName);   // stackoverflow.com/questions/75449673/is-it-ok-to-create-an-object-before-application-initialize
 
-  Application.MainFormOnTaskbar:= TRUE;
   { asPosOnly, never asFull: TLightForm.LoadForm restores the saved control states AFTER FormCreate, so with asFull the folder of a PREVIOUS run comes back out of the INI and replaces the folder this exe was started from }
   AppData.CreateMainForm(TfrmMain, frmMain, asPosOnly);
 

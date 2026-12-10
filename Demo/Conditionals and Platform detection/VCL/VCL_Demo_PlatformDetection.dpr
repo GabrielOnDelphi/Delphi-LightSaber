@@ -13,7 +13,6 @@ uses
 
 begin
   AppData:= TAppData.Create('Light Demo VCL PlatformDetection');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TForm3, Form3, asPosOnly);
   AppData.Run;
 end.

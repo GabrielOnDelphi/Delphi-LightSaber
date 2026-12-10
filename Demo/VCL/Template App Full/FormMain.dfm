@@ -28,7 +28,7 @@ object MainForm: TMainForm
     Top = 0
     Width = 668
     Height = 471
-    ActivePage = tabLog
+    ActivePage = tabMain
     Align = alClient
     TabOrder = 0
     object tabMain: TTabSheet

@@ -16,7 +16,6 @@ uses
 
 begin
   AppData:= TAppData.Create('Light Demo System Report');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TfrmMain, asFull);
   AppData.Run;
 end.

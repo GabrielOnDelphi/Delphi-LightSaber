@@ -22,7 +22,6 @@ begin
   ReportMemoryLeaksOnShutdown:= TRUE;
 
   AppData:= TAppData.Create('Light Demo Translator');
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TMainForm, MainForm, asFull);
   AppData.Run;
 end.

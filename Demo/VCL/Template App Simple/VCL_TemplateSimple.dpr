@@ -36,7 +36,6 @@ begin
   // leaks its TMainMenuBarStyleHook (AV on the next menu click) and replaces the form handle. See FormSkinsDisk.pas.
   //TStyleManager.TrySetStyle('Amakrits');
 
-  Application.MainFormOnTaskbar:= TRUE;
   AppData.CreateMainForm(TMainForm, asFull);
 
   AppData.Run;
