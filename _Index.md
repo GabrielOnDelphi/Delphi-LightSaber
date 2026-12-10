@@ -3369,12 +3369,14 @@ function GetVersionInfoMajor: Word;
 function GetVersionInfoMinor: Word;
 ```
 
-## LightVcl.Visual.AppDataForm (21)
+## LightVcl.Visual.AppDataForm (24)
 
 ```pascal
 procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
 procedure QueuedPostInitialize; { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
 procedure RunPostInitialize;
+procedure returnBorrowedControls;
+procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 procedure Loaded; override;
 procedure CreateParams(VAR Params: TCreateParams); override; // Autopilot builds only: bring the startup window up WITHOUT taking the keyboard focus. See the implementation.
 procedure DoShow; override;
@@ -3388,11 +3390,12 @@ procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION; { Windows
 function CloseQuery: boolean; override;
 procedure SchedulePostInitialize; // Queue FormPostInitialize to run once the message loop is pumping. Called by TAppData.CreateMainForm. See the implementation for why this is NOT a posted window message.
 procedure FormPostInitialize; virtual; // Takes place after the form was fully created
-procedure FormPreRelease; virtual; // Takes place before the form is destroyed. It is guaranteed to be called excetly once.
+procedure FormPreRelease; virtual; // Takes place before the form is destroyed. It is guaranteed to be called exactly once, unless it or SaveForm raises: then the next close of the user calls it again.
 procedure saveBeforeExit; // Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive â€” Application-owned forms are otherwise destroyed AFTER AppData's finalization (in Vcl.Forms' finalization).
 procedure LoadForm; virtual;
 procedure SaveForm; virtual;
 procedure MainFormCaption(const Caption: string);
+procedure BorrowControl(Control: TControl; NewParent: TWinControl); // Show a control of another form on this form. It goes back to its own form before this form is destroyed. See the implementation.
 ```
 
 ## LightVcl.Visual.AssociateExt (6)
@@ -4409,4 +4412,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3195 public routines across 241 units._
+_3198 public routines across 241 units._
