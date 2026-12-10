@@ -72,6 +72,9 @@ begin
   AND NOT AppData.BetaTesterMode           // It is confusing for the user to see this splash screen when the program starts for the first time AND the "setup" wizard is presented.
   then ShowSplashScreen(15292);            // This number is the filesize of the image (bytes). It is used a protection so the user cannot change it.
 
+  { Minimize to tray. The user's setting must reach the tray icon at start, not only after the Settings form was opened (actSettingsExecute) }
+  MainForm.TrayIcon.MinimizeToTray:= AppData.Minimize2Tray;
+
   { SHOW MAIN WINDOW }                     // Comes after LoadForm()
   if AppData.StartMinim
   then                                     // IF THE APPLICATION WAS MINIMIZED ON CLOSE THEN I MINIMIZE IT ON OPEN or IF IT IS SET IN USER PREFERENCES TO LEAVE MINIMIZED

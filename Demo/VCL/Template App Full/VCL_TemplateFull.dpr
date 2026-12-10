@@ -41,7 +41,10 @@ begin
     Applying a style with the main form alive leaks its TMainMenuBarStyleHook (AV on the next menu click) and replaces the form's window handle. See FormSkinsDisk.pas. }
   LoadLastStyle('Light AmethystKamri.vsf'); // 'Light AmethystKamri.vsf' has too much blue
 
-  Application.MainFormOnTaskbar:= FALSE;   // Explicit: this app must NOT own a taskbar button
+  { FALSE: the taskbar button belongs to the hidden TApplication window, not to the main form.
+    The tray icon (TCoolTrayIcon) needs this to remove the taskbar button while the app sits in the tray; PutIconOnlyInTray asserts it.
+    Must come after TAppData.Create, which sets TRUE. }
+  Application.MainFormOnTaskbar:= FALSE;
   AppData.CreateMainForm(TMainForm, MainForm, asFull);
 
   { Optional: Via Autopilot, Claude can run/debug/test this program for you. For example, <press a button of this program and check the result>.
