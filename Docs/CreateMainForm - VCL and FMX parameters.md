@@ -10,10 +10,11 @@ CreateMainForm(aClass: TComponentClass; OUT aReference; aAutoState: TAutoState= 
 
 The VCL version used to take two more parameters — `MainFormOnTaskbar: Boolean= FALSE` and `Show: Boolean= TRUE` — in slots 3 and 4, ahead of `AutoState`. **That made a third positional argument mean `AutoState` on FMX but `MainFormOnTaskbar` on VCL**, so a DPR line copied between the two frameworks compiled clean and silently lost its `AutoState`, degrading it to `asPosOnly`: the app then saved its window position but none of its controls. It bit PriceCalculator (found 2026-08-19) and both `_OLD code` copies of the VCL2FMX converter still show the slip.
 
-They are gone because they were never per-form settings — the body just wrote `Application.MainFormOnTaskbar` and `Application.ShowMainForm`, which are Application-wide. **Set them in the DPR before the call**, exactly like an IDE-generated DPR does:
+They are gone because they were never per-form settings — the body just wrote `Application.MainFormOnTaskbar` and `Application.ShowMainForm`, which are Application-wide. **Change them in the DPR before the call**.
+VCL `TAppData.Create` sets `MainFormOnTaskbar` to TRUE, before any main form exists, so the DPR writes it only to set FALSE, and only AFTER `TAppData.Create`:
 
 ```pascal
-Application.MainFormOnTaskbar:= TRUE;    // RTL default FALSE. TRUE = the taskbar button belongs to the main form
+Application.MainFormOnTaskbar:= FALSE;   // Tray apps only. TAppData.Create already set TRUE = the taskbar button belongs to the main form
 Application.ShowMainForm:= FALSE;        // RTL default TRUE.  FALSE = start hidden (systray, splash, skin loading)
 AppData.CreateMainForm(TMainForm, MainForm, asFull);
 ```
