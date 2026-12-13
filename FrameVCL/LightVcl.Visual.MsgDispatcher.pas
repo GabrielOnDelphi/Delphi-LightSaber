@@ -97,8 +97,7 @@ begin
  FAnimate:= TAnimateImage.Create(Self);                                                            { It will be freed by the Parent control }
  FAnimate.Parent:= Self;   //But I can set Parent for child controls
  //FAnimate.SetSubComponent(True);
- FAnimate.AutoSize   := FALSE;
- FAnimate.Width      := 40;
+ FAnimate.Width      := 40;                                                                        { No AutoSize line: it is protected in TAnimateImage, and FALSE by default (TControl) }
  FAnimate.Align      := alLeft;
  FAnimate.Center     := TRUE;
  FAnimate.Active     := FALSE;
