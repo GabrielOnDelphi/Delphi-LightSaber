@@ -37,7 +37,7 @@ object FormStyleDisk: TFormStyleDisk
     Margins.Top = 6
     Margins.Bottom = 1
     Align = alTop
-    Caption = 'Click a skin to choose it (applied at next start)'
+    Caption = 'Click a skin. Close this window to apply it.'
     Layout = tlBottom
     OnClick = lblTopClick
   end

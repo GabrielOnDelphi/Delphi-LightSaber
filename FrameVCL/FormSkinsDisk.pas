@@ -1,17 +1,15 @@
 UNIT FormSkinsDisk;
 
 {=============================================================================================================
-   2026.12.01
+   2026.12.13
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    UNIVERSAL VCL STYLE LOADER (from disk)
 
    Loads VCL style files (.vsf) from AppSysDir\Skins\ and shows a visual selector dialog.
    LoadLastStyle MUST run before AppData.CreateMainForm - it RAISES otherwise.
-   This dialog saves the choice and asks the user to restart.
-   Exception, for beta testers only: when the file AppSysDir\BetaAllowChangeSkin exists, the style is applied
-   without a restart, as soon as no modal form is open (TSkinApplier). Applied while the dialog is still open,
-   it crashes the main menu (BUG 5).
+   This dialog saves the choice. The style is applied without a restart, as soon as no modal form is open
+   (TSkinApplier), so after the user closes this dialog. Applied while the dialog is still open, it crashes the main menu (BUG 5).
 
    Ordering contract, the RTL trace behind it, the 5 known VCL bugs, INI key history and the consumer list:
      Docs\Skins-VCL.md
@@ -44,7 +42,6 @@ TYPE
   private
     FOnDefaultstyle: TNotifyEvent;
     procedure PopulateStyles;
-    procedure applyStyleLive(const DiskShortName: string);
   public
     procedure FormPreRelease; override;
     class procedure ShowAsModal; static;
@@ -58,7 +55,6 @@ CONST
    DefWinTheme     = 'Windows default theme';
    IniKeyStyle     = 'LastStyle';
    IniKeyStyleOld  = 'LastSkin';   { Pre-2026-02-23 key. Read-only fallback so INIs written before the rename still migrate forward. Docs\Skins-VCL.md }
-   BetaLiveSkinFile= 'BetaAllowChangeSkin';  { Marker file in AppSysDir. When it exists, the chosen style is applied without a restart (beta testers only). }
 
 { Loads the last used style from INI. Call during app initialization.
   DefaultStyle: style filename used on first run (e.g. 'Graphite Green.vsf'). Empty string = default Windows theme.
@@ -331,7 +327,7 @@ begin
   Skin:= FPendingSkin;
   FPendingSkin:= '';
 
-  AppDataCore.LogWarn('Beta: applying skin live, without a restart: ' + Skin);
+  AppDataCore.LogInfo('Applying skin live, without a restart: ' + Skin);
   if Skin = DefWinTheme
   then TStyleManager.SetStyle(TStyleManager.SystemStyleName)
   else LoadStyleFromFile(Skin);   { LoadStyleFromFile logs and shows its own error }
@@ -350,18 +346,10 @@ begin
 end;
 
 
-{ Beta testers only (the BetaLiveSkinFile marker). SetStyle is not called here: TSkinApplier calls it when no modal form is open. }
-procedure TFormStyleDisk.applyStyleLive(const DiskShortName: string);
-begin
-  skinApplier.Schedule(DiskShortName);
-  MesajGeneric('Beta tester mode: the new skin is applied without a restart, as soon as every dialog window is closed.');
-end;
-
-
-{ Persists the chosen skin and asks for a restart. Never calls SetStyle: a SetStyle while this dialog is open frees the
+{ Persists the chosen skin and schedules it. Never calls SetStyle: a SetStyle while this dialog is open frees the
   style hook of the main form under the menu code that opened the dialog (BUG 5 in Docs\Skins-VCL.md).
-  Beta testers get the skin without a restart, later (applyStyleLive).
-  A file that is not a valid style is never saved: the current skin stays the one used at the next start. }
+  TSkinApplier applies the skin when no modal form is open, so after this dialog closes.
+  A file that is not a valid style is never saved: the current skin stays. }
 procedure TFormStyleDisk.lBoxClick(Sender: TObject);
 VAR NewStyleName: string;
 begin
@@ -385,10 +373,7 @@ begin
   CurrentStyleName:= NewStyleName;
   LightCore.INIFileQuick.WriteString(IniKeyStyle, CurrentStyleName);
 
-  if FileExists(AppData.AppSysDir + BetaLiveSkinFile)
-  then applyStyleLive(CurrentStyleName)
-  else MesajGeneric('The new skin will be applied the next time you start ' + Application.Title + '.' + CRLF + CRLF +
-                    'Close and reopen the application to see the change.');
+  skinApplier.Schedule(CurrentStyleName);
 end;
 
 
