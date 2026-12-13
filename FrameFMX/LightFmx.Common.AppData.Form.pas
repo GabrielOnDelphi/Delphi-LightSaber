@@ -115,7 +115,7 @@ TYPE
     {$ENDIF}
   protected
     FEmbedded: Boolean;    { TRUE when form's layout is reparented into another form (embedded mode) }
-    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception) — prevents double-save on shutdown. FormPreRelease's contract (see its declaration comment) is to observe this as FALSE during its own call, so descendants can gate one-time cleanup on "if NOT FFormSaved then ...", mirroring the VCL frame (Demo\VCL\Template App Full\FormMain.FormPreRelease). Such a gate is one-time only while the save works: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. }
+    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception) — prevents double-save on shutdown. FFormSaved is always FALSE while FormPreRelease runs, so it cannot gate one-time cleanup there: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. So an override of FormPreRelease only saves; it frees its objects in Destroy. Same as the VCL frame. }
     FSavingInProgress: Boolean; { TRUE while saveBeforeExit works — separate reentrancy guard so a second Close arriving while FormPreRelease/SaveForm pump messages (e.g. a confirmation dialog) cannot re-enter and run FormPreRelease twice. Cannot reuse FFormSaved for this: it must stay FALSE until FormPreRelease returns (see above). }
     FSaveFailed: Boolean;       { TRUE after FormPreRelease or SaveForm raised. The automatic calls (TAppData.Destroy, Destroy) then do not try again, so a save that keeps failing cannot raise inside a destructor. A close of the user (DoClose) clears it and tries again. Same as the VCL frame (LightVcl.Visual.AppDataForm.pas). }
     procedure CreateToolbar;
@@ -140,8 +140,8 @@ TYPE
     procedure AfterConstruction; override;
     function CloseQuery: Boolean; override;
 
-    procedure FormPreRelease; virtual;
-    procedure FormPostInitialize; virtual;   { Runs once after the form is fully loaded AND the message loop is pumping (first paint done). Override for startup work that should not block the window from appearing — e.g. loading a large file. FMX counterpart of the VCL WM_POSTINIT hook. }
+    procedure FormPreRelease; virtual;       { Takes place before the form is destroyed. Called once, unless it or SaveForm raises: then the next close of the user calls it again. So an override only saves here and frees its objects in Destroy. }
+    procedure FormPostInitialize; virtual;  { Runs once after the form is fully loaded AND the message loop is pumping (first paint done). Override for startup work that should not block the window from appearing — e.g. loading a large file. FMX counterpart of the VCL WM_POSTINIT hook. }
     procedure saveBeforeExit;                { Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization. }
     procedure ShowModal; reintroduce;
 
@@ -501,7 +501,7 @@ procedure TLightForm.FormPreRelease;
 VAR
    Cb: TProc;
 begin
-  // Give user a chance to call its own finalization code (guaranteed once)
+  // A descendant saves its own data here. Not guaranteed once: after a failed SaveForm the next close runs it again, so free objects in Destroy, not here.
   if Assigned(AfterClose) then
     begin
       Cb:= AfterClose;
