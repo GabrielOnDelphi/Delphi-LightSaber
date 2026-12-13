@@ -58,6 +58,7 @@ TYPE
   private
     FShowOnError: Boolean;                 // Automatically show the visual log form when warnings/errors are added to the log. This way the user is informed about the problems.
     FHideHint   : Integer;
+    FOpacity    : Integer;
     FLastFolder : string;
     FSingleInstClassName: string;          // Used by the Single Instance mechanism.   {Old name: AppWinClassName }
     FRunningFirstTime: Boolean;
@@ -89,6 +90,7 @@ TYPE
     procedure doLogClear;
 
     procedure setHideHint(const Value: Integer); virtual;
+    procedure setOpacity(const Value: Integer);  virtual;
     procedure loadSettings;     virtual;
     procedure saveSettings;     virtual;
     procedure defaultSettings;  virtual;
@@ -136,7 +138,6 @@ TYPE
       // These are here so they can be shared with the VCL/FMX variant of AppData
       StartMinim   : Boolean;          // Start minimized. Remmbers application's last state (it was minimized or not)
       Minimize2Tray: Boolean;          // Minimize to tray
-      Opacity      : Integer;          // Form opacity
 
    {--------------------------------------------------------------------------------------------------
       App path/name
@@ -156,6 +157,7 @@ TYPE
     class property AppName: string read getAppName;
     property HideHint: Integer read FHideHint write setHideHint;       // Hide hint after x ms. Does nothing here. The child class mush override this
     property HintType: THintType  read FHintType write setHintType;         // How the embedded help is shown: off, as tool-tips or in the status bar
+    property Opacity : Integer    read FOpacity  write setOpacity;          // Form opacity, 0..255 (255 = opaque). Shared with the VCL/FMX variant of AppData. Only stored here; the VCL TAppData overrides setOpacity to apply it to every open form
 
    {--------------------------------------------------------------------------------------------------
       App Control
@@ -194,8 +196,6 @@ TYPE
     procedure PopUpLogWindow;
 
     property  ShowLogOnError: Boolean read FShowOnError write setShowOnError;    // Automatically show the visual log form when warnings/errors are added to the log. This way the user is informed about the problems.
-
-    //del procedure MainFormCaption(const Caption: string); virtual; abstract;
   end;
 
 
@@ -755,6 +755,13 @@ begin
 end;
 
 
+// Store form opacity. The VCL descendant overrides this to apply it to the open forms
+procedure TAppDataCore.setOpacity(const Value: Integer);
+begin
+  FOpacity:= Value;
+end;
+
+
 // Store hint type. VCL/FMX descendants override this to update the UI
 procedure TAppDataCore.setHintType(const Value: THintType);
 begin
@@ -838,7 +845,7 @@ begin
   StartMinim   := FALSE;
   Minimize2Tray:= TRUE;
   HintType     := htTooltips;
-  Opacity      := 250;
+  Opacity      := 253;
   UserPath     := AppDataFolder;
   LastFile     := '';
   FLastFolder  := '';
