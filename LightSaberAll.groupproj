@@ -24,10 +24,10 @@
         <Projects Include="FrameVCL\LightVcl.Visual.dproj">
             <Dependencies/>
         </Projects>
-        <Projects Include="Demo\VCL\Template App Minimal\VCL_TemplateMicro.dproj">
+        <Projects Include="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj">
             <Dependencies/>
         </Projects>
-        <Projects Include="Demo\VCL\Template App Full\VCL_TemplateFull.dproj">
+        <Projects Include="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj">
             <Dependencies/>
         </Projects>
         <Projects Include="FrameFMX\LightFmxCommon.dproj">
@@ -108,22 +108,22 @@
         <MSBuild Projects="FrameVCL\LightVcl.Visual.dproj" Targets="Make"/>
     </Target>
     <Target Name="VCL_TemplateMicro">
-        <MSBuild Projects="Demo\VCL\Template App Minimal\VCL_TemplateMicro.dproj"/>
+        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj"/>
     </Target>
     <Target Name="VCL_TemplateMicro:Clean">
-        <MSBuild Projects="Demo\VCL\Template App Minimal\VCL_TemplateMicro.dproj" Targets="Clean"/>
+        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj" Targets="Clean"/>
     </Target>
     <Target Name="VCL_TemplateMicro:Make">
-        <MSBuild Projects="Demo\VCL\Template App Minimal\VCL_TemplateMicro.dproj" Targets="Make"/>
+        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj" Targets="Make"/>
     </Target>
     <Target Name="VCL_TemplateFull">
-        <MSBuild Projects="Demo\VCL\Template App Full\VCL_TemplateFull.dproj"/>
+        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj"/>
     </Target>
     <Target Name="VCL_TemplateFull:Clean">
-        <MSBuild Projects="Demo\VCL\Template App Full\VCL_TemplateFull.dproj" Targets="Clean"/>
+        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj" Targets="Clean"/>
     </Target>
     <Target Name="VCL_TemplateFull:Make">
-        <MSBuild Projects="Demo\VCL\Template App Full\VCL_TemplateFull.dproj" Targets="Make"/>
+        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj" Targets="Make"/>
     </Target>
     <Target Name="LightFmxCommon">
         <MSBuild Projects="FrameFMX\LightFmxCommon.dproj"/>
@@ -160,13 +160,13 @@
             <Platforms>Win32</Platforms>
             <Enabled>False</Enabled>
         </BuildGroupProject>
-        <BuildGroupProject Include="Demo\VCL\Template App Full\VCL_TemplateFull.dproj">
+        <BuildGroupProject Include="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj">
             <ProjectGuid>{19D67F4E-49C5-4F47-B479-ABDFD305599E}</ProjectGuid>
             <Configurations>Debug</Configurations>
             <Platforms>Win32</Platforms>
             <Enabled>False</Enabled>
         </BuildGroupProject>
-        <BuildGroupProject Include="Demo\VCL\Template App Minimal\VCL_TemplateMicro.dproj">
+        <BuildGroupProject Include="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj">
             <ProjectGuid>{A00445F3-1793-4D4B-8487-3354883F85AE}</ProjectGuid>
             <Configurations>Debug</Configurations>
             <Platforms>Win32</Platforms>
@@ -228,13 +228,13 @@
             <Platforms>Win32</Platforms>
             <Enabled>False</Enabled>
         </BuildGroupProject>
-        <BuildGroupProject Include="Demo\VCL\Template App Full\VCL_TemplateFull.dproj">
+        <BuildGroupProject Include="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj">
             <ProjectGuid>{19D67F4E-49C5-4F47-B479-ABDFD305599E}</ProjectGuid>
             <Configurations>Debug</Configurations>
             <Platforms>Win32</Platforms>
             <Enabled>False</Enabled>
         </BuildGroupProject>
-        <BuildGroupProject Include="Demo\VCL\Template App Minimal\VCL_TemplateMicro.dproj">
+        <BuildGroupProject Include="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj">
             <ProjectGuid>{A00445F3-1793-4D4B-8487-3354883F85AE}</ProjectGuid>
             <Configurations>Debug</Configurations>
             <Platforms>Win32</Platforms>
@@ -296,13 +296,13 @@
             <Platforms>Win32</Platforms>
             <Enabled>False</Enabled>
         </BuildGroupProject>
-        <BuildGroupProject Include="Demo\VCL\Template App Full\VCL_TemplateFull.dproj">
+        <BuildGroupProject Include="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj">
             <ProjectGuid>{19D67F4E-49C5-4F47-B479-ABDFD305599E}</ProjectGuid>
             <Configurations>Debug</Configurations>
             <Platforms>Win32</Platforms>
             <Enabled>False</Enabled>
         </BuildGroupProject>
-        <BuildGroupProject Include="Demo\VCL\Template App Minimal\VCL_TemplateMicro.dproj">
+        <BuildGroupProject Include="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj">
             <ProjectGuid>{A00445F3-1793-4D4B-8487-3354883F85AE}</ProjectGuid>
             <Configurations>Debug</Configurations>
             <Platforms>Win32</Platforms>
@@ -364,13 +364,13 @@
             <Platforms>Win32</Platforms>
             <Enabled>False</Enabled>
         </BuildGroupProject>
-        <BuildGroupProject Include="Demo\VCL\Template App Full\VCL_TemplateFull.dproj">
+        <BuildGroupProject Include="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj">
             <ProjectGuid>{19D67F4E-49C5-4F47-B479-ABDFD305599E}</ProjectGuid>
             <Configurations>Debug</Configurations>
             <Platforms>Win32</Platforms>
             <Enabled>False</Enabled>
         </BuildGroupProject>
-        <BuildGroupProject Include="Demo\VCL\Template App Minimal\VCL_TemplateMicro.dproj">
+        <BuildGroupProject Include="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj">
             <ProjectGuid>{A00445F3-1793-4D4B-8487-3354883F85AE}</ProjectGuid>
             <Configurations>Debug</Configurations>
             <Platforms>Win32</Platforms>
