@@ -192,7 +192,7 @@ Auto-restart via `AppData.Restart` was **rejected**: it races the host app's win
 
 `FormSkinsRes` was deliberately **not** converted to save-and-restart - it still applies styles without a restart. Since T73 its `lBoxClick` no longer calls `SetStyle`: `TResSkinApplier` (the twin of `TSkinApplier` in `FormSkinsDisk.pas`) calls it from the idle event of the application when `Application.ModalLevel = 0`. A non-modal selector shows the new skin at once; a modal one shows it when it closes, and says so in its top label. ⚠ The fault itself was never reproduced with `FormSkinsRes` (no application in this repo drives it); the fix rests on the cause measured in T67. Do not "fix" it by copying `FormSkinsDisk`'s guard (see §3).
 
-Diagnostic notes: `c:\Delphi\Styles & resources\Known bugs in VCL styles\02 - TMainMenuBarStyleHook use-after-free.md`
+Diagnostic notes: `c:\Delphi KB\Known bugs in VCL styles\02 - TMainMenuBarStyleHook use-after-free.md`
 
 ---
 
