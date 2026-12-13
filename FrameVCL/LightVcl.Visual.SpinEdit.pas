@@ -124,9 +124,12 @@ procedure TCubicSpinEditSplit.CreateWindowHandle(const Params: TCreateParams);
 begin
   inherited;
 
+  { Never FALSE at design time: the IDE itself runs with a VCL style, so VclStylesEnabled is TRUE inside the IDE, and the FALSE was saved into every DFM.
+    The ELSE also repairs those DFMs: without it, the saved FALSE paints the panel grey on a white TTabSheet at runtime. }
   if VclStylesEnabled
-  then ParentBackground:= FALSE; { Without this, the canvas is corrupted when the control is places in a TCubicGroupBox and skins are active. The problem might be with TCubicGroupBox }
- // else ParentBackground:= TRUE;
+  AND NOT (csDesigning in ComponentState)
+  then ParentBackground:= FALSE  { Without this, the canvas is corrupted when the control is places in a TCubicGroupBox and skins are active. The problem might be with TCubicGroupBox }
+  else ParentBackground:= TRUE;
 
   AlignWithMargins:= TRUE;
 end;
