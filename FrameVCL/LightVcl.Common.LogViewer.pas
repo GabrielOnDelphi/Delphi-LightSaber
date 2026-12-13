@@ -132,6 +132,10 @@ TYPE
      property TopRow     : Integer read FTopRow;             { Filtered line shown in the first data row }
      property Following  : Boolean read getFollowing;        { TRUE = the view follows the newest line }
      property VisibleText: string  read getVisibleText;      { The messages of the visible rows, one per line }
+
+     { The constructor sets these. Their default must match it, else a value equal to the ancestor's default is not written to the DFM }
+     property BevelOuter default bvNone;
+     property ShowCaption default FALSE;
   end;
 
 function Verbosity2Color (Verbosity: TLogVerbLvl; IsDark: Boolean = False): TColor;
@@ -167,6 +171,11 @@ constructor TLogViewer.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
 
+  { Here, not in CreateWnd: CreateWnd runs after the DFM is read (and again on every RecreateWnd), so it would overwrite the values set in the Object Inspector.
+    Neither setter needs a window: TCustomPanel only stores the value and calls Invalidate, which does nothing without a window. }
+  BevelOuter := bvNone;
+  ShowCaption:= FALSE;
+
   { Create internal RamLog by default so "drop and use" works immediately.
     Use AssignExternalRamLog to connect to an external log (e.g., AppData.RamLog). }
   FOwnRamLog:= TRUE;
@@ -193,8 +202,6 @@ end;
 procedure TLogViewer.CreateWnd;
 begin
   inherited CreateWnd;
-  BevelOuter:= bvNone;
-  ShowCaption:= FALSE;
 
   // ScrollBar
   FScrollBar.Visible    := FALSE;
