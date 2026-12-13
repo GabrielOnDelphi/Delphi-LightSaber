@@ -21,7 +21,7 @@ USES
 TYPE
   TToolBox = class(TCustomPanel)
    private
-    Initialized : Boolean;
+    Initialized : Boolean;                                                                           { TRUE after the first window: only that window places the Close button }
     FCloseButton: TButton;
     FTopBar: TLabel;
     FDragging: Boolean;                                                                              { Drag state - TRUE while user is dragging the toolbox }
@@ -48,7 +48,7 @@ TYPE
     property AutoSize;
     property BevelEdges;
     property BevelInner;
-    property BevelKind;
+    property BevelKind default bkTile;                               { This default, and those of ParentColor and ShowCaption, match the constructor. Else a value equal to the ancestor's default is not written to the DFM }
     property BevelOuter;
     property BevelWidth;
     property BiDiMode;
@@ -70,13 +70,13 @@ TYPE
     property Padding;
     property ParentBiDiMode;
     property ParentBackground;
-    property ParentColor;
+    property ParentColor default TRUE;
     property ParentCtl3D;
     property ParentDoubleBuffered;
     property ParentFont;
     property ParentShowHint;
     property PopupMenu;
-    property ShowCaption;
+    property ShowCaption default FALSE;
     property ShowHint;
     property TabOrder;
     property TabStop;
@@ -125,15 +125,50 @@ constructor TToolBox.Create(AOwner: TComponent);
 begin
  inherited Create(AOwner);                       { Dont set 'Parent:= Owner' in constructor. See this for details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create }
 
+ { The defaults go here, not in CreateWnd: CreateWnd runs after the DFM is read, so it would overwrite the values set in the Object Inspector
+   (TWinControl.UpdateShowing creates no window while csReadingState is set). None of these setters needs a window.
+   A size set here, before the control has a parent, is scaled to the parent's PPI by TControl.SetParent, together with the child controls. }
+ Width       := 300;
+ Height      := 120;
+ BevelKind   := bkTile;
+ ParentColor := TRUE;
+ ShowCaption := FALSE;
+ ControlStyle:= ControlStyle - [csSetCaption];   { Else TControl.SetName copies the component name into the empty caption when the control is dropped on a form }
+ Caption     := '';
+
  FCloseButton:= TButton.Create(Self);            { Freed by: Self }
  FCloseButton.Parent := Self;                    // Here I can set the parent
  FCloseButton.SetSubComponent(True);
+ FCloseButton.Width  := 22;
+ FCloseButton.Height := 20;
+ FCloseButton.Top    := 0;
+ FCloseButton.Anchors:= [akRight, akTop];
+ FCloseButton.Hint   := 'Close';
+ FCloseButton.Caption:= 'X';
+ FCloseButton.OnClick:= CloseButtonClick;
+ FCloseButton.Show;
 
  FTopBar:= TLabel.Create(Self);                   { Freed by: Self }
  FTopBar.Name:= 'TopBar';
  FTopBar.Parent := Self;                          // Here I can set the parent
  FTopBar.SetSubComponent(True);
  FTopBar.Caption:= ' Tool box';                   { This line cannot be moved to CreateWnd otherwise this BUG appears: It looses the text set via TopCaption. I think I have to set if before "Loaded()" }
+ FTopBar.Align       := alTop;
+ FTopBar.Height      := 18;
+ FTopBar.ParentColor := FALSE;
+ FTopBar.Transparent := FALSE;
+ FTopBar.Cursor      := crHandPoint;
+ FTopBar.AutoSize    := FALSE;
+ FTopBar.Color       := TColors.Navy;
+ FTopBar.Font.Color  := TColors.White;
+ FTopBar.Font.Name   := 'Tahoma';
+ FTopBar.Font.Style  := [System.UITypes.TFontStyle.fsBold];
+ FTopBar.ParentFont  := FALSE;
+ FTopBar.Layout      := tlCenter;
+ FTopBar.OnMouseDown := TopBarMouseDown;
+ FTopBar.OnMouseMove := TopBarMouseMove;
+ FTopBar.OnMouseUp   := TopBarMouseUp;
+ FTopBar.Show;
 end;
 
 
@@ -142,43 +177,11 @@ procedure TToolBox.CreateWnd; //CreateWnd can be called more than once:  http://
 begin
  inherited CreateWnd;
 
+ { Stays here: ClientWidth reads the window (TWinControl.GetClientRect calls GetClientRect(Handle)) }
  if NOT Initialized then  { Make sure we don't call this code twice }
   begin
    Initialized := TRUE;
-
-   Width       := 300;  { DO NOT move this in CreateWnd because controls based on this won't size properly during Create }
-   Height      := 120;
-   BevelKind   := bkTile;
-   ParentColor := TRUE;
-   ShowCaption := FALSE;
-   Caption     := '';
-   {}
-   FTopBar.Align       := alTop;
-   FTopBar.Height      := 18;
-   FTopBar.ParentColor := FALSE;
-   FTopBar.Transparent := FALSE;
-   FTopBar.Cursor      := crHandPoint;
-   FTopBar.AutoSize    := FALSE;
-   FTopBar.Color       := TColors.Navy;
-   FTopBar.Font.Color  := TColors.White;
-   FTopBar.Font.Name   := 'Tahoma';
-   FTopBar.Font.Style  := [System.UITypes.TFontStyle.fsBold];
-   FTopBar.ParentFont  := FALSE;
-   FTopBar.Layout      := tlCenter;
-   FTopBar.OnMouseDown := TopBarMouseDown;
-   FTopBar.OnMouseMove := TopBarMouseMove;
-   FTopBar.OnMouseUp   := TopBarMouseUp;
-   FTopBar.Show;
-   {}
-   FCloseButton.Width  := 22;
-   FCloseButton.Height := 20;
-   FCloseButton.Top    := 0;
-   FCloseButton.Left   := ClientWidth - FCloseButton.Width - 1;
-   FCloseButton.Anchors:= [akRight, akTop];
-   FCloseButton.Hint   := 'Close';
-   FCloseButton.Caption:= 'X';
-   FCloseButton.OnClick:= CloseButtonClick;
-   FCloseButton.Show;
+   FCloseButton.Left:= ClientWidth - FCloseButton.Width - 1;
   end;
 end;
 
