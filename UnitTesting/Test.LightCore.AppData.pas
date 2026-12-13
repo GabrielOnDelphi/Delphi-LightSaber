@@ -196,6 +196,12 @@ type
     procedure TestLoadSettings_HintStyleOutOfRangeGetsDefault;
 
     [Test]
+    procedure TestLoadSettings_OpacityOutOfRangeIsClamped;
+
+    [Test]
+    procedure TestOpacity_SetterClamps;
+
+    [Test]
     procedure TestSecondCreate_LeavesInitializingAlone;
 
     { RunningFirstTime Tests }
@@ -736,7 +742,7 @@ begin
 
   Assert.AreEqual(htTooltips, AppDataCore.HintType, 'A missing HintType key must give the default htTooltips, not htOff');
   Assert.AreEqual(4000, AppDataCore.HideHint,       'A missing HideHint key must give the default');
-  Assert.AreEqual(250,  AppDataCore.Opacity,        'A missing Opacity key must give the default');
+  Assert.AreEqual(253,  AppDataCore.Opacity,        'A missing Opacity key must give the default');
   Assert.IsTrue(AppDataCore.Minimize2Tray,          'A missing Minimize2Tray key must give the default');
 end;
 
@@ -812,6 +818,61 @@ begin
   TAppDataCoreAccess(AppDataCore).loadSettings;
 
   Assert.AreEqual(Ord(htTooltips), Ord(AppDataCore.HintType), 'A negative HintStyle must give the default htTooltips');
+end;
+
+{ A hand-edited or damaged INI can hold any Opacity. 0 made every window invisible; above 255 raised ERangeError in a Debug VCL build (AlphaBlendValue is a Byte).
+  The expected 50 is the smallest value the user can pick: Spin.MinValue of spnOpacity in Demo\VCL\Template App 3 Full\FormSettings.dfm. }
+procedure TTestAppDataCore.TestLoadSettings_OpacityOutOfRangeIsClamped;
+VAR Ini: TIniFileEx;
+begin
+  try
+    Ini:= TIniFileEx.Create('AppData Settings', TAppDataCore.IniFile);
+    try
+      Ini.Write('Opacity', 0);
+    finally
+      FreeAndNil(Ini);
+    end;
+    TAppDataCoreAccess(AppDataCore).defaultSettings;
+    TAppDataCoreAccess(AppDataCore).loadSettings;
+    Assert.AreEqual(50, AppDataCore.Opacity, 'An INI Opacity of 0 must be raised to the minimum, or every window is invisible');
+
+    Ini:= TIniFileEx.Create('AppData Settings', TAppDataCore.IniFile);
+    try
+      Ini.Write('Opacity', 999);
+    finally
+      FreeAndNil(Ini);
+    end;
+    TAppDataCoreAccess(AppDataCore).defaultSettings;
+    TAppDataCoreAccess(AppDataCore).loadSettings;
+    Assert.AreEqual(255, AppDataCore.Opacity, 'An INI Opacity above 255 must be lowered to 255');
+  finally
+    Ini:= TIniFileEx.Create('AppData Settings', TAppDataCore.IniFile);   // Leave no damaged key for the other tests
+    try
+      Ini.DeleteKey('AppData Settings', 'Opacity');
+    finally
+      FreeAndNil(Ini);
+    end;
+    TAppDataCoreAccess(AppDataCore).defaultSettings;
+  end;
+end;
+
+procedure TTestAppDataCore.TestOpacity_SetterClamps;
+begin
+  try
+    AppDataCore.Opacity:= -5;
+    Assert.AreEqual(50, AppDataCore.Opacity, 'A negative Opacity must be raised to the minimum');
+
+    AppDataCore.Opacity:= 49;
+    Assert.AreEqual(50, AppDataCore.Opacity, 'An Opacity just below the minimum must be raised to it');
+
+    AppDataCore.Opacity:= 50;
+    Assert.AreEqual(50, AppDataCore.Opacity, 'The minimum itself must be kept');
+
+    AppDataCore.Opacity:= 256;
+    Assert.AreEqual(255, AppDataCore.Opacity, 'An Opacity above 255 must be lowered to 255');
+  finally
+    TAppDataCoreAccess(AppDataCore).defaultSettings;
+  end;
 end;
 
 { The test runner already created AppDataCore, so a second Create must raise.
