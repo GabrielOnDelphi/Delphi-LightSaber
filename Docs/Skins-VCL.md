@@ -140,7 +140,7 @@ The old workaround (`Application.ProcessMessages` + `BringToFront`) does not wor
 - Fix 1 — `PopupMode = pmAuto` in the DFM (`FrameVCL\FormSkinsDisk.dfm:22`, `FrameVCL\FormSkinsRes.dfm:18`). VCL then sets the correct `WndParent` in `CreateParams` during the recreation. Set it at design time; changing it at runtime triggers an extra `RecreateWnd`.
 - Fix 2 — `TfrmSkinRes.ReassertZOrder` (`FrameVCL\FormSkinsRes.pas`): `HWND_TOPMOST` then `HWND_NOTOPMOST` forces Windows to recompute z-order, then `SetForegroundWindow` restores focus. `TResSkinApplier.appIdle` calls it after `SetStyle`, for a non-modal selector that is still open; a modal selector is closed by then.
 
-In `FormSkinsDisk` this cannot fire: `LoadLastStyle` runs before any form exists, and the beta path calls `SetStyle` only when no modal form is open (`TSkinApplier`, see BUG 5). `PopupMode = pmAuto` is kept there too.
+In `FormSkinsDisk` this cannot fire: `LoadLastStyle` runs before any form exists, and the selector's `SetStyle` runs only when no modal form is open (`TSkinApplier`, see BUG 5). `PopupMode = pmAuto` is kept there too.
 
 Source: https://blogs.embarcadero.com/popupmode-and-popupparent/
 
@@ -186,7 +186,7 @@ What works:
    ⚠ Two traps of way 2. A program that assigns `Application.OnIdle:=` itself cuts `TSkinApplier` off (it listens through a `TApplicationEvents`): the skin then comes at the next start only, with no error. And a loop of `Application.HandleMessage` that a program runs inside an event handler gets the idle call with that handler's callers on the stack. Neither exists in `FrameVCL\`, in the demo or in BioniX (checked 2026-12-01).
 3. A main form without `seBorder` in `StyleElements` has no menu bar hook at all, so the routine that crashed never runs. Cost: Windows draws the title bar and the menu bar, light grey and white on a dark skin too. Not used.
 
-**Who gets way 2: beta testers only, for now.** A normal user: `TfrmStyleDisk.lBoxClick` writes the choice to the INI and asks for a restart (same UX as HeidiSQL #465). When the marker file `AppSysDir\BetaAllowChangeSkin` exists (for BioniX: `C:\Projects\BioniX\SourceCode\System\BetaAllowChangeSkin`), `lBoxClick` calls `TfrmStyleDisk.applyStyleLive`, which hands the skin to `TSkinApplier` and tells the user that it comes as soon as every dialog window is closed. Gabriel decides when the marker gate goes. Never ship the marker file in an installer.
+**Who gets way 2: every user.** `TFormStyleDisk.lBoxClick` writes the choice to the INI and hands the skin to `TSkinApplier`, with no message box. The label at the top of the selector says "Click a skin. Close this window to apply it." The marker file `AppSysDir\BetaAllowChangeSkin`, which once limited way 2 to beta testers, is no longer read.
 
 Auto-restart via `AppData.Restart` was **rejected**: it races the host app's window-based single-instance check. `FindWindow` on the class name still finds the dying window during finalization, so the new instance resurrects the old one and exits.
 
@@ -242,7 +242,7 @@ The two `LastSkin` keys are **not** the same thing: `FormSkinsRes` still uses it
 | My transistors | `c:\Projects\Projects System\Project My transistors\SourceCode (dupe@)\FormMain.pas:224` (in `FormCreate`) |
 | QuickSilver JpgCompressor | `c:\Projects\Projects GRAPHICS\Project QuickSilver Viewer\module JpgCompressor\FormMain.pas:248` (in `FormPostInitialize` — the reason `FormSkinsRes` must stay guard-free) |
 
-Selector-only consumers (they show `TfrmStyleDisk.ShowAsModal` but do not call `LoadLastStyle` themselves): DnaBaser (`Routines.pas:43`), LearnAssist, Text unwrap, BioniX `MainForm.pas` / `FormSettings`, `FrameVCL\FormSettingsBase.pas` (the base Settings form; Template App Full `FormSettings.pas` inherits from it).
+Selector-only consumers (they show `TFormStyleDisk.ShowAsModal` but do not call `LoadLastStyle` themselves): DnaBaser (`Routines.pas:43`), LearnAssist, Text unwrap, BioniX `MainForm.pas` / `FormSettings`, `FrameVCL\FormSettingsBase.pas` (the base Settings form; Template App Full `FormSettings.pas` inherits from it).
 
 **Dead consumer, do not count it:** Power Email Extractor (`MainUnit.pas:258`, in `FormPostInitialize`) still links a `FormSkins.pas` from the LightSaber root — a unit that no longer exists. That project does not build against current LightSaber.
 
@@ -281,8 +281,7 @@ They cover, per unit:
 - the INI round-trip and the `LastSkin` → `LastStyle` read fallback, including that only the new key is ever written;
 - graceful degradation — missing file, invalid file, `DefWinTheme`, empty INI + empty default;
 - `TStyleManager.ActiveStyle.Name` actually changing after a successful load — the assertion that proves the style was applied, not merely that no exception fired;
-- the selector writing the INI and **not** applying the style live — the BUG 5 regression net;
-- with the beta marker file `BetaAllowChangeSkin`: the click itself does NOT change the style, and the next idle of the application does (the test fires `Application.OnIdle`, because a console runner has no message loop). The test carried `[Ignore]` until 2026-12-01 for a 48-byte FastMM leak. The 48 bytes are a call that `SetStyle` queues with `TThread.ForceQueue` on the way back to the Windows style, and that a console runner never runs; one `CheckSynchronize` at the end of the test runs it. Measured: 18 of 18 tests, no FastMM log;
+- the selector writing the INI, the click itself NOT changing the style (the BUG 5 regression net), and the next idle of the application changing it (the test fires `Application.OnIdle`, because a console runner has no message loop). The test carried `[Ignore]` until 2026-12-01 for a 48-byte FastMM leak. The 48 bytes are a call that `SetStyle` queues with `TThread.ForceQueue` on the way back to the Windows style, and that a console runner never runs; one `CheckSynchronize` at the end of the test runs it. Measured: 18 of 18 tests, no FastMM log;
 - the selector preselecting the configured skin (see §9).
 
 The test fixture frees the dummy main form to reach the "MainForm is NIL" state and recreates it afterwards; `TApplication.ControlDestroyed` clears `FMainForm` on destruction (`Vcl.Forms.pas:12477-12479`), which is what makes that possible. For the same reason the test project must NOT free its own main form (`UnitTesting\Tests_LightVcl.Forms.dpr` — `Application` owns it and frees it at shutdown).
@@ -299,7 +298,7 @@ The test fixture frees the dummy main form to reach the "MainForm is NIL" state 
 4. Restart → the new skin is active.
 5. Open the main menu (real `SC_KEYMENU` path, so the styled `TMainMenuBarStyleHook` paints) → no AV; the app then closed cleanly.
 
-The beta path (marker file `System\BetaAllowChangeSkin` beside the demo) was run on 2026-12-01 with posted window messages, no Autopilot: 3 skin changes without a restart, each from the selector opened by a click on the main menu, then one more menu click and a close through the main form. Once with the menu opened by a mouse message, once through `SC_KEYMENU`, once with 4 changes to and from "Windows default theme": no access violation, no FastMM log, the new skin on screen. The same scenario with a `SetStyle` inside the dialog crashes when other data takes the freed memory. The measured runs are kept outside this repository.
+The live skin change (then still behind the beta marker file `System\BetaAllowChangeSkin` beside the demo) was run on 2026-12-01 with posted window messages, no Autopilot: 3 skin changes without a restart, each from the selector opened by a click on the main menu, then one more menu click and a close through the main form. Once with the menu opened by a mouse message, once through `SC_KEYMENU`, once with 4 changes to and from "Windows default theme": no access violation, no FastMM log, the new skin on screen. The same scenario with a `SetStyle` inside the dialog crashes when other data takes the freed memory. The measured runs are kept outside this repository.
 
 ## 9. Fixed while writing this file (2026-08-06)
 
