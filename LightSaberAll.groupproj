@@ -24,16 +24,16 @@
         <Projects Include="FrameVCL\LightVcl.Visual.dproj">
             <Dependencies/>
         </Projects>
-        <Projects Include="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj">
-            <Dependencies/>
-        </Projects>
-        <Projects Include="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj">
-            <Dependencies/>
-        </Projects>
         <Projects Include="FrameFMX\LightFmxCommon.dproj">
             <Dependencies/>
         </Projects>
         <Projects Include="FrameFMX\LightFmxVisual.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj">
+            <Dependencies/>
+        </Projects>
+        <Projects Include="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj">
             <Dependencies/>
         </Projects>
     </ItemGroup>
@@ -107,24 +107,6 @@
     <Target Name="LightVcl_Visual:Make">
         <MSBuild Projects="FrameVCL\LightVcl.Visual.dproj" Targets="Make"/>
     </Target>
-    <Target Name="VCL_TemplateMicro">
-        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj"/>
-    </Target>
-    <Target Name="VCL_TemplateMicro:Clean">
-        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="VCL_TemplateMicro:Make">
-        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj" Targets="Make"/>
-    </Target>
-    <Target Name="VCL_TemplateFull">
-        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj"/>
-    </Target>
-    <Target Name="VCL_TemplateFull:Clean">
-        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="VCL_TemplateFull:Make">
-        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj" Targets="Make"/>
-    </Target>
     <Target Name="LightFmxCommon">
         <MSBuild Projects="FrameFMX\LightFmxCommon.dproj"/>
     </Target>
@@ -143,14 +125,32 @@
     <Target Name="LightFmxVisual:Make">
         <MSBuild Projects="FrameFMX\LightFmxVisual.dproj" Targets="Make"/>
     </Target>
+    <Target Name="VCL_TemplateMicro">
+        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj"/>
+    </Target>
+    <Target Name="VCL_TemplateMicro:Clean">
+        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="VCL_TemplateMicro:Make">
+        <MSBuild Projects="Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dproj" Targets="Make"/>
+    </Target>
+    <Target Name="VCL_TemplateFull">
+        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj"/>
+    </Target>
+    <Target Name="VCL_TemplateFull:Clean">
+        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj" Targets="Clean"/>
+    </Target>
+    <Target Name="VCL_TemplateFull:Make">
+        <MSBuild Projects="Demo\VCL\Template App 3 Full\VCL_TemplateFull.dproj" Targets="Make"/>
+    </Target>
     <Target Name="Build">
-        <CallTarget Targets="LightExternal;LightCore;LightCore_Win;LightVcl_Common;LightVcl_Graphics;LightVcl_Internet;LightVcl_Visual;VCL_TemplateMicro;VCL_TemplateFull;LightFmxCommon;LightFmxVisual"/>
+        <CallTarget Targets="LightExternal;LightCore;LightCore_Win;LightVcl_Common;LightVcl_Graphics;LightVcl_Internet;LightVcl_Visual;LightFmxCommon;LightFmxVisual;VCL_TemplateMicro;VCL_TemplateFull"/>
     </Target>
     <Target Name="Clean">
-        <CallTarget Targets="LightExternal:Clean;LightCore:Clean;LightCore_Win:Clean;LightVcl_Common:Clean;LightVcl_Graphics:Clean;LightVcl_Internet:Clean;LightVcl_Visual:Clean;VCL_TemplateMicro:Clean;VCL_TemplateFull:Clean;LightFmxCommon:Clean;LightFmxVisual:Clean"/>
+        <CallTarget Targets="LightExternal:Clean;LightCore:Clean;LightCore_Win:Clean;LightVcl_Common:Clean;LightVcl_Graphics:Clean;LightVcl_Internet:Clean;LightVcl_Visual:Clean;LightFmxCommon:Clean;LightFmxVisual:Clean;VCL_TemplateMicro:Clean;VCL_TemplateFull:Clean"/>
     </Target>
     <Target Name="Make">
-        <CallTarget Targets="LightExternal:Make;LightCore:Make;LightCore_Win:Make;LightVcl_Common:Make;LightVcl_Graphics:Make;LightVcl_Internet:Make;LightVcl_Visual:Make;VCL_TemplateMicro:Make;VCL_TemplateFull:Make;LightFmxCommon:Make;LightFmxVisual:Make"/>
+        <CallTarget Targets="LightExternal:Make;LightCore:Make;LightCore_Win:Make;LightVcl_Common:Make;LightVcl_Graphics:Make;LightVcl_Internet:Make;LightVcl_Visual:Make;LightFmxCommon:Make;LightFmxVisual:Make;VCL_TemplateMicro:Make;VCL_TemplateFull:Make"/>
     </Target>
     <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
     <ItemGroup Condition="'$(BuildGroup)'=='Win64_Debug'">

@@ -104,6 +104,7 @@ contains
   LightCore.Graph.ResizeParams in 'LightCore.Graph.ResizeParams.pas',
   LightCore.Graph.BkgColorParams in 'LightCore.Graph.BkgColorParams.pas',
   LightCore.Graph.RainDropParams in 'LightCore.Graph.RainDropParams.pas',
+  LightCore.AppSettings in 'LightCore.AppSettings.pas',
   LightCore.GuiSettings in 'LightCore.GuiSettings.pas',
   LightCore.WinVersion in 'LightCore.WinVersion.pas',
   LightCore.ExceptionLogger in 'LightCore.ExceptionLogger.pas',

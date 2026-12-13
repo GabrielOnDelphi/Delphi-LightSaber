@@ -235,6 +235,7 @@
         <DCCReference Include="LightCore.Graph.ResizeParams.pas"/>
         <DCCReference Include="LightCore.Graph.BkgColorParams.pas"/>
         <DCCReference Include="LightCore.Graph.RainDropParams.pas"/>
+        <DCCReference Include="LightCore.AppSettings.pas"/>
         <DCCReference Include="LightCore.GuiSettings.pas"/>
         <DCCReference Include="LightCore.WinVersion.pas"/>
         <DCCReference Include="LightCore.ExceptionLogger.pas"/>
