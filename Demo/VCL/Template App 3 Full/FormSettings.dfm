@@ -20,7 +20,6 @@ object frmSettings: TfrmSettings
   ScreenSnap = True
   ShowHint = True
   SnapBuffer = 5
-  CloseOnEscape = True
   OnClose = FormClose
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
@@ -30,7 +29,7 @@ object frmSettings: TfrmSettings
     Top = 0
     Width = 600
     Height = 418
-    ActivePage = tabSystem
+    ActivePage = tabInterface
     Align = alClient
     TabOrder = 0
     object tabSystem: TTabSheet
@@ -64,7 +63,7 @@ object frmSettings: TfrmSettings
         object chkAutoStartUp: TLightCheckBox
           Left = 60
           Top = 39
-          Width = 173
+          Width = 169
           Height = 19
           Caption = 'Start at Windows startup '
           TabOrder = 0
@@ -73,7 +72,7 @@ object frmSettings: TfrmSettings
         object chkTrayIcon: TLightCheckBox
           Left = 60
           Top = 107
-          Width = 119
+          Width = 115
           Height = 19
           Caption = 'Minimize to tray'
           TabOrder = 2
@@ -82,7 +81,7 @@ object frmSettings: TfrmSettings
         object chkStartMinim: TLightCheckBox
           Left = 60
           Top = 73
-          Width = 115
+          Width = 111
           Height = 19
           Caption = 'Start minimized'
           TabOrder = 3
@@ -152,7 +151,7 @@ object frmSettings: TfrmSettings
         object radHintsOff: TLightRadioButton
           Left = 36
           Top = 63
-          Width = 225
+          Width = 222
           Height = 17
           Hint = 
             'Don'#39't use the embeded help system. No pop-up will appear and no ' +
@@ -164,7 +163,7 @@ object frmSettings: TfrmSettings
         object radHintsTooltips: TLightRadioButton
           Left = 36
           Top = 92
-          Width = 154
+          Width = 151
           Height = 17
           Hint = 
             'Show a hint when you hold the mouse cursor over an item (button,' +
@@ -176,7 +175,7 @@ object frmSettings: TfrmSettings
         object radHintsStatBar: TLightRadioButton
           Left = 36
           Top = 120
-          Width = 188
+          Width = 185
           Height = 17
           Hint = 'Show information about an item in status bar.'
           Caption = 'Show help in status bar also'

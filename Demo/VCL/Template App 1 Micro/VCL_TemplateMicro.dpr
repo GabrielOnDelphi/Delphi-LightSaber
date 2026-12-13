@@ -1,19 +1,20 @@
 program VCL_TemplateMicro;
 
 uses
-  {$IFDEF DEBUG}FastMM4, {$ENDIF} // madExcept is a commercial third-party library that does NOT ship with LightSaber.
-  
+  {$IFDEF DEBUG}FastMM4,{$ENDIF}  
   Vcl.Themes,
   Vcl.Styles,
-  MainForm in 'MainForm.pas' {frmMain},
+  Vcl.Forms,
+  FormMain in 'FormMain.pas' {frmMain},
   LightVcl.Visual.AppData in '..\..\..\FrameVCL\LightVcl.Visual.AppData.pas',
   LightVcl.Visual.AppDataForm in '..\..\..\FrameVCL\LightVcl.Visual.AppDataForm.pas',
-  LightCore.AppData in '..\..\..\LightCore.AppData.pas',
-  Vcl.Forms;
+  LightCore.AppData in '..\..\..\LightCore.AppData.pas';
 
 {$R *.res}
 
 begin
+  Application.Initialize;                  // Optional. Required by IDE, otherwise the Appearance and Orientation pages do not appear in Project Options.
+
   AppData:= TAppData.Create('Light Template Micro');
   AppData.CreateMainForm(TfrmMain, asFull);
   AppData.Run;

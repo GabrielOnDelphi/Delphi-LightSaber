@@ -95,8 +95,9 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
-        <DCCReference Include="MainForm.pas">
+        <DCCReference Include="FormMain.pas">
             <Form>frmMain</Form>
+            <FormType>dfm</FormType>
         </DCCReference>
         <DCCReference Include="..\..\..\FrameVCL\LightVcl.Visual.AppData.pas"/>
         <DCCReference Include="..\..\..\FrameVCL\LightVcl.Visual.AppDataForm.pas"/>

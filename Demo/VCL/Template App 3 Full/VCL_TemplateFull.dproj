@@ -95,24 +95,31 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
+        <DCCReference Include="..\..\..\ciUpdater.pas"/>
+        <DCCReference Include="..\..\..\ciUpdaterRec.pas"/>
         <DCCReference Include="FormMain.pas">
-            <Form>MainForm</Form>
+            <Form>frmMain</Form>
             <FormType>dfm</FormType>
         </DCCReference>
         <DCCReference Include="FormSettings.pas"/>
-        <DCCReference Include="uInitialization.pas"/>
-        <DCCReference Include="..\..\..\FrameVCL\LightVcl.Visual.AppData.pas"/>
-        <DCCReference Include="..\..\..\LightCore.AppData.pas"/>
-        <DCCReference Include="..\..\..\FrameVCL\FormSkinsDisk.pas"/>
-        <DCCReference Include="..\..\..\ciUpdater.pas"/>
-        <DCCReference Include="..\..\..\ciUpdaterRec.pas"/>
-        <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\FormTranslSelector.pas"/>
-        <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\FormTranslEditor.pas"/>
-        <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\LightVcl.TranslatorAPI.pas"/>
-        <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\FormTranslDeepL.pas"/>
-        <DCCReference Include="..\..\..\..\Projects AI\Autopilot for Delphi\Source\Bridge\Autopilot.Bridge.Vcl.pas"/>
+        <DCCReference Include="FrameLogDemo.pas">
+            <Form>FrameLog</Form>
+            <DesignClass>TFrame</DesignClass>
+        </DCCReference>
+        <DCCReference Include="..\..\..\FrameVCL\FormSkinsDisk.pas">
+            <Form>FormStyleDisk</Form>
+        </DCCReference>
         <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\FormTranslatorIniEditor.pas"/>
+        <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\FormTranslDeepL.pas"/>
+        <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\FormTranslEditor.pas"/>
+        <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\FormTranslSelector.pas"/>
+        <DCCReference Include="..\..\..\LightCore.AppData.pas"/>
+        <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\LightVcl.TranslatorAPI.pas"/>
+        <DCCReference Include="..\..\..\FrameVCL\LightVcl.Visual.AppData.pas"/>
+        <DCCReference Include="uInitialization.pas"/>
+        <DCCReference Include="..\..\..\..\Projects AI\Autopilot for Delphi\Source\Bridge\Autopilot.Bridge.Vcl.pas"/>
         <DCCReference Include="..\..\..\External\TrayIcon\TextTrayIcon.pas"/>
+        <DCCReference Include="..\..\..\FrameVCL\LightVcl.Visual.SpinEdit.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

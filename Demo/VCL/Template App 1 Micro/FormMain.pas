@@ -1,4 +1,4 @@
-UNIT MainForm;
+UNIT FormMain;
 
 {=============================================================================================================
    2026.12
@@ -11,21 +11,31 @@ INTERFACE
 
 USES
   System.SysUtils, System.Classes,
-  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
-  LightVcl.Visual.AppDataForm, Vcl.ExtCtrls;
+  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls,
+  LightVcl.Visual.AppData, LightVcl.Visual.AppDataForm;
 
 type
   TfrmMain = class(TLightForm)
     pnlMain: TPanel;
-    btnOK: TButton;
-    chkBox1: TCheckBox;
-    chkBox2: TCheckBox;
-    RadioButton1: TRadioButton;
+    mmo: TMemo;
+    Panel1: TPanel;
     RadioButton2: TRadioButton;
-    lblInfo: TLabel;
+    RadioButton1: TRadioButton;
+    chkBox2: TCheckBox;
+    chkBox1: TCheckBox;
+    btnOK: TButton;
+    procedure btnOKClick(Sender: TObject);
   end;
 
 
 IMPLEMENTATION {$R *.dfm}
+
+
+procedure TfrmMain.btnOKClick(Sender: TObject);
+begin
+  AppData.ShowLogOnError:= TRUE;
+  AppData.LogError('This is a demo error :) ');
+end;
+
 
 end.

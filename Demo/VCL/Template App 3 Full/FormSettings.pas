@@ -210,14 +210,13 @@ end;
 
 procedure TfrmSettings.btnSkinsClick(Sender: TObject);
 begin
-  TfrmStyleDisk.ShowAsModal;
+  TFormStyleDisk.ShowAsModal;
 end;
 
 
 procedure TfrmSettings.spnOpacity2Change(Sender: TObject);
 begin
- AlphaBlend:= spnOpacity.Value< 255;
- AlphaBlendValue:= spnOpacity.Value;
+ AppData.Opacity:= spnOpacity.Value;   // The setter applies it to all open forms
 end;
 
 

@@ -6,60 +6,28 @@ UNIT FormMain;
 --------------------------------------------------------------------------------------------------------------
    Use this as a template when you start a new commercial application
 --------------------------------------------------------------------------------------------------------------
-   Application that implements the following features:
-     About box
-     EULA box
-     News and Updates box
-     Settings box
-      * User-selectable skins
-      * User-selectable font
-      * User-defined data folder (where the app saves its files)
-      * User-defined Window opacity (alpha transparency)
-     GUI self-translation services
-     GUI saves/loads its state from disk
-     GUI minimizable to taskbar or to system tray
-     Splash screen
-     Trial protection (via the private Proteus library - compiled only when PROTEUS is defined)
-     Event log
-     Only one instance - prevents the user to start more than one instance of this app
-     Accepts Drag and Drop.
-     Create startmenu/desktop shortcut (on first run)
-     Associates itself with its own file extension (app starts when the user double clicks a '.LightSaber' file in Explorer
+
 =============================================================================================================}
 
 INTERFACE
 
 USES
-  WinApi.Windows, WinApi.Messages, System.SysUtils, System.Classes, System.Actions,
-  Vcl.Menus, Vcl.AppEvnts, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.Forms, Vcl.Controls, Vcl.ExtCtrls, Vcl.ActnList, Vcl.Graphics,
-  CoolTrayIcon,
+  WinApi.ShellApi, WinApi.Windows, WinApi.Messages, System.SysUtils, System.Classes, System.Actions,
+  Vcl.Menus, Vcl.AppEvnts, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.Forms, Vcl.Controls, Vcl.ExtCtrls, Vcl.ActnList, Vcl.Graphics, CoolTrayIcon,
   {$IFDEF PROTEUS} cpProteus, cpProteusIO, {$ENDIF}
-  LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.SystemTime, LightVcl.Common.Clipboard, LightVcl.Visual.PathEdit, LightVcl.Visual.StatusBar, LightCore.GuiSettings, LightVcl.Visual.AppDataForm, LightCore, LightCore.Time;
+  LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.SystemTime, LightVcl.Common.Clipboard, LightVcl.Visual.PathEdit, LightVcl.Visual.StatusBar, LightCore.GuiSettings, LightVcl.Visual.AppDataForm, LightCore, LightCore.Time,
+  FrameLogDemo;
 
 TYPE
-  TMainForm = class(TLightForm)
+  TfrmMain = class(TLightForm)
     actAbout    : TAction;
     actEnterKey : TAction;
     Actions     : TActionList;
     actLanguage : TAction;
     actSettings : TAction;
-    actShowLog  : TAction;
     actUpdater  : TAction;
     AppEvents   : TApplicationEvents;
-    btnProgress : TButton;
-    btnShowLog  : TButton;
-    Button1     : TButton;
-    Button2     : TButton;
-    Button3     : TButton;
-    Button4     : TButton;
-    Button5     : TButton;
-    Button6     : TButton;
-    Button7     : TButton;
-    Button8     : TButton;
-    Button9     : TButton;
-    Button10    : TButton;
-    Button11    : TButton;
-    Button12    : TButton;
+    FrameLog    : TFrameLog;
     MainMenu    : TMainMenu;
     mmo         : TMemo;
     mnuAbout    : TMenuItem;
@@ -67,41 +35,43 @@ TYPE
     mnuFile     : TMenuItem;
     mnuInfo     : TMenuItem;
     mnuLanguage : TMenuItem;
-    mnuSettings : TMenuItem;
     mnuUpdates  : TMenuItem;
     N1          : TMenuItem;
     pgCtrl      : TPageControl;
     pnlRight    : TPanel;
     tabLog      : TTabSheet;
     tabMain     : TTabSheet;
-    tabProgress : TTabSheet;
     TrayIcon    : TCoolTrayIcon;
     btnStart    : TButton;
     StatBar     : TStatusBar;
+    chkBox1: TCheckBox;
+    RadioButton1: TRadioButton;
+    RadioButton2: TRadioButton;
+    chkBox2: TCheckBox;
+    Settings1: TMenuItem;
+    Skins1: TMenuItem;
+    Programsettings1: TMenuItem;
+    actSkins: TAction;
     procedure actAboutExecute    (Sender: TObject);
     procedure actEnterKeyExecute (Sender: TObject);
     procedure actLanguageExecute (Sender: TObject);
     procedure actSettingsExecute (Sender: TObject);
     procedure actUpdaterExecute  (Sender: TObject);
     procedure AppEventsMinimize  (Sender: TObject);
-    procedure btnProgressClick   (Sender: TObject);
     procedure btnSTARTClick      (Sender: TObject);
-    procedure Button5Click       (Sender: TObject);
-    procedure Button6Click       (Sender: TObject);
-    procedure Button7Click       (Sender: TObject);
-    procedure Button8Click       (Sender: TObject);
-    procedure Button9Click       (Sender: TObject);
-    procedure Button10Click      (Sender: TObject);
-    procedure Button11Click      (Sender: TObject);
-    procedure Button12Click      (Sender: TObject);
     procedure CanShowHint        (Sender: TObject);
     procedure FormClose          (Sender: TObject; var Action: TCloseAction);
     procedure TrayIconClick      (Sender: TObject);
-    procedure actShowLogExecute  (Sender: TObject);
     procedure FormCreate         (Sender: TObject);
+    procedure Skins1Click(Sender: TObject);
+    procedure actSkinsExecute(Sender: TObject);
   protected
   private
-    procedure WMDropFiles(VAR Msg: TWMDropFiles); message WM_DROPFILES;   { Demo: shows the dropped file in the title bar. Dropping is enabled in uInitialization via DragAcceptFiles. }
+    procedure WMDropFiles(VAR Msg: TWMDropFiles); message WM_DROPFILES;   { Demo: shows the dropped file in the title bar. Dropping is enabled in CreateWnd }
+    procedure WMCopyData (VAR Msg: TWMCopyData);  message WM_COPYDATA;    { Single instance: receives the command line of a second instance }
+  protected
+    procedure CreateParams(VAR Params: TCreateParams); override;
+    procedure CreateWnd; override;
   public
     {$IFDEF PROTEUS}
     Proteus: TProteus;                       { Created in FormCreate, not in the DFM: a DFM object cannot sit inside an IFDEF }
@@ -109,34 +79,26 @@ TYPE
     procedure FormPostInitialize; override;  { Called after the main form was fully created }
     procedure FormPreRelease; override;
     destructor Destroy; override;
-    procedure FontSizeChanged;
  end;
 
 VAR
-   MainForm: TMainForm;
+   frmMain: TfrmMain;
    GuiSettings: TGuiSettings;
 
 IMPLEMENTATION {$R *.dfm}
 
 USES
-   WinApi.ShellApi,
-   ciUpdater,
-   LightVcl.Common.Translate,
-   LightVcl.Visual.INIFile,
-   LightVcl.Common.System,
-   FormAbout,
+   uInitialization, ciUpdater,
+   LightVcl.Common.Translate, LightVcl.Visual.INIFile, LightVcl.Common.System,
    {$IFDEF PROTEUS} cpProteusAbout, {$ENDIF}
-   FormSettings,
-   FormTranslSelector,
-   FormUpdaterNotifier,
-   uInitialization;
+   FormAbout, FormSkinsDisk, FormSettings, FormTranslSelector, FormUpdaterNotifier;
 
 
 
 {--------------------------------------------------------------------------------------------------
    APP START/CLOSE
 --------------------------------------------------------------------------------------------------}
-procedure TMainForm.FormCreate(Sender: TObject);
+procedure TfrmMain.FormCreate(Sender: TObject);
 begin
   // Too early to do initialization here!
   // Initialization code is better done in LateInitialize which takes place AFTER the form was properly constructed!
@@ -167,17 +129,10 @@ begin
 end;
 
 
-procedure TMainForm.FormPostInitialize;
+procedure TfrmMain.FormPostInitialize;
 begin
   inherited FormPostInitialize;
-
   uInitialization.LateInitialization;
-  //btnStartClick(self);
-  //actShowLogExecute(Self);    //temp
-  // No Show here, deliberately. AppData.CreateMainForm already shows the main form
-  // (LightVcl.Visual.AppData.pas:407-411), and the header of that same unit states the rule:
-  // "In the DPR file these lines of code are not necessary anymore and you MUST remove them.
-  // Application.Title := 'x'; MainForm.Show;". Template App Minimal already follows it.
 end;
 
 
@@ -186,15 +141,85 @@ end;
  CLOSE
 --------------------------------------------------------------------------------------------------}
 
-procedure TMainForm.FormClose(Sender: TObject; var Action: TCloseAction);
+procedure TfrmMain.FormClose(Sender: TObject; var Action: TCloseAction);
 begin
   Action:= caFree;
 end;
 
 
-{ Demo: accept files dropped from Windows Explorer.
-  Dropping is enabled in uInitialization: DragAcceptFiles(MainForm.Handle, True). }
-procedure TMainForm.WMDropFiles(VAR Msg: TWMDropFiles);
+{ It can run twice.
+  When it or SaveForm raises, the form stays open and the next close of the user calls it again (TLightForm.saveBeforeExit).
+  So the open form must still find GuiSettings and Updater (actSettingsExecute, actUpdaterExecute), and the second call must find GuiSettings too.
+  The two objects are freed in Destroy. }
+procedure TfrmMain.FormPreRelease;
+begin
+  inherited FormPreRelease;
+  if GuiSettings <> NIL      { NIL if the program closes before uInitialization.LateInitialization created it }
+  then GuiSettings.Save;
+end;
+
+
+{ Frees what uInitialization.LateInitialization created.
+  After inherited: TLightForm.DoDestroy (called by inherited) may still run FormPreRelease, which uses GuiSettings.
+  An application that called Application.Run destroys its forms before the finalization of LightVcl.Visual.AppData frees AppData,
+  so the destructor of TUpdater can still save its settings to the INI file (see the comment in TAppData.Destroy). }
+destructor TfrmMain.Destroy;
+begin
+  inherited Destroy;
+  FreeAndNil(GuiSettings);
+  FreeAndNil(Updater);       { Its destructor saves the updater settings }
+end;
+
+
+
+
+{--------------------------------------------------------------------------------------------------
+   MAIN
+--------------------------------------------------------------------------------------------------}
+procedure TfrmMain.btnSTARTClick(Sender: TObject);
+begin
+  LightVcl.Common.System.CursorBusy;
+  TRY
+    Caption:= 'Started...';
+    Application.DefaultFont.Size:= 11;
+  FINALLY
+    CursorNotBusy;
+  END;
+end;
+
+
+
+
+{ Single instance: the window class name is how a second instance finds this one (TAppData.InstanceRunning) }
+procedure TfrmMain.CreateParams(VAR Params: TCreateParams);
+begin
+  inherited;
+  AppData.SetSingleInstanceName(Params);
+end;
+
+
+{ Here and not in LateInitialization: applying a skin recreates the window handle, and the new handle does not accept dropped files until DragAcceptFiles is called for it again }
+procedure TfrmMain.CreateWnd;
+begin
+  inherited;
+  DragAcceptFiles(Handle, TRUE);
+end;
+
+
+{ Single instance: a second instance of this app sent us its command line and closed. ExtractData already brought this window to front. }
+procedure TfrmMain.WMCopyData(VAR Msg: TWMCopyData);
+VAR FileName: string;
+begin
+  if AppData.ExtractData(Msg, FileName)
+  then Caption:= FileName   // Demo: show the file that the user opened (double click on a '.LightSaber' file)
+  else
+    if Msg.Result = 0       // Not our message
+    then inherited;
+end;
+
+
+{ Demo: accept files dropped from Windows Explorer }
+procedure TfrmMain.WMDropFiles(VAR Msg: TWMDropFiles);
 VAR
   i, Amount: Integer;
   FileName: array[0..MAX_PATH] of Char;
@@ -213,63 +238,7 @@ begin
 end;
 
 
-{ Saves only, frees nothing: it can run twice.
-  When it or SaveForm raises, the form stays open and the next close of the user calls it again (TLightForm.saveBeforeExit).
-  So the open form must still find GuiSettings and Updater (actSettingsExecute, actUpdaterExecute), and the second call must find GuiSettings too.
-  The two objects are freed in Destroy. }
-procedure TMainForm.FormPreRelease;
-begin
-  inherited FormPreRelease;
-  if GuiSettings <> NIL      { NIL if the program closes before uInitialization.LateInitialization created it }
-  then GuiSettings.Save;
-end;
 
-
-{ Frees what uInitialization.LateInitialization created.
-  After inherited: TLightForm.DoDestroy (called by inherited) may still run FormPreRelease, which uses GuiSettings.
-  An application that called Application.Run destroys its forms before the finalization of LightVcl.Visual.AppData frees AppData,
-  so the destructor of TUpdater can still save its settings to the INI file (see the comment in TAppData.Destroy). }
-destructor TMainForm.Destroy;
-begin
-  inherited Destroy;
-  FreeAndNil(GuiSettings);
-  FreeAndNil(Updater);       { Its destructor saves the updater settings }
-end;
-
-
-
-
-{--------------------------------------------------------------------------------------------------
-   MAIN
---------------------------------------------------------------------------------------------------}
-procedure TMainForm.btnSTARTClick(Sender: TObject);
-begin
-  LightVcl.Common.System.CursorBusy;
-  TRY
-    Caption:= 'Started...';
-    //actShowLogExecute(Sender);
-    Application.DefaultFont.Size:= 11;
-  FINALLY
-    CursorNotBusy;
-  END;
-end;
-
-
-
-
-
-
-
-{-------------------------------------------------------------------------------------------------------------
-   STUFF
--------------------------------------------------------------------------------------------------------------}
-
-{ Calculates the size of GUI after the user applies new font. Needs to be called manually. }
-{ToDo: intercept the FontSizeChange msg }
-procedure TMainForm.FontSizeChanged;
-begin
-  StatBar.Height:= Canvas.TextHeight('pT|')+ 8;
-end;
 
 
 
@@ -278,7 +247,7 @@ end;
 {-------------------------------------------------------------------------------------------------------------
    MENUS
 -------------------------------------------------------------------------------------------------------------}
-procedure TMainForm.actAboutExecute(Sender: TObject);
+procedure TfrmMain.actAboutExecute(Sender: TObject);
 begin
   {$IFDEF PROTEUS}
   cpProteusAbout.ShowAboutBox(Proteus, TRUE, TRUE);   // Fills the About box's license UI from Proteus
@@ -288,7 +257,7 @@ begin
 end;
 
 
-procedure TMainForm.actEnterKeyExecute(Sender: TObject);
+procedure TfrmMain.actEnterKeyExecute(Sender: TObject);
 begin
   {$IFDEF PROTEUS}
   Proteus.ShowEnterKeyBox;
@@ -296,119 +265,55 @@ begin
 end;
 
 
-procedure TMainForm.actLanguageExecute(Sender: TObject);
+procedure TfrmMain.actLanguageExecute(Sender: TObject);
 begin
   TfrmTranslSelector.ShowAsModal;
 end;
 
 
-procedure TMainForm.actSettingsExecute(Sender: TObject);
+procedure TfrmMain.actSettingsExecute(Sender: TObject);
 begin
   TfrmSettings.CreateFormModal(GuiSettings);
   TrayIcon.MinimizeToTray:= AppData.Minimize2Tray;
 end;
 
 
-procedure TMainForm.actUpdaterExecute(Sender: TObject);
+procedure TfrmMain.actUpdaterExecute(Sender: TObject);
 begin
   AppData.CreateFormModal(TFrmUpdater);
 end;
 
 
-procedure TMainForm.TrayIconClick(Sender: TObject);
+procedure TfrmMain.TrayIconClick(Sender: TObject);
 begin
   TrayIcon.PutIconOnlyInTask;
 end;
 
 
-procedure TMainForm.AppEventsMinimize(Sender: TObject);
+procedure TfrmMain.AppEventsMinimize(Sender: TObject);
 begin
  if AppData.Minimize2Tray
  then TrayIcon.PutIconOnlyInTray;
 end;
 
  
-procedure TMainForm.CanShowHint(Sender: TObject);
+procedure TfrmMain.CanShowHint(Sender: TObject);
 begin
   Application.ShowHint:= AppData.HintType <> htOff;
   if AppData.HintType = htStatBar
   then StatBar.SimpleText := GetLongHint(Application.Hint);
-end; 
-
-
-
-{-------------------------------------------------------------------------------------------------------------
-   LOG
--------------------------------------------------------------------------------------------------------------}
-procedure TMainForm.actShowLogExecute(Sender: TObject);
-begin
-  AppData.PopUpLogWindow;
 end;
 
 
 
-procedure TMainForm.Button5Click(Sender: TObject);
+procedure TfrmMain.Skins1Click(Sender: TObject);
 begin
-  AppData.LogHint ('LogHint');
+  //
 end;
 
-procedure TMainForm.Button6Click(Sender: TObject);
+procedure TfrmMain.actSkinsExecute(Sender: TObject);
 begin
-  AppData.LogInfo ('LogInfo');
+  TFormStyleDisk.ShowAsModal;
 end;
-
-procedure TMainForm.Button7Click(Sender: TObject);
-begin
-  AppData.LogVerb ('LogVerb');
-end;
-
-procedure TMainForm.Button8Click(Sender: TObject);
-begin
-  AppData.LogImpo ('LogImpo');
-end;
-
-procedure TMainForm.Button9Click(Sender: TObject);
-begin
-  AppData.LogWarn ('LogWarn');
-end;
-
-procedure TMainForm.Button11Click(Sender: TObject);
-begin
-  AppData.LogError('LogError');
-end;
-
-procedure TMainForm.Button12Click(Sender: TObject);
-begin
-  AppData.LogBold ('LogBold');   ///nu merge
-end;
-
-procedure TMainForm.Button10Click(Sender: TObject);
-begin
-  AppData.LogEmptyRow;
-end;
-
-
-
-
-
-
-procedure TMainForm.btnProgressClick(Sender: TObject);
-begin
- {
- USES Vcl.TaskBar
- Taskbar.ProgressState:= TTaskBarProgressState(2);
- for i:= 1 to 100 DO
-  begin
-   Taskbar.ProgressValue:=  Taskbar.ProgressValue+ 1;
-   DelayEx(40);
-  end;
- Taskbar.ProgressState:= TTaskBarProgressState(0);
-
- fastmm4.RegisterExpectedMemoryLeak(Taskbar); }
-end;
-
-
-
-
 
 end.

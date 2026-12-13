@@ -15,17 +15,19 @@ USES
   LightVcl.Common.SystemTime, LightVcl.Common.Clipboard, LightVcl.Visual.AppDataForm;
 
 TYPE
-  TMainForm = class(TLightForm)
+  TfrmMain = class(TLightForm)
     Actions     : TActionList;
     MainMenu    : TMainMenu;
-    mmo         : TMemo;
     pgCtrl      : TPageControl;
     pnlRight    : TPanel;
     tabMain     : TTabSheet;
     btnStart    : TButton;
     tabSecondary: TTabSheet;
-    CheckBox1: TCheckBox;
-    procedure btnSTARTClick (Sender: TObject);
+    chkBox1: TCheckBox;
+    RadioButton1: TRadioButton;
+    RadioButton2: TRadioButton;
+    chkBox2: TCheckBox;
+    mmo: TMemo;
     procedure FormClose     (Sender: TObject; var Action: TCloseAction);
     procedure FormCreate    (Sender: TObject);
   protected
@@ -36,36 +38,37 @@ TYPE
  end;
 
 VAR
-   MainForm: TMainForm;
+   frmMain: TfrmMain;
 
 IMPLEMENTATION {$R *.dfm}
 
 USES
-   LightCore.Win.Shell, LightVcl.Common.System, LightVcl.Common.ExecuteShell, LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.CenterControl;
+   LightCore.Win.Shell, LightVcl.Common.System, LightVcl.Common.ExecuteShell, LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.CenterControl, FormUniversalEula;
 
 
 
 {--------------------------------------------------------------------------------------------------
    APP START/CLOSE
 --------------------------------------------------------------------------------------------------}
-procedure TMainForm.FormCreate(Sender: TObject);
+procedure TfrmMain.FormCreate(Sender: TObject);
 begin
   // Too early to do initialization here!
   // Initialization code is better done in LateInitialize which takes place AFTER the form was properly constructed!
 end;
 
 
-procedure TMainForm.FormPostInitialize;
+procedure TfrmMain.FormPostInitialize;
 begin
   inherited FormPostInitialize;
 
-  // Application
   AppData.CompanyName:= 'SciVance Technologies';
 
   // First run
   if AppData.RunningFirstTime
   then
    begin
+    TfrmEULA.ShowAsModal;                      // EULA
+
     // Preparation of the main form
     MainFormCaption('Welcome...');
     CenterForm(Self);
@@ -87,12 +90,6 @@ begin
    end
   else
     MainFormCaption('');
-
-  btnStartClick(self);
-  // No Show here, deliberately. AppData.CreateMainForm already shows the main form
-  // (LightVcl.Visual.AppData.pas:407-411), and the header of that same unit states the rule:
-  // "In the DPR file these lines of code are not necessary anymore and you MUST remove them.
-  // Application.Title := 'x'; MainForm.Show;". Template App Minimal already follows it.
 end;
 
 
@@ -101,34 +98,16 @@ end;
 {--------------------------------------------------------------------------------------------------
    CLOSE
 --------------------------------------------------------------------------------------------------}
-procedure TMainForm.FormClose(Sender: TObject; var Action: TCloseAction);
+procedure TfrmMain.FormClose(Sender: TObject; var Action: TCloseAction);
 begin
   Action := caFree;
 end;
 
 
-procedure TMainForm.FormPreRelease;
+procedure TfrmMain.FormPreRelease;
 begin
   inherited;
 end;
-
-
-
-
-
-{--------------------------------------------------------------------------------------------------
-   MAIN CODE
---------------------------------------------------------------------------------------------------}
-procedure TMainForm.btnSTARTClick(Sender: TObject);
-begin
-  LightVcl.Common.System.CursorBusy;
-  TRY
-    Caption:= 'Started...';
-  FINALLY
-    CursorNotBusy;
-  END;
-end;
-
 
 
 end.

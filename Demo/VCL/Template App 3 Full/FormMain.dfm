@@ -1,10 +1,10 @@
-object MainForm: TMainForm
+object frmMain: TfrmMain
   Left = 891
   Top = 327
   AlphaBlendValue = 249
   Caption = 'Enviroment'
-  ClientHeight = 490
-  ClientWidth = 668
+  ClientHeight = 477
+  ClientWidth = 771
   Color = clBtnFace
   Constraints.MinHeight = 300
   Constraints.MinWidth = 350
@@ -26,8 +26,8 @@ object MainForm: TMainForm
   object pgCtrl: TPageControl
     Left = 0
     Top = 0
-    Width = 668
-    Height = 471
+    Width = 771
+    Height = 458
     ActivePage = tabMain
     Align = alClient
     TabOrder = 0
@@ -37,214 +37,149 @@ object MainForm: TMainForm
         AlignWithMargins = True
         Left = 3
         Top = 3
-        Width = 463
-        Height = 432
+        Width = 566
+        Height = 419
         Align = alClient
         Lines.Strings = (
+          'This program implements the following features:'
+          '     About box'
+          '     EULA box'
+          '     News and Updates box'
+          '     Settings box'
+          '      * User-selectable skins'
+          '      * User-selectable font'
+          '      * User-defined data folder (where the app saves its files)'
+          '      * User-defined Window opacity (alpha transparency)'
+          '     GUI save the status of the form (position on screen, size)'
+          '     GUI save the status of the checkboxes/radioboxes'
+          '     GUI self-translation services'
+          '      * Live language switch, without restart'
+          '      * Built-in translation editor (with DeepL support)'
+          '     GUI minimizable to taskbar or to system tray'
+          '     Start minimized; start with Windows'
+          '     Hints shown as tooltips, in the status bar, or not at all'
+          '     Splash screen'
           
-            'This simple app demonstrates the capabilities of the LightSaber ' +
-            'library.')
+            '     Trial protection (via the private Proteus library - compile' +
+            'd only when PROTEUS is defined)'
+          '     Event log (pops up by itself on errors, if the user wants)'
+          
+            '     Only one instance - a second instance sends its command lin' +
+            'e to the first one and closes'
+          '     Create startmenu/desktop shortcut (on first run)'
+          '     Welcome web page (on first run)'
+          
+            '     Associates itself with its own file extension (app starts w' +
+            'hen the user double clicks a '#39'.LightSaber'#39' file in Explorer)'
+          '     Accepts files dragged from Windows Explorer'
+          '     Autopilot (Debug builds): an AI can drive and test the app'
+          ''
+          
+            'You get all the above features with only a few lines of code (se' +
+            'e uInitialization.pas).')
         TabOrder = 1
+        WordWrap = False
       end
       object pnlRight: TPanel
         AlignWithMargins = True
-        Left = 472
+        Left = 575
         Top = 3
         Width = 185
-        Height = 432
+        Height = 419
         Align = alRight
         TabOrder = 0
         object btnStart: TButton
           AlignWithMargins = True
           Left = 4
-          Top = 4
+          Top = 362
           Width = 177
           Height = 53
-          Align = alTop
+          Align = alBottom
           Caption = 'START'
           TabOrder = 0
           OnClick = btnSTARTClick
         end
-      end
-    end
-    object tabProgress: TTabSheet
-      Caption = 'Settings'
-      ImageIndex = 3
-      DesignSize = (
-        660
-        438)
-      object btnProgress: TButton
-        Left = 233
-        Top = 314
-        Width = 193
-        Height = 49
-        Anchors = [akTop]
-        Caption = 'Progress'
-        TabOrder = 0
-        Visible = False
-        OnClick = btnProgressClick
-      end
-      object Button1: TButton
-        Left = 233
-        Top = 69
-        Width = 193
-        Height = 49
-        Action = actUpdater
-        Anchors = [akTop]
-        TabOrder = 1
-      end
-      object Button2: TButton
-        Left = 233
-        Top = 123
-        Width = 193
-        Height = 49
-        Action = actEnterKey
-        Anchors = [akTop]
-        TabOrder = 2
-      end
-      object Button3: TButton
-        Left = 233
-        Top = 176
-        Width = 193
-        Height = 49
-        Action = actLanguage
-        Anchors = [akTop]
-        TabOrder = 3
-      end
-      object Button4: TButton
-        Left = 233
-        Top = 230
-        Width = 193
-        Height = 49
-        Action = actSettings
-        Anchors = [akTop]
-        TabOrder = 4
+        object chkBox1: TCheckBox
+          Left = 16
+          Top = 27
+          Width = 97
+          Height = 17
+          Caption = 'Checkbox 1'
+          TabOrder = 1
+        end
+        object RadioButton1: TRadioButton
+          Left = 16
+          Top = 93
+          Width = 113
+          Height = 17
+          Caption = 'Do it'
+          TabOrder = 2
+        end
+        object RadioButton2: TRadioButton
+          Left = 16
+          Top = 116
+          Width = 113
+          Height = 17
+          Caption = 'Don'#39't do it'
+          TabOrder = 3
+        end
+        object chkBox2: TCheckBox
+          Left = 16
+          Top = 51
+          Width = 97
+          Height = 17
+          Caption = 'Checkbox 2'
+          TabOrder = 4
+        end
       end
     end
     object tabLog: TTabSheet
       Caption = 'Log'
       ImageIndex = 4
-      DesignSize = (
-        660
-        438)
-      object btnShowLog: TButton
-        Left = 194
-        Top = 21
-        Width = 272
-        Height = 45
-        Action = actShowLog
-        Anchors = [akTop]
-        Caption = 'Show the log window'
+      inline FrameLog: TFrameLog
+        Left = 0
+        Top = 0
+        Width = 763
+        Height = 425
+        Align = alClient
+        AutoScroll = True
         TabOrder = 0
-      end
-      object Button5: TButton
-        Left = 194
-        Top = 81
-        Width = 272
-        Height = 34
-        Anchors = [akTop]
-        Caption = 'Send msg to log (hint)'
-        TabOrder = 1
-        OnClick = Button5Click
-      end
-      object Button6: TButton
-        Left = 194
-        Top = 123
-        Width = 272
-        Height = 34
-        Anchors = [akTop]
-        Caption = 'Send msg to log (Info)'
-        TabOrder = 2
-        OnClick = Button6Click
-      end
-      object Button7: TButton
-        Left = 194
-        Top = 164
-        Width = 272
-        Height = 34
-        Anchors = [akTop]
-        Caption = 'Send msg to log (Verbose)'
-        TabOrder = 3
-        OnClick = Button7Click
-      end
-      object Button8: TButton
-        Left = 194
-        Top = 206
-        Width = 272
-        Height = 34
-        Anchors = [akTop]
-        Caption = 'Send msg to log (Important)'
-        TabOrder = 4
-        OnClick = Button8Click
-      end
-      object Button9: TButton
-        Left = 194
-        Top = 248
-        Width = 272
-        Height = 34
-        Anchors = [akTop]
-        Caption = 'Send msg to log (Warning)'
-        TabOrder = 5
-        OnClick = Button9Click
-      end
-      object Button11: TButton
-        Left = 194
-        Top = 289
-        Width = 272
-        Height = 34
-        Anchors = [akTop]
-        Caption = 'Send msg to log (Error)'
-        TabOrder = 6
-        OnClick = Button11Click
-      end
-      object Button10: TButton
-        Left = 194
-        Top = 331
-        Width = 272
-        Height = 34
-        Anchors = [akTop]
-        Caption = 'Send empty line'
-        TabOrder = 7
-        OnClick = Button10Click
-      end
-      object Button12: TButton
-        Left = 194
-        Top = 373
-        Width = 272
-        Height = 34
-        Anchors = [akTop]
-        Caption = 'Send bold text'
-        TabOrder = 8
-        OnClick = Button12Click
       end
     end
   end
   object StatBar: TStatusBar
     Left = 0
-    Top = 471
-    Width = 668
+    Top = 458
+    Width = 771
     Height = 19
     Panels = <>
   end
   object MainMenu: TMainMenu
-    Left = 63
-    Top = 51
+    Left = 368
+    Top = 43
     object mnuFile: TMenuItem
       Caption = '&File'
-      object mnuSettings: TMenuItem
+    end
+    object Settings1: TMenuItem
+      Caption = 'Settings'
+      object Programsettings1: TMenuItem
         Action = actSettings
+      end
+      object mnuLanguage: TMenuItem
+        Action = actLanguage
+      end
+      object mnuUpdates: TMenuItem
+        Action = actUpdater
+      end
+      object Skins1: TMenuItem
+        Caption = 'Skins...'
+        OnClick = Skins1Click
       end
     end
     object mnuInfo: TMenuItem
       Caption = '&Info'
-      object mnuUpdates: TMenuItem
-        Action = actUpdater
-      end
       object mnuEnterKey: TMenuItem
         Action = actEnterKey
-      end
-      object mnuLanguage: TMenuItem
-        Action = actLanguage
       end
       object N1: TMenuItem
         Caption = '-'
@@ -255,36 +190,41 @@ object MainForm: TMainForm
     end
   end
   object Actions: TActionList
-    Left = 122
-    Top = 51
+    Left = 426
+    Top = 43
     object actEnterKey: TAction
+      Category = 'Info'
       Caption = '&Enter key'
       ShortCut = 24626
       OnExecute = actEnterKeyExecute
     end
     object actSettings: TAction
+      Category = 'Settings'
       Caption = 'Program settings'
       ShortCut = 16468
       OnExecute = actSettingsExecute
     end
     object actUpdater: TAction
+      Category = 'Settings'
       Caption = 'Check for &updates'
-      ShortCut = 24625
       OnExecute = actUpdaterExecute
     end
     object actLanguage: TAction
+      Category = 'Settings'
       Caption = 'Select &language'
-      ShortCut = 24627
+      ShortCut = 16460
       OnExecute = actLanguageExecute
     end
     object actAbout: TAction
+      Category = 'Info'
       Caption = '&About'
       ShortCut = 24629
       OnExecute = actAboutExecute
     end
-    object actShowLog: TAction
-      Caption = 'Send error to log'
-      OnExecute = actShowLogExecute
+    object actSkins: TAction
+      Category = 'Settings'
+      Caption = 'Skins'
+      OnExecute = actSkinsExecute
     end
   end
   object TrayIcon: TCoolTrayIcon
@@ -426,11 +366,11 @@ object MainForm: TMainForm
       000000000000000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF}
     IconIndex = 0
     OnClick = TrayIconClick
-    Left = 182
-    Top = 50
+    Left = 478
+    Top = 43
   end
   object AppEvents: TApplicationEvents
-    Left = 244
-    Top = 50
+    Left = 538
+    Top = 43
   end
 end

@@ -36,7 +36,7 @@ begin
   LicenceStatus:= '';
 
   { Add your brand here (optional) }
-  AppData.CompanyName    := 'BuyTime Ltd';
+  AppData.CompanyName    := 'SciVance';
   AppData.ProductHome    := 'https://GabrielMoraru.com';
   AppData.ProductSupport := 'https://GabrielMoraru.com';
   AppData.ProductUninstal:= 'https://GabrielMoraru.com';
@@ -54,15 +54,15 @@ begin
   {$IFDEF PROTEUS}
   { Load the log early othewise it will overwrite the existing text }
   chHardID.HDIDValid:= TRUE;
-  MainForm.Proteus.VerboseLogActive:= FileExists(Appdata.AppSysDir+ 'ProteusVerboseLog');
-  MainForm.Proteus.ProductName  := AppData.AppName;
-  MainForm.Proteus.ProductVers  := AppData.GetVersionInfoMajor;
-  MainForm.Proteus.ProductSecret:= 'LightSaberWillBlowYourMind';
-  MainForm.Proteus.DefaultKey   := MainForm.Proteus.GenerateTrialKey(3, 'TrialEdition');
-  MainForm.Proteus.Initialize;
+  frmMain.Proteus.VerboseLogActive:= FileExists(Appdata.AppSysDir+ 'ProteusVerboseLog');
+  frmMain.Proteus.ProductName  := AppData.AppName;
+  frmMain.Proteus.ProductVers  := AppData.GetVersionInfoMajor;
+  frmMain.Proteus.ProductSecret:= 'LightSaberWillBlowYourMind';
+  frmMain.Proteus.DefaultKey   := frmMain.Proteus.GenerateTrialKey(3, 'TrialEdition');
+  frmMain.Proteus.Initialize;
 
-  if MainForm.Proteus.CurCertif.Demo then
-    if MainForm.Proteus.CurCertif.IsTrial
+  if frmMain.Proteus.CurCertif.Demo then
+    if frmMain.Proteus.CurCertif.IsTrial
     then LicenceStatus:= 'Trial expired!'
     else LicenceStatus:= 'Licence expired!';     { A paid licence (Rent key) that ended, or an uninstalled one }
   {$ENDIF}
@@ -73,32 +73,32 @@ begin
   then ShowSplashScreen(15292);            // This number is the filesize of the image (bytes). It is used a protection so the user cannot change it.
 
   { Minimize to tray. The user's setting must reach the tray icon at start, not only after the Settings form was opened (actSettingsExecute) }
-  MainForm.TrayIcon.MinimizeToTray:= AppData.Minimize2Tray;
+  frmMain.TrayIcon.MinimizeToTray:= AppData.Minimize2Tray;
 
   { SHOW MAIN WINDOW }                     // Comes after LoadForm()
   if AppData.StartMinim
   then                                     // IF THE APPLICATION WAS MINIMIZED ON CLOSE THEN I MINIMIZE IT ON OPEN or IF IT IS SET IN USER PREFERENCES TO LEAVE MINIMIZED
    begin
      //Application.Minimize;
-     MainForm.TrayIcon.PutIconOnlyInTray;  // SYS TRAY ICON. Put the correct icon in systray
+     frmMain.TrayIcon.PutIconOnlyInTray;  // SYS TRAY ICON. Put the correct icon in systray
    end
   else
    begin
-     MainForm.Show;
-     MainForm.Update;                       // Let form refresh. Else I get nasty black stripes in playlist
+     frmMain.Show;
+     frmMain.Update;                       // Let form refresh. Else I get nasty black stripes in playlist
 
      { Both SetForegroundWindow calls inside this are already disabled in Autopilot builds - see
        TMainForm.FormCreate, which clears TrayIcon.FocusFormOnShow before the first show. }
-     MainForm.TrayIcon.PutIconOnlyInTask;   // Restore the app, but don't automatically show its taskbar icon
+     frmMain.TrayIcon.PutIconOnlyInTask;   // Restore the app, but don't automatically show its taskbar icon
    end;
 
   { First run }
   if AppData.RunningFirstTime then
    begin
     // Preparation of the main form
-    MainForm.MainFormCaption('Welcome...');
-    CenterForm(MainForm);
-    MainForm.pgCtrl.ActivePage:= MainForm.tabMain;            // Default page to show
+    frmMain.MainFormCaption('Welcome...');
+    CenterForm(frmMain);
+    frmMain.pgCtrl.ActivePage:= frmMain.tabMain;            // Default page to show
 
     if NOT AppData.RunningHome then
       begin
@@ -113,22 +113,20 @@ begin
         if NOT AppData.BetaTesterMode
         then LightVcl.Common.ExecuteShell.ExecuteURL(AppData.ProductWelcome);
 
-        TfrmEULA.ShowAsModal;                     // EULA
-        TfrmStyleDisk.ShowAsModal;                 // Choose skin. There is a bug: Form losses modal attribute after applying skin. So, I can call this ONLY at the end of initialization procedure. Even though I can click the main form, the Skins form is still marked as modal.
+        TfrmEULA.ShowAsModal;                      // EULA
+        TFormStyleDisk.ShowAsModal;                 // Choose skin. There is a bug: Form losses modal attribute after applying skin. So, I can call this ONLY at the end of initialization procedure. Even though I can click the main form, the Skins form is still marked as modal.
       end;
    end;
 
   { Auto updater / Internet news }
-  MainForm.MainFormCaption('Starting autoupdater...');
+  frmMain.MainFormCaption('Starting autoupdater...');
   Updater:= TUpdater.Create(UpdaterDemoURL);
   Updater.URLDownload  := AppData.ProductHome;
   Updater.URLRelHistory:= AppData.ProductHome;
   Updater.CheckForNews;
 
-  MainForm.FontSizeChanged;
-  Winapi.ShellApi.DragAcceptFiles(MainForm.Handle, True);     // Accept the dropped files from Windows Explorer
-  Application.OnHint:= MainForm.CanShowHint;
-  MainForm.MainFormCaption(LicenceStatus);   { The captions above are progress messages. The final one keeps the licence status readable }
+  Application.OnHint:= frmMain.CanShowHint;
+  frmMain.MainFormCaption(LicenceStatus);   { The captions above are progress messages. The final one keeps the licence status readable }
 end;
 
 
