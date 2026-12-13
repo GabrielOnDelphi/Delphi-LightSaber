@@ -96,7 +96,7 @@ Demo/Tester AutoTranslator/competition.url
 Demo/Tester LightCore ccStreamBuff.pas/TCubicBuffStream.bin
 Demo/Tester LightCore ccWinVersion.pas/Tester_WinVers.drc
 Demo/VCL/Demo Custom component creation order/Build.cmd
-Demo/VCL/Template Updater/System/betatester
+Demo/VCL/Demo Updater/System/betatester
 Docs/Complete build - one build at the end of a batch.md
 ExceptionAudit 2026-09-04.md
 External/Exif/ bug report
