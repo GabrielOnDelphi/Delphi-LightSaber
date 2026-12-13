@@ -190,12 +190,18 @@ begin
   FDroppedSeen:= -1;
   FTimeFormat := DefaultTimeFormat;
 
+  { Sizes go here, not in CreateWnd: VCL scales a form and all its children to the monitor's PPI before any window exists (TControl.ChangeScale, TCustomGrid.ChangeScale).
+    A size written in CreateWnd lands after that scaling, so it stays at its 96 PPI value; on every RecreateWnd it would also undo a later DPI change. }
   FScrollBar         := TScrollBar.Create(Self);
   FScrollBar.Parent  := Self; // Assumes a parent panel
+  FScrollBar.Kind    := sbVertical;     { Before Width: TScrollBar.SetKind swaps Width and Height }
+  FScrollBar.Align   := alRight;
+  FScrollBar.Width   := 12;
 
   // Grid setup
   FGrid        := THackGrid.Create(Self);
   FGrid.Parent := Self;
+  FGrid.DefaultRowHeight:= 22;          { TCustomGrid.SetDefaultRowHeight needs no window: UpdateScrollRange and Invalidate exit without one }
 end;
 
 
@@ -205,9 +211,6 @@ begin
 
   // ScrollBar
   FScrollBar.Visible    := FALSE;
-  FScrollBar.Align      := alRight;
-  FScrollBar.Kind       := sbVertical;
-  FScrollBar.Width      := 12;
   FScrollBar.OnChange   := scrollBarChange;
 
   // Grid
@@ -216,8 +219,7 @@ begin
   FGrid.ScrollBars      := ssNone;         // Disable grid's built-in scrollbars
   FGrid.RowCount        := HeaderOverhead;
   FGrid.ColCount        := 1;
-  FGrid.DefaultRowHeight:= 22;
-  FGrid.Options         := FGrid.Options+ [goColSizing, goRowSelect] - [goRangeselect];
+  FGrid.Options        := FGrid.Options+ [goColSizing, goRowSelect] - [goRangeselect];
   FGrid.OnDrawCell      := GridDrawCell;
 
   // First setup

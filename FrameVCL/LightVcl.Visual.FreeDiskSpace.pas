@@ -2,7 +2,7 @@ UNIT LightVcl.Visual.FreeDiskSpace;
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.01
+   2026.12
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
@@ -25,11 +25,11 @@ USES
 TYPE
  TFreeDiskSpace= class(TScrollBox)
   private
-    Initialized: Boolean;
     HeaderLabel: TLabel;
     DriveLabels: array of TLabel;
     ProgressBars: array of TProgressBar;
     DriveNumbers: array of Byte;            // Stores the drive number (3=C, 4=D, etc.) for each entry
+    procedure setUpControls;
   protected
     procedure CreateWnd; override;
   public
@@ -95,64 +95,71 @@ begin
       Inc(Index);
      end;
   end;
+
+ setUpControls;
 end;
 
 
-{ CreateWnd can be called more than once: http://docs.embarcadero.com/products/rad_studio/delphiAndcpp2009/HelpUpdate2/EN/html/delphivclwin32/Controls_TWinControl_CreateWnd.html }
-procedure TFreeDiskSpace.CreateWnd;
+{ Positions, sizes and texts of the child controls.
+  Called from the constructor, not from CreateWnd: VCL scales a form and all its children to the monitor's PPI before any window exists (TControl.ChangeScale).
+  A size written in CreateWnd would land after that scaling and stay at its 96 PPI value.
+  None of these setters needs a window: a TLabel measures its caption on the screen DC, and TProgressBar.SetPosition only stores the value until the window exists. }
+procedure TFreeDiskSpace.setUpControls;
 VAR
   i: Integer;
   CurDrive: Byte;
   LastBottom: Integer;
   DriveLetter: string;
 begin
- inherited CreateWnd;
+ { Configure header label }
+ HeaderLabel.Caption:= 'Free disk space:';
+ HeaderLabel.Left   := 1;
+ HeaderLabel.Top    := 2;
+ HeaderLabel.Font.Style:= [fsBold];
 
- if NOT Initialized then { Make sure we don't call this code twice }
+ LastBottom:= 20;
+
+ { Configure each drive's label and progress bar. Empty at design time: the constructor creates no drive controls then }
+ for i:= 0 to High(DriveLabels) DO
   begin
-   Initialized:= TRUE;
+   CurDrive:= DriveNumbers[i];
+   DriveLetter:= Chr(Ord('A') + CurDrive - 1) + ':';
 
-   { Configure header label }
-   HeaderLabel.Caption:= 'Free disk space:';
-   HeaderLabel.Left   := 1;
-   HeaderLabel.Top    := 2;
-   HeaderLabel.Font.Style:= [fsBold];
+   { Configure drive label }
+   DriveLabels[i].Caption:= DriveLetter;
+   DriveLabels[i].Left   := 4;
+   DriveLabels[i].Top    := LastBottom + 10;
 
-   LastBottom:= 20;
+   { Configure progress bar }
+   ProgressBars[i].Top    := LastBottom + 10;
+   ProgressBars[i].Left   := 20;
+   ProgressBars[i].Height := 14;
+   ProgressBars[i].Width  := 270;
+   ProgressBars[i].ShowHint:= TRUE;          { Anchors: see CreateWnd }
 
-   { Configure each drive's label and progress bar }
-   if not (csDesigning in ComponentState) then
-    for i:= 0 to High(DriveLabels) DO
-     begin
-      CurDrive:= DriveNumbers[i];
-      DriveLetter:= Chr(Ord('A') + CurDrive - 1) + ':';
+   { Calculate and display free space percentage. Guard against DiskSize < 1 to prevent "invalid floating point op" }
+   if DiskSize(CurDrive) < 1
+   then ProgressBars[i].Position:= 0
+   else ProgressBars[i].Position:= Round(DiskFree(CurDrive) * 100 / DiskSize(CurDrive));
 
-      { Configure drive label }
-      DriveLabels[i].Caption:= DriveLetter;
-      DriveLabels[i].Left   := 4;
-      DriveLabels[i].Top    := LastBottom + 10;
+   ProgressBars[i].Hint:=
+        '[Drive '+ DriveLetter + ']   '
+        + Real2Str(DiskFree(CurDrive) / GB, 2) + 'GB of '
+        + Real2Str(DiskSize(CurDrive) / GB, 1) + 'GB free.';
 
-      { Configure progress bar }
-      ProgressBars[i].Top    := LastBottom + 10;
-      ProgressBars[i].Left   := 20;
-      ProgressBars[i].Height := 14;
-      ProgressBars[i].Width  := 270;
-      ProgressBars[i].Anchors:= [akLeft, akRight, akTop];
-      ProgressBars[i].ShowHint:= TRUE;
-
-      { Calculate and display free space percentage. Guard against DiskSize < 1 to prevent "invalid floating point op" }
-      if DiskSize(CurDrive) < 1
-      then ProgressBars[i].Position:= 0
-      else ProgressBars[i].Position:= Round(DiskFree(CurDrive) * 100 / DiskSize(CurDrive));
-
-      ProgressBars[i].Hint:=
-           '[Drive '+ DriveLetter + ']   '
-           + Real2Str(DiskFree(CurDrive) / GB, 2) + 'GB of '
-           + Real2Str(DiskSize(CurDrive) / GB, 1) + 'GB free.';
-
-      LastBottom:= ProgressBars[i].Top + ProgressBars[i].Height;
-     end;
+   LastBottom:= ProgressBars[i].Top + ProgressBars[i].Height;
   end;
+end;
+
+
+{ The anchors go here, not in setUpControls: TControl.UpdateAnchorRules records the parent's size as the reference for the right edge.
+  With a window, that is the client area; without one, the outer Width (TWinControl.UpdateControlOriginalParentSize), which includes the border, so the bars would come out 4 px narrower.
+  Setting the same anchors again on a RecreateWnd does nothing (TControl.SetAnchors). Sizes are not set here: see setUpControls. }
+procedure TFreeDiskSpace.CreateWnd;
+begin
+ inherited CreateWnd;
+ for VAR Bar in ProgressBars DO
+   Bar.Anchors:= [akLeft, akRight, akTop];
 end;
 
 

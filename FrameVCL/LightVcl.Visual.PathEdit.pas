@@ -214,6 +214,16 @@ begin
  edtPath.RightButton.ImageIndex:= 0;
  edtPath.RightButton.HotImageIndex:= 1;
  edtPath.RightButton.Visible := TRUE;
+ { Layout here, not in CreateWnd: VCL scales a form and all its children (margins too, TControl.ScaleMargins) to the monitor's PPI before any window exists.
+   Margins written in CreateWnd would land after that scaling and stay at their 96 PPI values. }
+ edtPath.TabOrder            := 0;
+ edtPath.ParentFont          := TRUE;
+ edtPath.Align               := alClient;
+ edtPath.Margins.Left        := 3;
+ edtPath.Margins.Top         := 2;
+ edtPath.Margins.Right       := 1;
+ edtPath.Margins.Bottom      := 1;
+ edtPath.AlignWithMargins    := TRUE;
 
  btnApply:= TButton.Create(Self);   { The user will write code for its event handler }
  btnApply.Name             := 'ButtonApply';
@@ -277,16 +287,6 @@ begin
  if NOT Initialized then      { Make sure we don't call this code twice }
   begin
    Initialized             := TRUE;
-
-   edtPath.TabOrder        := 0;
-   edtPath.ParentFont      := TRUE;
-   edtPath.Align           := alClient;
-   edtPath.Margins.Left    := 3;
-   edtPath.Margins.Top     := 2;
-   edtPath.Margins.Right   := 1;
-   edtPath.Margins.Bottom  := 1;
-   edtPath.AlignWithMargins:= TRUE;
-
    InputTypeChanged;          { We set the green/red color }
   end;
 end;
