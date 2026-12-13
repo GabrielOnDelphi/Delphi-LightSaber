@@ -212,7 +212,7 @@ object frmMain: TfrmMain
     end
     object Settings1: TMenuItem
       Caption = 'Settings'
-      object Programsettings1: TMenuItem
+      object mnuSettings: TMenuItem
         Action = actSettings
       end
       object mnuLanguage: TMenuItem
@@ -221,8 +221,8 @@ object frmMain: TfrmMain
       object mnuUpdates: TMenuItem
         Action = actUpdater
       end
-      object Skins1: TMenuItem
-        Caption = 'Skins...'
+      object mnuSkins: TMenuItem
+        Action = actSkins
       end
     end
     object mnuInfo: TMenuItem

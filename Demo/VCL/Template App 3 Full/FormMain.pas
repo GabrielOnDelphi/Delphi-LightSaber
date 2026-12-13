@@ -21,38 +21,38 @@ USES
 
 TYPE
   TfrmMain = class(TLightForm)
-    actAbout    : TAction;
-    actEnterKey : TAction;
-    Actions     : TActionList;
-    actLanguage : TAction;
-    actSettings : TAction;
-    actUpdater  : TAction;
-    AppEvents   : TApplicationEvents;
-    FrameLog    : TFrameLog;
-    MainMenu    : TMainMenu;
-    mmo         : TMemo;
-    mnuAbout    : TMenuItem;
-    mnuEnterKey : TMenuItem;
-    mnuFile     : TMenuItem;
-    mnuInfo     : TMenuItem;
-    mnuLanguage : TMenuItem;
-    mnuUpdates  : TMenuItem;
-    N1          : TMenuItem;
-    pgCtrl      : TPageControl;
-    pnlRight    : TPanel;
-    tabLog      : TTabSheet;
-    tabMain     : TTabSheet;
-    TrayIcon    : TCoolTrayIcon;
-    btnStart    : TButton;
-    StatBar     : TStatusBar;
-    Settings1: TMenuItem;
-    Skins1: TMenuItem;
-    Programsettings1: TMenuItem;
-    actSkins: TAction;
-    chkBox1: TLightCheckBox;
-    chkBox2: TLightCheckBox;
-    RadioButton1: TLightRadioButton;
-    RadioButton2: TLightRadioButton;
+    actAbout     : TAction;
+    actEnterKey  : TAction;
+    Actions      : TActionList;
+    actLanguage  : TAction;
+    actSettings  : TAction;
+    actSkins     : TAction;
+    actUpdater   : TAction;
+    AppEvents    : TApplicationEvents;
+    btnStart     : TButton;
+    chkBox1      : TLightCheckBox;
+    chkBox2      : TLightCheckBox;
+    FrameLog     : TFrameLog;
+    MainMenu     : TMainMenu;
+    mmo          : TMemo;
+    mnuAbout     : TMenuItem;
+    mnuEnterKey  : TMenuItem;
+    mnuFile      : TMenuItem;
+    mnuInfo      : TMenuItem;
+    mnuLanguage  : TMenuItem;
+    mnuSettings  : TMenuItem;
+    mnuSkins     : TMenuItem;
+    mnuUpdates   : TMenuItem;
+    N1           : TMenuItem;
+    pgCtrl       : TPageControl;
+    pnlRight     : TPanel;
+    RadioButton1 : TLightRadioButton;
+    RadioButton2 : TLightRadioButton;
+    Settings1    : TMenuItem;
+    StatBar      : TStatusBar;
+    tabLog       : TTabSheet;
+    tabMain      : TTabSheet;
+    TrayIcon     : TCoolTrayIcon;
     procedure actAboutExecute    (Sender: TObject);
     procedure actEnterKeyExecute (Sender: TObject);
     procedure actLanguageExecute (Sender: TObject);
@@ -64,7 +64,7 @@ TYPE
     procedure FormClose          (Sender: TObject; var Action: TCloseAction);
     procedure TrayIconClick      (Sender: TObject);
     procedure FormCreate         (Sender: TObject);
-    procedure actSkinsExecute(Sender: TObject);
+    procedure actSkinsExecute    (Sender: TObject);
   protected
   private
     procedure WMDropFiles(VAR Msg: TWMDropFiles); message WM_DROPFILES;   { Demo: shows the dropped file in the title bar. Dropping is enabled in CreateWnd }
@@ -104,12 +104,15 @@ begin
   // Initialization code is better done in LateInitialize which takes place AFTER the form was properly constructed!
 
   {$IFDEF AUTOPILOT}
-  { The ONE exception to the rule above: this must be set before the form is shown for the first time,
-    and the first show happens inside AppData.CreateMainForm - long before LateInitialization runs.
-    TCoolTrayIcon calls SetForegroundWindow on every show of its owner form.
-    Windows documents that call as the way to activate even a WS_EX_NOACTIVATE window,
-    so it walks straight through the Autopilot startup gate in TLightForm and takes the keyboard away from whatever the user is typing in.
-    Debug/Autopilot builds only - a Release build never reaches this line, so the shipped app is unchanged. }
+  { This line breaks the rule above on purpose: it cannot wait for LateInitialization.
+    TCoolTrayIcon calls SetForegroundWindow every time this form is shown.
+    That call takes the keyboard away from the program the user is typing in.
+    The Autopilot startup gate in TLightForm (the WS_EX_NOACTIVATE style) cannot stop it,
+    because Microsoft documents SetForegroundWindow as the way to activate even a WS_EX_NOACTIVATE window.
+    AppData.CreateMainForm shows the form for the first time, long before LateInitialization runs,
+    so the switch must be set here, before that first show.
+    Side effect: restoring the window from the tray no longer brings it to the front either.
+    AUTOPILOT is defined only in the Debug build, so a Release build keeps the normal behavior. }
   TrayIcon.FocusFormOnShow:= FALSE;
   {$ENDIF}
 
