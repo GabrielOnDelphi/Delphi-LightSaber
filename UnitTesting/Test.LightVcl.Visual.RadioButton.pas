@@ -44,6 +44,9 @@ type
 
     [Test]
     procedure TestLiveSkinChange_FormWithoutHandle;
+
+    [Test]
+    procedure ProbeT147_GlyphSizes;   { TEMPORARY T147 probe - remove }
   end;
 
 implementation
@@ -250,6 +253,63 @@ begin
   Ref:= newAutoSizeRadio(Caption);
   Assert.AreNotEqual(SystemWidth, Ref.Width, 'Precondition: under the test skin the auto width must differ from the Windows style, or this test proves nothing');
   Assert.AreEqual(Ref.Width, Live.Width, 'A control whose window is created after a skin change must measure the glyph of the new skin');
+end;
+
+
+{ TEMPORARY T147 probe - remove }
+procedure TTestLightRadioButton.ProbeT147_GlyphSizes;
+
+  procedure probeActive;
+  const
+    DPIs: array[0..2] of Integer = (96, 144, 192);
+  var
+    DC: HDC;
+    S1, S2, S3, S4: TSize;
+    DPI: Integer;
+    St: TCustomStyleServices;
+  begin
+    St:= StyleServices;
+    DC:= CreateCompatibleDC(0);
+    try
+      for DPI in DPIs do
+      begin
+        St.GetElementSize(DC, St.GetElementDetails(tbCheckBoxCheckedNormal),     esActual, S1, DPI);
+        St.GetElementSize(DC, St.GetElementDetails(tbCheckBoxUncheckedNormal),   esActual, S2, DPI);
+        St.GetElementSize(DC, St.GetElementDetails(tbRadioButtonUncheckedNormal), esActual, S3, DPI);
+        St.GetElementSize(DC, St.GetElementDetails(tbRadioButtonCheckedNormal),  esActual, S4, DPI);
+        WriteLn('PROBE|', TStyleManager.ActiveStyle.Name, '|IsSystem=', St.IsSystemStyle, '|DPI=', DPI,
+                '|CheckChecked=', S1.cx, 'x', S1.cy, '|CheckUnchecked=', S2.cx, 'x', S2.cy,
+                '|RadioUnchecked=', S3.cx, 'x', S3.cy, '|RadioChecked=', S4.cx, 'x', S4.cy);
+      end;
+    finally
+      DeleteDC(DC);
+    end;
+  end;
+
+var
+  Folder: string;
+  SR: TSearchRec;
+  Info: TStyleInfo;
+begin
+  activateSystemStyle;
+  probeActive;
+  Folder:= ExtractFilePath(findTestSkin);
+  Assert.IsTrue(Folder <> '');
+  if FindFirst(Folder + '*.vsf', faAnyFile, SR) = 0 then
+  try
+    repeat
+      Assert.IsTrue(TStyleManager.IsValidStyle(Folder + SR.Name, Info));
+      if NOT TStyleManager.TrySetStyle(Info.Name, FALSE) then
+      begin
+        TStyleManager.LoadFromFile(Folder + SR.Name);
+        TStyleManager.SetStyle(Info.Name);
+      end;
+      WriteLn('PROBE file: ', SR.Name);
+      probeActive;
+    until FindNext(SR) <> 0;
+  finally
+    System.SysUtils.FindClose(SR);
+  end;
 end;
 
 
