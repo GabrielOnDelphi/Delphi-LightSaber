@@ -102,6 +102,12 @@ type
     [Test]
     procedure TestLoadTranslation_AppliesTranslation;
 
+    [Test]
+    procedure TestLoadTranslation_ControlInsideFrame;
+
+    [Test]
+    procedure TestSaveTranslation_ControlInsideFrame;
+
     { SaveTranslation Tests }
     [Test]
     procedure TestSaveTranslation_CreatesFile;
@@ -461,6 +467,69 @@ begin
     Trans.LoadTranslation(FTestForm, TRUE);
 
     Assert.AreEqual('Translated Hint', FTestLabel.Hint, 'Translation should be applied to label hint');
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+{ A control dropped on a TFrame is owned by the frame, not by the form, so it is not in Form.Components.
+  Its key in the INI file is <FrameName>.<ControlName>.<Property>, in the section of the host form. }
+function createFrameWithButton(Form: TForm): TButton;
+begin
+  VAR Frame:= TFrame.Create(Form);    // Owner frees it
+  Frame.Name:= 'fraTest';
+  Frame.Parent:= Form;
+
+  Result:= TButton.Create(Frame);     // Owned by the frame, like a button from a frame DFM
+  Result.Name:= 'btnInFrame';
+  Result.Parent:= Frame;
+  Result.Caption:= 'Original Caption';
+end;
+
+
+procedure TTestTranslator.TestLoadTranslation_ControlInsideFrame;
+var
+  Trans: TTranslator;
+begin
+  VAR Button:= createFrameWithButton(FTestForm);
+
+  VAR Ini:= TMemIniFile.Create(FTestLangFolder + 'TestLang.ini', TEncoding.UTF8);
+  TRY
+    Ini.WriteString('TestForm', 'fraTest.btnInFrame.Caption', 'Translated Caption');
+    Ini.UpdateFile;
+  FINALLY
+    FreeAndNil(Ini);
+  END;
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Trans.LoadTranslation(FTestForm, TRUE);
+    Assert.AreEqual('Translated Caption', Button.Caption, 'A control inside a frame must be translated');
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+procedure TTestTranslator.TestSaveTranslation_ControlInsideFrame;
+var
+  Trans: TTranslator;
+begin
+  createFrameWithButton(FTestForm);
+  VAR TestFile:= FTestLangFolder + 'TestLang.ini';
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.SaveTranslation(TestFile, TRUE);
+
+    VAR Ini:= TMemIniFile.Create(TestFile);
+    TRY
+      Assert.AreEqual('Original Caption', Ini.ReadString('TestForm', 'fraTest.btnInFrame.Caption', ''), 'A control inside a frame must be saved');
+    FINALLY
+      FreeAndNil(Ini);
+    END;
   FINALLY
     FreeAndNil(Trans);
   END;
