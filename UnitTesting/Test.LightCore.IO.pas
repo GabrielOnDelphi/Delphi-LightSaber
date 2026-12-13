@@ -425,7 +425,7 @@ type
 
     {$IFDEF MSWINDOWS}
     [Test]
-    procedure TestListFilesOf_LongSubfolder_Logs;
+    procedure TestListFilesOf_LongSubfolder_Listed;
     {$ENDIF}
   end;
 
@@ -1745,30 +1745,34 @@ end;
 
 
 {$IFDEF MSWINDOWS}
-{ ListFilesOf skips a subfolder whose path is longer than MAXPATH; the skip must leave a line in the log.
-  The subfolder is made in the \\?\ form, so the length limit of the plain form does not matter. }
-procedure TTestLightCoreIO.TestListFilesOf_LongSubfolder_Logs;
+{ ListFilesOf must list the files of a subfolder whose path is longer than MAXPATH, in the plain form (no \\?\ prefix).
+  Until 2026-12-13 it skipped such a subfolder with a warning, so DHC Dashboard and TokenVampire logged 5 warnings per scan
+  of c:\Users\trei\.claude\projects\, and a transcript in a long folder would have been missing from every total.
+  The subfolder and its file are made in the \\?\ form, so the length limit of the plain form does not matter. }
+procedure TTestLightCoreIO.TestListFilesOf_LongSubfolder_Listed;
 CONST
   TargetLen = 252;
 var
-  LongSub: string;
+  LongSub, LongFile: string;
   Files: TStringList;
 begin
-  Assert.IsNotNull(AppDataCore, 'The test program has no AppDataCore');
   LongSub:= TPath.Combine(FTestDir, StringOfChar('L', TargetLen - Length(FTestDir) - 1));
   Assert.AreEqual(TargetLen, Length(LongSub), 'Test data: the length of the subfolder path');
   Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ LongSub), 'Cannot create the long test folder: '+ LongSub);
+  LongFile:= LongSub+ '\inside.txt';
   try
-    Assert.IsTrue(LightCore.IO.DirectoryExists(LongSub), 'Test data: the long subfolder must exist on disk');
+    TFileStream.Create('\\?\'+ LongFile, fmCreate).Free;   { Raises when the file cannot be made }
 
     Files:= ListFilesOf(FTestDir, '*.*', TRUE, TRUE);
     try
-      Assert.AreEqual(1, Files.Count, 'Only test.txt, from the root folder');
+      Assert.AreEqual(2, Files.Count, 'test.txt from the root folder and inside.txt from the long subfolder');
+      Assert.IsTrue(Files.IndexOf(LongFile) >= 0, 'The file of the long subfolder, in the plain form: '+ LongFile);
+      Assert.IsTrue(Pos('\\?\', Files.Text) = 0, 'No entry may carry the \\?\ prefix');
     finally
       FreeAndNil(Files);
     end;
-    Assert.IsTrue(Pos(LongSub, AppDataCore.RamLog.GetAsText) > 0, 'The log must name the skipped subfolder');
   finally
+    System.SysUtils.DeleteFile('\\?\'+ LongFile);
     System.SysUtils.RemoveDir('\\?\'+ LongSub);
   end;
 end;

@@ -55,6 +55,19 @@ type
   end;
 
 
+  { TSpinEdit.WMSize never lets the spin edit get shorter than its font needs (Vcl.Samples.Spin.pas:528-537).
+    A TCubicSpinEditSplit panel shorter than that cuts the bottom of the spin edit, because Windows clips a child window to its parent.
+    Seen: the default panel height (22) and C:\Projects\LightSaber\FrameVCL\FormPower.dfm (23) against 24 px for Segoe UI 9 at 96 DPI. }
+  [TestFixture]
+  TTestCubicSpinEditSplitHeight = class
+  public
+    [Test]
+    [TestCase('Default height', '0')]
+    [TestCase('Height 23, as in FormPower.dfm', '23')]
+    procedure TestSpinEditNotCut(PanelHeight: Integer);
+  end;
+
+
 implementation
 
 
@@ -136,7 +149,32 @@ begin
 end;
 
 
+{ PanelHeight 0 keeps the height the constructor sets. }
+procedure TTestCubicSpinEditSplitHeight.TestSpinEditNotCut(PanelHeight: Integer);
+var
+  Form: TForm;
+  Split: TCubicSpinEditSplit;
+  SpinBottom: Integer;
+begin
+  Form:= TForm.CreateNew(NIL);
+  try
+    Split:= TCubicSpinEditSplit.Create(Form);
+    Split.Parent:= Form;
+    if PanelHeight > 0
+    then Split.Height:= PanelHeight;
+    Split.Spin.HandleNeeded;   { The spin edit measures its height in CreateWnd (TCustomEdit.UpdateHeight) }
+
+    SpinBottom:= Split.Spin.Top + Split.Spin.Height;
+    Assert.IsTrue(SpinBottom <= Split.ClientHeight,
+      'The spin edit ends at ' + IntToStr(SpinBottom) + ' px, below the panel client height of ' + IntToStr(Split.ClientHeight) + ' px, so its bottom is cut');
+  finally
+    FreeAndNil(Form);   { Owns Split }
+  end;
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestCubicSpinEditRange);
+  TDUnitX.RegisterTestFixture(TTestCubicSpinEditSplitHeight);
 
 end.
