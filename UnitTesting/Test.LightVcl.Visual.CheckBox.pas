@@ -1,4 +1,4 @@
-﻿unit Test.LightVcl.Visual.CheckBox;
+unit Test.LightVcl.Visual.CheckBox;
 
 {=============================================================================================================
    2026.10.08
@@ -14,6 +14,7 @@ uses
   DUnitX.TestFramework,
   System.SysUtils,
   System.Classes,
+  System.Types,   { TList.Remove is inline and needs it (H2443) }
   Winapi.Windows,
   Vcl.Forms,
   Vcl.Controls,
@@ -29,7 +30,9 @@ type
     FPageControl: TPageControl;
     FTabSheet1: TTabSheet;
     FTabSheet2: TTabSheet;
+    FStyleBefore: string;   { The VCL style that was active when a skin test started. TearDown puts it back }
     procedure CleanupControls;
+    function  newAutoSizeBox(const aCaption: string): TCheckBox;
   public
     [Setup]
     procedure Setup;
@@ -88,6 +91,13 @@ type
     [TestCase('150 percent', '144')]
     [TestCase('200 percent', '192')]
     procedure TestHiDpi_AutoWidthFitsGlyphAndText(PPI: Integer);
+
+    { Live skin change: T146 - after TStyleManager.SetStyle the auto width kept the glyph of the old style, so the end of the caption was cut }
+    [Test]
+    procedure TestLiveSkinChange_AutoWidthFollowsSkin;
+
+    [Test]
+    procedure TestLiveSkinChange_FormWithoutHandle;
   end;
 
 implementation
@@ -95,10 +105,95 @@ implementation
 uses
   Vcl.Graphics,
   Vcl.Themes,
+  Vcl.Styles,   { Registers the .vsf style class: without it TStyleManager cannot load a .vsf file }
   LightVcl.Visual.CheckBox;
 
 type
   TLightCheckBoxAccess = class(TLightCheckBox);   { Opens the protected Loaded }
+
+  TCustomFormAccess = class(TCustomForm);   { Opens the protected PopupChildren }
+
+  { A form that is not a popup child of the main form.
+    With MainFormOnTaskbar = TRUE (set by TAppData.Create) TCustomForm.CreateParams puts every new form into Application.MainForm.PopupChildren (Vcl.Forms.pas:7653-7657).
+    The first SetStyle of the run makes the hidden main form of the test EXE recreate its window, and TCustomForm.DestroyHandle destroys
+    the windows of its popup children with it (Vcl.Forms.pas:8088-8098). SetStyle then skips the test form, which has no handle any more (Vcl.Themes.pas:6135),
+    so the style message never reaches the control under test (measured, T146). }
+  TUnownedForm = class(TForm)
+  protected
+    procedure CreateParams(var Params: TCreateParams); override;
+  end;
+
+procedure TUnownedForm.CreateParams(var Params: TCreateParams);
+begin
+  inherited CreateParams(Params);
+  if Assigned(Application.MainForm)
+  then TCustomFormAccess(Application.MainForm).PopupChildren.Remove(Self);
+  Params.WndParent:= 0;
+end;
+
+CONST
+  { A skin whose check box glyph is 3 px wider than the one of the Windows style at 96 DPI (measured, T146) }
+  TestSkinRelPath = 'Demo\VCL\Template App 3 Full\System\Skins\Light AmethystKamri.vsf';
+
+
+{ Walks up from the EXE until it finds the test skin, so the test works whatever output folder the compiler used.
+  Also tries LightSaber\<path>, for a test EXE of another project under C:\Projects\. }
+function findTestSkin: string;
+var
+  Folder: string;
+  i: Integer;
+begin
+  Folder:= ExtractFilePath(ParamStr(0));
+  for i:= 0 to 6 do
+  begin
+    if FileExists(Folder + TestSkinRelPath)
+    then EXIT(Folder + TestSkinRelPath);
+    if FileExists(Folder + 'LightSaber\' + TestSkinRelPath)
+    then EXIT(Folder + 'LightSaber\' + TestSkinRelPath);
+    Folder:= ExtractFilePath(ExcludeTrailingPathDelimiter(Folder));
+    if Folder = '' then BREAK;
+  end;
+  Result:= '';
+end;
+
+
+{ Makes the test skin the active VCL style.
+  A style that is already registered cannot be loaded a second time (LoadFromFile raises), so TrySetStyle comes first. }
+procedure activateTestSkin;
+var
+  FileName: string;
+  Info: TStyleInfo;
+begin
+  FileName:= findTestSkin;
+  Assert.IsTrue(FileName <> '', 'Test asset not found: ' + TestSkinRelPath);
+  Assert.IsTrue(TStyleManager.IsValidStyle(FileName, Info), 'The test skin is not a valid .vsf: ' + FileName);
+
+  if NOT TStyleManager.TrySetStyle(Info.Name, FALSE) then
+  begin
+    TStyleManager.LoadFromFile(FileName);
+    TStyleManager.SetStyle(Info.Name);
+  end;
+  Assert.AreEqual(Info.Name, TStyleManager.ActiveStyle.Name, 'Precondition: the test skin must be the active style');
+end;
+
+
+{ A switch from a skin to the Windows style queues FreeControlHooks with TThread.ForceQueue (Vcl.Styles.pas:3678).
+  An application runs that queue in its message loop; a console test runner never does, so FastMM reports the queued call as a leak.
+  CheckSynchronize runs it here. }
+procedure setStyleAndRunQueue(const StyleName: string);
+begin
+  if TStyleManager.ActiveStyle.Name <> StyleName then
+  begin
+    TStyleManager.SetStyle(StyleName);
+    CheckSynchronize;
+  end;
+end;
+
+
+procedure activateSystemStyle;
+begin
+  setStyleAndRunQueue(TStyleManager.SystemStyleName);
+end;
 
 
 { The width AutoSize must give, built from three parts measured here and not by the control:
@@ -135,12 +230,26 @@ begin
   FPageControl:= NIL;
   FTabSheet1:= NIL;
   FTabSheet2:= NIL;
+  FStyleBefore:= TStyleManager.ActiveStyle.Name;
 end;
 
 
 procedure TTesTLightCheckBox.TearDown;
 begin
   CleanupControls;
+  setStyleAndRunQueue(FStyleBefore);
+end;
+
+
+function TTesTLightCheckBox.newAutoSizeBox(const aCaption: string): TCheckBox;
+var
+  CubicCheckBox: TLightCheckBox;
+begin
+  CubicCheckBox:= TLightCheckBox.Create(FTestForm);
+  CubicCheckBox.Parent:= FTestForm;
+  CubicCheckBox.Caption:= aCaption;
+  CubicCheckBox.AutoSize:= TRUE;
+  Result:= CubicCheckBox;
 end;
 
 
@@ -238,7 +347,7 @@ begin
   CubicCheckBox.Caption:= 'Test';
   CubicCheckBox.AutoSize:= TRUE;
 
-  { A width set by hand survives until the next caption or font change. Setting the same AutoSize value again must not run AdjustBounds. }
+  { A width set by hand survives until the next caption, font or style change, or the next creation of the control's window. Setting the same AutoSize value again must not run AdjustBounds. }
   CubicCheckBox.Width:= 500;
   CubicCheckBox.AutoSize:= TRUE;
 
@@ -472,6 +581,63 @@ begin
   Assert.IsTrue(CubicCheckBox.Width >= Need,
      Format('At %d PPI the width is %d px, but text %d + check box %d = %d px', [PPI, CubicCheckBox.Width, TextW, GlyphW, Need]));
   FCheckBox:= CubicCheckBox;
+end;
+
+
+{ Live skin change }
+
+{ T146. The form is hidden, so TStyleManager.SetStyle SENDS it the style message (Vcl.Themes.pas:6139) and the
+  resize happens before SetStyle returns. A visible form would get it by PostMessage, in a message loop that a console runner does not run.
+  The reference is a control created under the new style, so it measures the glyph of that style from the start. }
+procedure TTesTLightCheckBox.TestLiveSkinChange_AutoWidthFollowsSkin;
+CONST
+  Caption = 'Roger Waters';
+var
+  Live, Ref: TCheckBox;
+  SystemWidth: Integer;
+begin
+  activateSystemStyle;
+  FTestForm:= TUnownedForm.CreateNew(NIL);
+  FTestForm.HandleNeeded;
+  Live:= newAutoSizeBox(Caption);
+  SystemWidth:= Live.Width;
+
+  activateTestSkin;
+  Ref:= newAutoSizeBox(Caption);
+  Assert.AreNotEqual(SystemWidth, Ref.Width, 'Precondition: under the test skin the auto width must differ from the Windows style, or this test proves nothing');
+  Assert.AreEqual(Ref.Width, Live.Width, 'After a live skin change the auto width must follow the glyph of the new skin');
+
+  { And back to the Windows style. The style message made the hidden form recreate its window (Vcl.Forms.pas:6571), and a hidden form gets no new one by itself }
+  FTestForm.HandleNeeded;
+  activateSystemStyle;
+  Assert.AreEqual(SystemWidth, Live.Width, 'After the switch back to the Windows style the auto width must be the Windows one again');
+  FCheckBox:= Live;
+end;
+
+
+{ T146. SetStyle skips a form that has no window handle (Vcl.Themes.pas:6135), so the control gets no style message.
+  Its window is created later, under the new style: the width must be measured again then. }
+procedure TTesTLightCheckBox.TestLiveSkinChange_FormWithoutHandle;
+CONST
+  Caption = 'Roger Waters';
+var
+  Live, Ref: TCheckBox;
+  SystemWidth: Integer;
+begin
+  activateSystemStyle;
+  FTestForm:= TUnownedForm.CreateNew(NIL);
+  Live:= newAutoSizeBox(Caption);
+  SystemWidth:= Live.Width;
+  Assert.IsFalse(FTestForm.HandleAllocated, 'Precondition: the form must have no window handle');
+
+  activateTestSkin;
+  Assert.IsFalse(FTestForm.HandleAllocated, 'Precondition: SetStyle must not create the window of the form');
+  Live.HandleNeeded;   { Creates the window of the form too }
+
+  Ref:= newAutoSizeBox(Caption);
+  Assert.AreNotEqual(SystemWidth, Ref.Width, 'Precondition: under the test skin the auto width must differ from the Windows style, or this test proves nothing');
+  Assert.AreEqual(Ref.Width, Live.Width, 'A control whose window is created after a skin change must measure the glyph of the new skin');
+  FCheckBox:= Live;
 end;
 
 

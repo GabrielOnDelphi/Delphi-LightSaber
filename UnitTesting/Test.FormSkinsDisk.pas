@@ -9,9 +9,8 @@ unit Test.FormSkinsDisk;
      * INI: reads 'LastStyle', falls back to the pre-2026-02-23 'LastSkin', writes ONLY 'LastStyle'.
      * Degrades gracefully: missing file, invalid file, DefWinTheme, empty INI + empty default.
      * TStyleManager.ActiveStyle.Name really changes after a successful load.
-     * The selector never applies a style live - it only saves the choice.
-       Exception: with the beta marker file AppSysDir\BetaAllowChangeSkin the style is applied without a
-       restart, not by the click but at the next idle of the application with no modal form open.
+     * The selector click never calls SetStyle - it saves the choice. The style is applied without a
+       restart at the next idle of the application with no modal form open.
 
    The fixture frees the process' main form to reach the "MainForm = NIL" state and recreates it
    afterwards; TApplication.ControlDestroyed clears FMainForm on destruction (Vcl.Forms.pas:12477-12479).
@@ -70,8 +69,7 @@ type
     [Test] procedure Selector_ListsDefaultThemeFirstAndTheVsfFiles;
     [Test] procedure Selector_PreselectsTheConfiguredStyle;
     [Test] procedure Selector_PreselectsDefaultThemeWhenNothingConfigured;
-    [Test] procedure Selector_ClickSavesToIniButDoesNotApplyStyleLive;
-    [Test] procedure Selector_ClickWithBetaMarkerAppliesStyleLive;
+    [Test] procedure Selector_ClickAppliesStyleAtNextIdle;
     [Test] procedure Selector_ClosingSetsCaFree;
   end;
 
@@ -281,7 +279,7 @@ procedure TTestFormSkinsDisk.Ini_OnlyTheNewKeyIsEverWritten;
 CONST
   Sentinel = 'Legacy value.vsf';
 var
-  Form: TfrmStyleDisk;
+  Form: TFormStyleDisk;
 begin
   LightCore.INIFileQuick.WriteString(IniKeyStyle,    '');
   LightCore.INIFileQuick.WriteString(IniKeyStyleOld, Sentinel);
@@ -295,7 +293,7 @@ begin
 
   { Save path. FormPreRelease is gated on AppData.Initializing (still TRUE in a test run), so drive
     the other writer - the same one the user triggers by picking a skin. }
-  Form:= TfrmStyleDisk.Create(NIL);
+  Form:= TFormStyleDisk.Create(NIL);
   try
     Form.lBox.ItemIndex:= Form.lBox.Items.IndexOf(FStyleFile);
     Form.lBoxClick(Form);
@@ -413,9 +411,9 @@ end;
 
 procedure TTestFormSkinsDisk.Selector_ListsDefaultThemeFirstAndTheVsfFiles;
 var
-  Form: TfrmStyleDisk;
+  Form: TFormStyleDisk;
 begin
-  Form:= TfrmStyleDisk.Create(NIL);
+  Form:= TFormStyleDisk.Create(NIL);
   try
     Assert.AreEqual(DefWinTheme, Form.lBox.Items[0], 'The first entry must be the default Windows theme');
     Assert.IsTrue(Form.lBox.Items.IndexOf(FStyleFile) > 0, 'The .vsf files found in ' + StylesFolder + ' must be listed. Missing: ' + FStyleFile);
@@ -430,7 +428,7 @@ end;
   so preselecting by ActiveStyle.Name silently matched nothing. Found by driving the real app. }
 procedure TTestFormSkinsDisk.Selector_PreselectsTheConfiguredStyle;
 var
-  Form: TfrmStyleDisk;
+  Form: TFormStyleDisk;
 begin
   LightCore.INIFileQuick.WriteString(IniKeyStyle, FStyleFile);
   WithoutMainForm(
@@ -439,7 +437,7 @@ begin
       FormSkinsDisk.LoadLastStyle('');
     end);
 
-  Form:= TfrmStyleDisk.Create(NIL);
+  Form:= TFormStyleDisk.Create(NIL);
   try
     Assert.IsTrue(Form.lBox.ItemIndex >= 0, 'The configured skin must be preselected, otherwise the user cannot see which one he is running');
     Assert.AreEqual(FStyleFile, Form.lBox.Items[Form.lBox.ItemIndex], 'The preselected entry must be the configured skin, matched by FILENAME (not by TStyleManager.ActiveStyle.Name, which is the internal style name)');
@@ -451,7 +449,7 @@ end;
 
 procedure TTestFormSkinsDisk.Selector_PreselectsDefaultThemeWhenNothingConfigured;
 var
-  Form: TfrmStyleDisk;
+  Form: TFormStyleDisk;
 begin
   ClearIniKeys;
   WithoutMainForm(
@@ -460,7 +458,7 @@ begin
       FormSkinsDisk.LoadLastStyle('');
     end);
 
-  Form:= TfrmStyleDisk.Create(NIL);
+  Form:= TFormStyleDisk.Create(NIL);
   try
     Assert.AreEqual(0, Form.lBox.ItemIndex, 'With no skin configured the list must fall back to the first entry (the Windows default theme), never to "nothing selected"');
   finally
@@ -469,95 +467,54 @@ begin
 end;
 
 
-{ The BUG 5 regression net: picking a skin must ONLY write the INI. The moment this dialog calls
-  SetStyle again, the main form's TMainMenuBarStyleHook leaks and the app AVs on the next menu click. }
-procedure TTestFormSkinsDisk.Selector_ClickSavesToIniButDoesNotApplyStyleLive;
-var
-  Form: TfrmStyleDisk;
-  StyleBefore: string;
+{ The BUG 5 regression net: the click only writes the INI and schedules the skin. The skin is applied at the next idle
+  of the application with no modal form open (TSkinApplier in FormSkinsDisk, BUG 5 in Docs\Skins-VCL.md).
+  WithoutMainForm restores the Windows style before a form is created again. On that way back, SetStyle queues a call
+  with TThread.ForceQueue (48 bytes). A console runner has no message loop, so the test runs the queue itself with
+  CheckSynchronize; without that line FastMM reports the 48 bytes as a leak. }
+procedure TTestFormSkinsDisk.Selector_ClickAppliesStyleAtNextIdle;
 begin
   ClearIniKeys;
   WithoutMainForm(
     procedure
+    var
+      Form: TFormStyleDisk;
+      Done: Boolean;
     begin
       FormSkinsDisk.LoadLastStyle('');    { CurrentStyle := '' so the click below is a real change }
+      Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'Precondition: the run must start on the system style');
+
+      Form:= TFormStyleDisk.Create(NIL);
+      try
+        Form.lBox.ItemIndex:= Form.lBox.Items.IndexOf(FStyleFile);
+        Assert.IsTrue(Form.lBox.ItemIndex >= 0, 'Precondition: the test style must be in the list');
+
+        Form.lBoxClick(Form);
+
+        Assert.AreEqual(FStyleFile, LightCore.INIFileQuick.ReadString(IniKeyStyle, ''), 'Picking a skin must persist it to the INI');
+        Assert.AreEqual(FStyleFile, FormSkinsDisk.CurrentStyle, 'Picking a skin must update the remembered choice');
+        Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'The click itself must not call SetStyle - a style hook of the main form can be on the call stack (BUG 5)');
+
+        { The skin waits for TApplication.Idle. A console runner has no message loop, so the test fires the idle event. }
+        Assert.IsTrue(Assigned(Application.OnIdle), 'The click must leave an idle handler that applies the skin');
+        Done:= TRUE;
+        Application.OnIdle(Application, Done);
+        Assert.AreEqual(FStyleName, TStyleManager.ActiveStyle.Name, 'The skin must be applied at the next idle of the application');
+      finally
+        FreeAndNil(Form);
+      end;
     end);
 
-  StyleBefore:= TStyleManager.ActiveStyle.Name;
-
-  Form:= TfrmStyleDisk.Create(NIL);
-  try
-    Form.lBox.ItemIndex:= Form.lBox.Items.IndexOf(FStyleFile);
-    Assert.IsTrue(Form.lBox.ItemIndex >= 0, 'Precondition: the test style must be in the list');
-
-    Form.lBoxClick(Form);
-
-    Assert.AreEqual(FStyleFile, LightCore.INIFileQuick.ReadString(IniKeyStyle, ''), 'Picking a skin must persist it to the INI');
-    Assert.AreEqual(FStyleFile, FormSkinsDisk.CurrentStyle, 'Picking a skin must update the remembered choice');
-    Assert.AreEqual(StyleBefore, TStyleManager.ActiveStyle.Name, 'The selector must NOT apply the style live - that is what leaks TMainMenuBarStyleHook and crashes on the next menu click');
-  finally
-    FreeAndNil(Form);
-  end;
-end;
-
-
-{ With the beta marker file, a pick is applied without a restart: not by the click, but at the next idle of the
-  application with no modal form open (TSkinApplier in FormSkinsDisk, BUG 5 in Docs\Skins-VCL.md).
-  WithoutMainForm restores the Windows style before a form is created again. On that way back, SetStyle queues a call
-  with TThread.ForceQueue (48 bytes). A console runner has no message loop, so the test runs the queue itself with
-  CheckSynchronize; without that line FastMM reports the 48 bytes as a leak. }
-procedure TTestFormSkinsDisk.Selector_ClickWithBetaMarkerAppliesStyleLive;
-var
-  MarkerFile: string;
-begin
-  ClearIniKeys;
-  MarkerFile:= AppData.AppSysDir + BetaLiveSkinFile;
-  Assert.IsFalse(FileExists(MarkerFile), 'Precondition: the beta marker must not exist before the test - ' + MarkerFile);
-  LightCore.TextFile.StringToFile(MarkerFile, '');
-  try
-    WithoutMainForm(
-      procedure
-      var
-        Form: TfrmStyleDisk;
-        Done: Boolean;
-      begin
-        FormSkinsDisk.LoadLastStyle('');    { CurrentStyle := '' so the click below is a real change }
-        Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'Precondition: the run must start on the system style');
-
-        Form:= TfrmStyleDisk.Create(NIL);
-        try
-          Form.lBox.ItemIndex:= Form.lBox.Items.IndexOf(FStyleFile);
-          Assert.IsTrue(Form.lBox.ItemIndex >= 0, 'Precondition: the test style must be in the list');
-
-          Form.lBoxClick(Form);
-
-          Assert.AreEqual(FStyleFile, LightCore.INIFileQuick.ReadString(IniKeyStyle, ''), 'The beta path must still persist the choice to the INI');
-          Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'The click itself must not call SetStyle - a style hook of the main form can be on the call stack (BUG 5)');
-
-          { The skin waits for TApplication.Idle. A console runner has no message loop, so the test fires the idle event. }
-          Assert.IsTrue(Assigned(Application.OnIdle), 'The click must leave an idle handler that applies the skin');
-          Done:= TRUE;
-          Application.OnIdle(Application, Done);
-          Assert.AreEqual(FStyleName, TStyleManager.ActiveStyle.Name, 'With the beta marker the skin must be applied at the next idle of the application');
-        finally
-          FreeAndNil(Form);
-        end;
-      end);
-
-    CheckSynchronize;   { Runs the call that SetStyle queued on the way back to the Windows style }
-  finally
-    System.SysUtils.DeleteFile(MarkerFile);
-  end;
-  Assert.IsFalse(FileExists(MarkerFile), 'The beta marker must be removed, otherwise the no-live-apply test fails in the next run');
+  CheckSynchronize;   { Runs the call that SetStyle queued on the way back to the Windows style }
 end;
 
 
 procedure TTestFormSkinsDisk.Selector_ClosingSetsCaFree;
 var
-  Form: TfrmStyleDisk;
+  Form: TFormStyleDisk;
   Action: TCloseAction;
 begin
-  Form:= TfrmStyleDisk.Create(NIL);
+  Form:= TFormStyleDisk.Create(NIL);
   try
     Action:= caNone;
     Form.FormClose(Form, Action);
