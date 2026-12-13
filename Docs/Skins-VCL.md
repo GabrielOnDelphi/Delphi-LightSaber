@@ -242,7 +242,7 @@ The two `LastSkin` keys are **not** the same thing: `FormSkinsRes` still uses it
 | My transistors | `c:\Projects\Projects System\Project My transistors\SourceCode (dupe@)\FormMain.pas:224` (in `FormCreate`) |
 | QuickSilver JpgCompressor | `c:\Projects\Projects GRAPHICS\Project QuickSilver Viewer\module JpgCompressor\FormMain.pas:248` (in `FormPostInitialize` — the reason `FormSkinsRes` must stay guard-free) |
 
-Selector-only consumers (they show `TfrmStyleDisk.ShowAsModal` but do not call `LoadLastStyle` themselves): DnaBaser (`Routines.pas:43`), LearnAssist, Text unwrap, BioniX `MainForm.pas` / `FormSettings`, Template App Full `FormSettings.pas`.
+Selector-only consumers (they show `TfrmStyleDisk.ShowAsModal` but do not call `LoadLastStyle` themselves): DnaBaser (`Routines.pas:43`), LearnAssist, Text unwrap, BioniX `MainForm.pas` / `FormSettings`, `FrameVCL\FormSettingsBase.pas` (the base Settings form; Template App Full `FormSettings.pas` inherits from it).
 
 **Dead consumer, do not count it:** Power Email Extractor (`MainUnit.pas:258`, in `FormPostInitialize`) still links a `FormSkins.pas` from the LightSaber root — a unit that no longer exists. That project does not build against current LightSaber.
 
