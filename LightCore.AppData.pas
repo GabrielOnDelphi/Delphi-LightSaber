@@ -43,6 +43,9 @@ USES
    System.IOUtils, System.SysUtils,
    LightCore, LightCore.Types, LightCore.INIFile, LightCore.LogRam, LightCore.LogTypes;
 
+CONST
+  OpacityMin = 50;     // Lowest TAppDataCore.Opacity. Lower makes the windows hard to see, and 0 makes them invisible. Same as Spin.MinValue of spnOpacity in Demo\VCL\Template App 3 Full\FormSettings.dfm
+
 TYPE
   THintType = (htOff,                      // Turn off the embedded help system
                htTooltips,                 // Show help as tool-tips
@@ -157,7 +160,7 @@ TYPE
     class property AppName: string read getAppName;
     property HideHint: Integer read FHideHint write setHideHint;       // Hide hint after x ms. Does nothing here. The child class mush override this
     property HintType: THintType  read FHintType write setHintType;         // How the embedded help is shown: off, as tool-tips or in the status bar
-    property Opacity : Integer    read FOpacity  write setOpacity;          // Form opacity, 0..255 (255 = opaque). Shared with the VCL/FMX variant of AppData. Only stored here; the VCL TAppData overrides setOpacity to apply it to every open form
+    property Opacity : Integer    read FOpacity  write setOpacity;          // Form opacity, OpacityMin..255 (255 = opaque). The setter clamps the value. Shared with the VCL/FMX variant of AppData: both TAppData override setOpacity to apply it to every open form (FMX: on Windows only)
 
    {--------------------------------------------------------------------------------------------------
       App Control
@@ -216,7 +219,7 @@ VAR
 IMPLEMENTATION
 
 USES
-  LightCore.IO, LightCore.TextFile, LightCore.Platform;
+  System.Math, LightCore.IO, LightCore.TextFile, LightCore.Platform;
 
 {-------------------------------------------------------------------------------------------------------------
  Parameters
@@ -755,10 +758,11 @@ begin
 end;
 
 
-// Store form opacity. The VCL descendant overrides this to apply it to the open forms
+{ Store form opacity, clamped to OpacityMin..255. The value can come from a hand-edited or damaged INI file: 0 made every window invisible, and a value above 255 raised ERangeError in a Debug VCL build (TForm.AlphaBlendValue is a Byte).
+  The VCL and the FMX TAppData override this to apply it to the open forms. }
 procedure TAppDataCore.setOpacity(const Value: Integer);
 begin
-  FOpacity:= Value;
+  FOpacity:= EnsureRange(Value, OpacityMin, 255);
 end;
 
 
