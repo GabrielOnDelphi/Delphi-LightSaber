@@ -1,12 +1,12 @@
 This shows you how to use the LightSaber library.
 I use it as a template for all my applications.
 
-[Minimal]
-The Minimal example shows you what you can achieve with the minimal amount of code:
+[Micro] (folder Template App 1 Micro)
+The Micro example shows you what you can achieve with the minimal amount of code:
  * Automatically save GUI's state on program shutdown (form position on screen, checkbox state, etc)
  * Automatically restore GUI's state on program startup.
 
-[Simple]
+[Simple] (folder Template App 2 Simple)
 Additional to the above example, this example has only a few lines of extra code:
  * Proper code initialization (in FormPostInitialize instead of FormCreate)
  * Create a desktop shortcut for your application 
@@ -14,7 +14,7 @@ Additional to the above example, this example has only a few lines of extra code
  * Shows the BetaTesterMode capabilities
  * Show strings in the program's caption while still always showing the program's name and version.
  
-[Full] 
+[Full] (folder Template App 3 Full)
  Demonstrates even more of LightSaber's capabilities (but not even by far all):
  * Translate the GUI in multiple languages
  * Program news (Check website for news and display news) 
