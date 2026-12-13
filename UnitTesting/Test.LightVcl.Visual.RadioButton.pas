@@ -1,7 +1,7 @@
 unit Test.LightVcl.Visual.RadioButton;
 
 {=============================================================================================================
-   2026.12.12
+   2026.12.13
    Unit tests for LightVcl.Visual.RadioButton.pas
    Tests the TLightRadioButton component - an auto-resizing radio button.
    No form is shown.
@@ -45,8 +45,9 @@ type
     [Test]
     procedure TestLiveSkinChange_FormWithoutHandle;
 
+    { Custom skin: T147 - under a skin the radio button is painted with the CHECKBOX glyph, so the auto width must leave room for that glyph }
     [Test]
-    procedure ProbeT147_GlyphSizes;   { TEMPORARY T147 probe - remove }
+    procedure TestCustomSkin_AutoWidthFitsCheckboxGlyph;
   end;
 
 implementation
@@ -78,11 +79,13 @@ end;
 CONST
   { A skin whose radio glyph is 3 px wider than the one of the Windows style at 96 DPI (measured, T146) }
   TestSkinRelPath = 'Demo\VCL\Template App 3 Full\System\Skins\Light AmethystKamri.vsf';
+  { A skin whose radio glyph is 1 px narrower than its checkbox glyph at 96 DPI: 15 against 16 px (measured, T147) }
+  CyanDuskRelPath = 'Demo\VCL\Template App 3 Full\System\Skins\CyanDusk.vsf';
 
 
-{ Walks up from the EXE until it finds the test skin, so the test works whatever output folder the compiler used.
+{ Walks up from the EXE until it finds the skin, so the test works whatever output folder the compiler used.
   Also tries LightSaber\<path>, for a test EXE of another project under C:\Projects\. }
-function findTestSkin: string;
+function findSkin(const RelPath: string): string;
 var
   Folder: string;
   i: Integer;
@@ -90,10 +93,10 @@ begin
   Folder:= ExtractFilePath(ParamStr(0));
   for i:= 0 to 6 do
   begin
-    if FileExists(Folder + TestSkinRelPath)
-    then EXIT(Folder + TestSkinRelPath);
-    if FileExists(Folder + 'LightSaber\' + TestSkinRelPath)
-    then EXIT(Folder + 'LightSaber\' + TestSkinRelPath);
+    if FileExists(Folder + RelPath)
+    then EXIT(Folder + RelPath);
+    if FileExists(Folder + 'LightSaber\' + RelPath)
+    then EXIT(Folder + 'LightSaber\' + RelPath);
     Folder:= ExtractFilePath(ExcludeTrailingPathDelimiter(Folder));
     if Folder = '' then BREAK;
   end;
@@ -101,16 +104,16 @@ begin
 end;
 
 
-{ Makes the test skin the active VCL style.
+{ Makes the skin the active VCL style.
   A style that is already registered cannot be loaded a second time (LoadFromFile raises), so TrySetStyle comes first:
   the fixture of TLightCheckBox in the same EXE loads the same skin. }
-procedure activateTestSkin;
+procedure activateSkin(const RelPath: string);
 var
   FileName: string;
   Info: TStyleInfo;
 begin
-  FileName:= findTestSkin;
-  Assert.IsTrue(FileName <> '', 'Test asset not found: ' + TestSkinRelPath);
+  FileName:= findSkin(RelPath);
+  Assert.IsTrue(FileName <> '', 'Test asset not found: ' + RelPath);
   Assert.IsTrue(TStyleManager.IsValidStyle(FileName, Info), 'The test skin is not a valid .vsf: ' + FileName);
 
   if NOT TStyleManager.TrySetStyle(Info.Name, FALSE) then
@@ -119,6 +122,12 @@ begin
     TStyleManager.SetStyle(Info.Name);
   end;
   Assert.AreEqual(Info.Name, TStyleManager.ActiveStyle.Name, 'Precondition: the test skin must be the active style');
+end;
+
+
+procedure activateTestSkin;
+begin
+  activateSkin(TestSkinRelPath);
 end;
 
 
@@ -256,60 +265,52 @@ begin
 end;
 
 
-{ TEMPORARY T147 probe - remove }
-procedure TTestLightRadioButton.ProbeT147_GlyphSizes;
+{ Custom skin }
 
-  procedure probeActive;
-  const
-    DPIs: array[0..2] of Integer = (96, 144, 192);
-  var
-    DC: HDC;
-    S1, S2, S3, S4: TSize;
-    DPI: Integer;
-    St: TCustomStyleServices;
-  begin
-    St:= StyleServices;
-    DC:= CreateCompatibleDC(0);
-    try
-      for DPI in DPIs do
-      begin
-        St.GetElementSize(DC, St.GetElementDetails(tbCheckBoxCheckedNormal),     esActual, S1, DPI);
-        St.GetElementSize(DC, St.GetElementDetails(tbCheckBoxUncheckedNormal),   esActual, S2, DPI);
-        St.GetElementSize(DC, St.GetElementDetails(tbRadioButtonUncheckedNormal), esActual, S3, DPI);
-        St.GetElementSize(DC, St.GetElementDetails(tbRadioButtonCheckedNormal),  esActual, S4, DPI);
-        WriteLn('PROBE|', TStyleManager.ActiveStyle.Name, '|IsSystem=', St.IsSystemStyle, '|DPI=', DPI,
-                '|CheckChecked=', S1.cx, 'x', S1.cy, '|CheckUnchecked=', S2.cx, 'x', S2.cy,
-                '|RadioUnchecked=', S3.cx, 'x', S3.cy, '|RadioChecked=', S4.cx, 'x', S4.cy);
-      end;
-    finally
-      DeleteDC(DC);
-    end;
-  end;
-
+{ T147. Under a custom style TRadioButtonStyleHook paints with TCheckBoxStyleHook.Paint (Vcl.StdCtrls.pas:12060), which
+  draws the CHECKBOX glyph tbCheckBoxCheckedNormal (line 12093), starts the text 3 px after it (lines 12089, 12124)
+  and draws the focus rectangle 1 px wider than the text on each side (InflateRect, line 12145).
+  So the control needs: checkbox glyph + 3 + text width + 1.
+  The glyph width is asked from the style with the same call as Paint; the text width is measured on a canvas of our own.
+  96 DPI only: at 144 and 192 DPI the gap of the control grows with the DPI and hides the 1-2 px difference (C:\Projects\LightSaber\ToDo\Done\T147 - Radio glyph width under a skin\Findings.md). }
+procedure TTestLightRadioButton.TestCustomSkin_AutoWidthFitsCheckboxGlyph;
+CONST
+  Caption = 'Show this article on the front page';
+  PPI = 96;
 var
-  Folder: string;
-  SR: TSearchRec;
-  Info: TStyleInfo;
+  Radio: TRadioButton;
+  DC: HDC;
+  CheckSize, RadioSize: TSize;
+  BMP: TBitmap;
+  TextW, Need: Integer;
 begin
-  activateSystemStyle;
-  probeActive;
-  Folder:= ExtractFilePath(findTestSkin);
-  Assert.IsTrue(Folder <> '');
-  if FindFirst(Folder + '*.vsf', faAnyFile, SR) = 0 then
+  activateSkin(CyanDuskRelPath);
+
+  DC:= CreateCompatibleDC(0);
   try
-    repeat
-      Assert.IsTrue(TStyleManager.IsValidStyle(Folder + SR.Name, Info));
-      if NOT TStyleManager.TrySetStyle(Info.Name, FALSE) then
-      begin
-        TStyleManager.LoadFromFile(Folder + SR.Name);
-        TStyleManager.SetStyle(Info.Name);
-      end;
-      WriteLn('PROBE file: ', SR.Name);
-      probeActive;
-    until FindNext(SR) <> 0;
+    Assert.IsTrue(StyleServices.GetElementSize(DC, StyleServices.GetElementDetails(tbCheckBoxCheckedNormal), Rect(0, 0, 20, 20), esActual, CheckSize, PPI), 'Precondition: the skin must report the size of its checkbox glyph');
+    Assert.IsTrue(StyleServices.GetElementSize(DC, StyleServices.GetElementDetails(tbRadioButtonUncheckedNormal), esActual, RadioSize, PPI), 'Precondition: the skin must report the size of its radio glyph');
   finally
-    System.SysUtils.FindClose(SR);
+    DeleteDC(DC);
   end;
+  Assert.IsTrue(RadioSize.cx < CheckSize.cx, 'Precondition: under the test skin the radio glyph must be narrower than the checkbox glyph, or this test proves nothing');
+
+  FTestForm:= TForm.CreateNew(NIL);
+  Radio:= newAutoSizeRadio(Caption);
+  FTestForm.ScaleForPPI(PPI);
+  Assert.AreEqual(PPI, Radio.Font.PixelsPerInch, 'Precondition: the radio button must be at 96 PPI');
+
+  BMP:= TBitmap.Create;
+  try
+    BMP.Canvas.Font:= Radio.Font;
+    TextW:= BMP.Canvas.TextWidth(Radio.Caption);
+  finally
+    FreeAndNil(BMP);
+  end;
+  Need:= CheckSize.cx + 3 + TextW + 1;
+
+  Assert.IsTrue(Radio.Width >= Need,
+     'Under a skin the width is ' + IntToStr(Radio.Width) + ' px, but checkbox glyph ' + IntToStr(CheckSize.cx) + ' + 3 + text ' + IntToStr(TextW) + ' + 1 = ' + IntToStr(Need) + ' px');
 end;
 
 
