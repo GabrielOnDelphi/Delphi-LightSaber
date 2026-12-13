@@ -3,8 +3,9 @@ UNIT LightVcl.Visual.Splitter;
    2026.01
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
-    In acest custom component pot sa setez MinSize la zero
- Necesar pt DNA Baser
+   A copy of the VCL TSplitter whose MinSize defaults to 1 pixel instead of 30,
+   so a panel can be dragged almost closed. MinSize cannot be 0: its type is NaturalNumber (1..High(Integer)).
+   Needed by DNA Baser.
 =============================================================================================================}
 
 {$S-,W-,R-,H+,X+}

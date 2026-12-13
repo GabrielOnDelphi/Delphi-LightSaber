@@ -5,6 +5,9 @@ UNIT LightVcl.Visual.MsgDispatcher;
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
+  A notification bar: shows queued messages one by one, each for a time based on its word count,
+  with optional sound, a Mute and a Close button.
+
   See: What's the difference between CreateWnd and CreateWindowHandle?
   https://stackoverflow.com/questions/582903/whats-the-difference-between-createwnd-and-createwindowhandle
 =============================================================================================================}

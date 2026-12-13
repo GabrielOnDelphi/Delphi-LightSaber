@@ -5,14 +5,13 @@
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
-  TCubicSpinEdit � A SpinEdit with two extra labels
-      Sometimes we need to have some text in front or after the SpinEdit (number). For example: Maximum zoom: 20 %. For this we need to manually create three controls: a label, a SpinEdit and then another label and align them all in a TPanel. TCubicSpinEdit does it for you. Also, the control will automatically resize to fit the text in it.
-      ToDo: If the user deleted the value (not the editor is empty), OnLoseFocus, put the value back in the editor.
-
-
-  TCubicSpinEditSplit
+  TCubicSpinEdit
       Input validation:
-      Checks the value entered by the user. If the value is not in the Min/Max range, then the OnChange is NOT called. In the original control, this was called leaning to errors (since the input was invalid/not in range).
+      Checks the value entered by the user. If the value is not in the Min/Max range, the control turns orange and OnChange is NOT called. In the original control, OnChange was called, leading to errors (since the input was invalid/not in range).
+
+  TCubicSpinEditSplit - A SpinEdit with two extra labels
+      Sometimes we need to have some text in front or after the SpinEdit (number). For example: Maximum zoom: 20 %. For this we need to manually create three controls: a label, a SpinEdit and then another label and align them all in a TPanel. TCubicSpinEditSplit does it for you. Also, the control will automatically resize to fit the text in it.
+      ToDo: If the user deleted the value (not the editor is empty), OnLoseFocus, put the value back in the editor.
 
   Tester
       c:\Projects\Testers\Cubic VCL SpinEdits\Tester.dpr

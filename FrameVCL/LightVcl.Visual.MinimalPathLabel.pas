@@ -14,6 +14,7 @@
   For general text ellipsis, use LightVcl.Common.EllipsisText instead.
 
   If ShowFullTextAsHint is TRUE then the entire untruncated path will be shown in the Hint.
+  A hint of your own (written in the DFM or in code) is kept: the full path is shown on the line below it.
 
   Usage:
     MinimalPathLabel1.CaptionMin:= 'C:\Very\Long\Path\To\Some\File.txt';
@@ -32,6 +33,8 @@ TYPE
    private
     FFullCaption: string;
     FShowFull: Boolean;
+    FUserHint: string;   { The hint of the user (DFM or code), shown above the full path }
+    FAutoHint: string;   { The last hint that SetCaption wrote. A Hint different from it was set by the user }
     procedure SetCaption(Value: string);
     procedure UpdateMinimizedCaption;
    public
@@ -80,8 +83,18 @@ procedure TMinimalPathLabel.SetCaption(Value: string);
 begin
  FFullCaption:= Value;
  UpdateMinimizedCaption;
- if FShowFull
- then Hint:= Value;
+ { Not at design time: the IDE would save the built hint into the DFM, and the next load would show the path twice. }
+ if NOT FShowFull OR (csDesigning in ComponentState) then EXIT;
+
+ { The DFM streams Hint before CaptionMin, so a hint of the user is already in place here.
+   An older DFM stores Hint = CaptionMin (the IDE saved the hint written at design time): that copy is not a hint of the user. }
+ if Hint <> FAutoHint then FUserHint:= Hint;
+ if FUserHint = Value then FUserHint:= '';
+
+ if FUserHint = ''
+ then FAutoHint:= Value
+ else FAutoHint:= FUserHint + sLineBreak + Value;
+ Hint:= FAutoHint;
 end;
 
 

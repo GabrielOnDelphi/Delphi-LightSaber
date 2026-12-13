@@ -1,4 +1,4 @@
-object frmStyleDisk: TfrmStyleDisk
+object FormStyleDisk: TFormStyleDisk
   Left = 1104
   Top = 300
   AlphaBlend = True
@@ -51,6 +51,7 @@ object frmStyleDisk: TfrmStyleDisk
     Alignment = taCenter
     Caption = 'Hint: Registered users can download more skins from our web site'
     Layout = tlCenter
+    Visible = False
     WordWrap = True
   end
   object lBox: TListBox
@@ -79,13 +80,14 @@ object frmStyleDisk: TfrmStyleDisk
     Width = 326
     Height = 39
     Align = alBottom
+    BevelOuter = bvNone
     TabOrder = 2
     object btnOK: TButton
       AlignWithMargins = True
-      Left = 216
-      Top = 3
+      Left = 217
+      Top = 2
       Width = 107
-      Height = 33
+      Height = 35
       Hint = 
         'Save settings & close the window.'#13#10'Hint: You can also close the ' +
         'window with <Enter>'
@@ -101,10 +103,10 @@ object frmStyleDisk: TfrmStyleDisk
     end
     object btnSkinEditor: TButton
       AlignWithMargins = True
-      Left = 6
-      Top = 6
+      Left = 5
+      Top = 5
       Width = 91
-      Height = 27
+      Height = 29
       Hint = 
         'Do you feel creative?'#13#10'Use this skin editor to create your own s' +
         'kins. '#13#10'Feel free to share them with us. We will upload them on ' +
@@ -115,7 +117,7 @@ object frmStyleDisk: TfrmStyleDisk
       Margins.Right = 5
       Margins.Bottom = 5
       Align = alLeft
-      Caption = 'Create own'
+      Caption = 'Create skin'
       TabOrder = 1
       OnClick = btnStyleEditorClick
     end

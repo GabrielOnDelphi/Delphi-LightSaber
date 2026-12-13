@@ -21,8 +21,8 @@ UNIT LightVcl.Visual.CheckBox;
 
   Tester: c:\Projects\Testers\cubic VCL controls tester\
 
-  Limitations:
-    Glyph width is queried via StyleServices (system DPI), not per-monitor DPI.
+  HiDPI:
+    The glyph width is asked from StyleServices at Font.PixelsPerInch, but never taken below 13 px scaled to that DPI (GetSysCheckWidth).
 =============================================================================================================}
 
 INTERFACE
@@ -56,16 +56,16 @@ procedure Register;
 IMPLEMENTATION
 
 USES
-  Vcl.Themes;
+  System.Math, Vcl.Themes;
 
 const
   FALLBACK_GLYPH_WIDTH = 13;  // Classic (unthemed) checkbox glyph width at 96 DPI
   GLYPH_GAP            = 4;   // Gap between glyph and text
 
 
-{ Returns the checkbox glyph width for the given DPI, querying the current VCL style/theme.
+{ The glyph width the active VCL style/theme reports, querying the current VCL style/theme.
   Same approach used by VCL's own TCheckListBox (Vcl.CheckLst.pas). }
-function GetSysCheckWidth(DPI: Integer): Integer;
+function GetThemedCheckWidth(DPI: Integer): Integer;
 var
   DC: HDC;
   LSize: TSize;
@@ -90,6 +90,16 @@ begin
 
   { Final fallback for classic (unthemed) Windows }
   Result:= MulDiv(FALLBACK_GLYPH_WIDTH, DPI, 96);
+end;
+
+
+{ Returns the checkbox glyph width for the given DPI.
+  Never less than the classic glyph scaled to DPI: on a 96 PPI system the theme answered 13 px at 144 and at 192 PPI too
+  (measured with ScaleForPPI, T102), so the caption was cut by 6 and 10 px.
+  Why the theme answers so: [UNVERIFIED] GetThemePartSize may size the part for the memory DC, which has the system DPI. }
+function GetSysCheckWidth(DPI: Integer): Integer;
+begin
+  Result:= Max(GetThemedCheckWidth(DPI), MulDiv(FALLBACK_GLYPH_WIDTH, DPI, 96));
 end;
 
 

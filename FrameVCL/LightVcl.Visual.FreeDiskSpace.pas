@@ -7,6 +7,9 @@ UNIT LightVcl.Visual.FreeDiskSpace;
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
 
+  A scroll box that shows a bar with the free space of each drive.
+  Move the mouse over a bar to see the free GB.
+
   Note:
      Don't set 'Parent:= Owner' in constructor.
      http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create

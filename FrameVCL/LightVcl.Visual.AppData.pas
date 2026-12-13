@@ -142,6 +142,7 @@ TYPE
     FFormLog: TfrmRamLog;       // Create the Log form globally (to be used by the entire Application).
     CopyDataID: DWORD;          // For SingleInstance. This is a unique message ID for our applications. Used when we send the command line to the first running instance via WM_COPYDATA
     procedure setGuiProperties(Form: TForm);
+    procedure applyOpacity(Form: TForm);
     procedure setFont(aFont: TFont);
     function getGlobalLog: TfrmRamLog;
 
@@ -151,6 +152,7 @@ TYPE
   protected
     procedure setHintType(const aHintType: THintType); override;
     procedure setHideHint(const Value: Integer); override;
+    procedure setOpacity(const Value: Integer); override;
     function  mainWindowHook(VAR Msg: TMessage): Boolean;   // Saves every form when Windows tells the application window that the session ends. Protected, not private: a unit test calls it through a descendant class, because a console test runner has no application window.
 
     // Installer
@@ -444,7 +446,7 @@ begin
       then TLightForm(Reference).LoadForm; // Load the font
     end;
 
-  // Font
+  // Font, opacity
   SetGuiProperties(TForm(Reference));
 
   // Ignore Application.ShowMainForm if "StartMinim" is active
@@ -516,7 +518,7 @@ begin
     end;
 
   // Font, snap, alpha
-  SetGuiProperties(TForm(Reference));
+  setGuiProperties(TForm(Reference));
 
   // Load form settings/position
   if TForm(Reference) is TLightForm then
@@ -846,9 +848,25 @@ begin
   if LightCore.WinVersion.IsWindows8Up
   then Form.SnapBuffer:= 4;
 
-  // Form transparency
-  Form.AlphaBlendValue := Opacity;
-  Form.AlphaBlend:= Opacity< 255;
+  applyOpacity(Form);
+end;
+
+
+procedure TAppData.applyOpacity(Form: TForm);
+begin
+  Form.AlphaBlendValue:= Opacity;
+  Form.AlphaBlend:= Opacity < 255;
+end;
+
+
+{ Apply the new opacity to all existing forms. Future forms get it in setGuiProperties.
+  The splash screen (FormSplashScreen.pas) is skipped: its timer fades it in and out through AlphaBlendValue. It is recognized by its name, which FormSplashScreen.pas asserts. }
+procedure TAppData.setOpacity(const Value: Integer);
+begin
+  inherited;
+  for VAR i:= 0 to Screen.FormCount - 1 DO
+    if Screen.Forms[i].Name <> 'frmSplash'
+    then applyOpacity(Screen.Forms[i]);
 end;
 
 

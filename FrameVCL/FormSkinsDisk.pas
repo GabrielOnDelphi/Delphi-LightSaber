@@ -26,7 +26,7 @@ USES
   LightVcl.Visual.AppDataForm;
 
 TYPE
-  TfrmStyleDisk = class(TLightForm)
+  TFormStyleDisk = class(TLightForm)
     lBox: TListBox;
     lblTop: TLabel;
     pnlBottom: TPanel;
@@ -192,9 +192,9 @@ end;
    SHOW FORM
 -----------------------------------------------------------------------------------------------------------------------}
 
-class procedure TfrmStyleDisk.ShowAsModal;
+class procedure TFormStyleDisk.ShowAsModal;
 begin
-  AppData.CreateFormModal(TfrmStyleDisk);
+  AppData.CreateFormModal(TFormStyleDisk);
 end;
 
 
@@ -204,20 +204,20 @@ end;
    FORM LIFECYCLE
 -----------------------------------------------------------------------------------------------------------------------}
 
-procedure TfrmStyleDisk.FormCreate(Sender: TObject);
+procedure TFormStyleDisk.FormCreate(Sender: TObject);
 begin
   PopulateStyles;
   lblTop.Hint:= 'Style files are located in ' + GetStyleDir;
 end;
 
 
-procedure TfrmStyleDisk.FormClose(Sender: TObject; var Action: TCloseAction);
+procedure TFormStyleDisk.FormClose(Sender: TObject; var Action: TCloseAction);
 begin
   Action:= TCloseAction.caFree;
 end;
 
 
-procedure TfrmStyleDisk.FormPreRelease;
+procedure TFormStyleDisk.FormPreRelease;
 begin
   inherited;
 
@@ -227,14 +227,14 @@ begin
 end;
 
 
-procedure TfrmStyleDisk.btnOKClick(Sender: TObject);
+procedure TFormStyleDisk.btnOKClick(Sender: TObject);
 begin
   Close;
 end;
 
 
 { Closes form on Enter or Escape key }
-procedure TfrmStyleDisk.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+procedure TFormStyleDisk.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   if (Key = vkEscape) or (Key = vkReturn) then Close;
 end;
@@ -246,14 +246,14 @@ end;
 -----------------------------------------------------------------------------------------------------------------------}
 
 { Clicking the label refreshes the style list }
-procedure TfrmStyleDisk.lblTopClick(Sender: TObject);
+procedure TFormStyleDisk.lblTopClick(Sender: TObject);
 begin
   PopulateStyles;
 end;
 
 
 { Fills the listbox with available styles from the styles directory }
-procedure TfrmStyleDisk.PopulateStyles;
+procedure TFormStyleDisk.PopulateStyles;
 var
   s, FullFileName: string;
 begin
@@ -351,7 +351,7 @@ end;
 
 
 { Beta testers only (the BetaLiveSkinFile marker). SetStyle is not called here: TSkinApplier calls it when no modal form is open. }
-procedure TfrmStyleDisk.applyStyleLive(const DiskShortName: string);
+procedure TFormStyleDisk.applyStyleLive(const DiskShortName: string);
 begin
   skinApplier.Schedule(DiskShortName);
   MesajGeneric('Beta tester mode: the new skin is applied without a restart, as soon as every dialog window is closed.');
@@ -362,7 +362,7 @@ end;
   style hook of the main form under the menu code that opened the dialog (BUG 5 in Docs\Skins-VCL.md).
   Beta testers get the skin without a restart, later (applyStyleLive).
   A file that is not a valid style is never saved: the current skin stays the one used at the next start. }
-procedure TfrmStyleDisk.lBoxClick(Sender: TObject);
+procedure TFormStyleDisk.lBoxClick(Sender: TObject);
 VAR NewStyleName: string;
 begin
   if lBox.ItemIndex < 0 then EXIT;
@@ -393,7 +393,7 @@ end;
 
 
 { Opens local style editor if available, otherwise opens web-based designer }
-procedure TfrmStyleDisk.btnStyleEditorClick(Sender: TObject);
+procedure TFormStyleDisk.btnStyleEditorClick(Sender: TObject);
 begin
   if FileExists(Appdata.AppSysDir + 'StyleDesigner.exe')
   then ExecuteFile(Appdata.AppSysDir + 'StyleDesigner.exe')

@@ -98,7 +98,7 @@ TYPE
     procedure RunPostInitialize;
     procedure returnBorrowedControls;
   protected
-    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception) — prevents double-save on shutdown. FormPreRelease's contract (see its declaration comment) is to observe this as FALSE during its own call, so descendants can gate one-time cleanup on "if NOT FFormSaved then ..." (see Demo\VCL\Template App Full\FormMain.FormPreRelease). Such a gate is one-time only while the save works: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. }
+    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception) — prevents double-save on shutdown. FFormSaved is always FALSE while FormPreRelease runs, so it cannot gate one-time cleanup there: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. So an override of FormPreRelease only saves; it frees its objects in Destroy. }
     FSavingInProgress: Boolean; { TRUE while saveBeforeExit works — separate reentrancy guard so a second Close arriving while FormPreRelease/SaveForm pump messages (e.g. a confirmation dialog) cannot re-enter and run FormPreRelease twice. Cannot reuse FFormSaved for this: it must stay FALSE until FormPreRelease returns (see above). }
     FSaveFailed: Boolean;       { TRUE after FormPreRelease or SaveForm raised. The automatic calls (SaveAllForms, DoDestroy) then do not try again, so a save that keeps failing cannot raise inside a destructor. A close of the user (CloseQuery) clears it and tries again. }
     procedure Loaded; override;
@@ -122,7 +122,7 @@ TYPE
 
     procedure SchedulePostInitialize;        // Queue FormPostInitialize to run once the message loop is pumping. Called by TAppData.CreateMainForm. See the implementation for why this is NOT a posted window message.
     procedure FormPostInitialize; virtual;   // Takes place after the form was fully created
-    procedure FormPreRelease; virtual;       // Takes place before the form is destroyed. It is guaranteed to be called exactly once, unless it or SaveForm raises: then the next close of the user calls it again.
+    procedure FormPreRelease; virtual;       // Takes place before the form is destroyed. Called once, unless it or SaveForm raises: then the next close of the user calls it again. So an override only saves here and frees its objects in Destroy.
     procedure saveBeforeExit;                // Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization (in Vcl.Forms' finalization).
 
     procedure LoadForm; virtual;
@@ -495,7 +495,7 @@ end;
    When this form's OnDestroy frees the other form, the control dies while it still sits on this form, and ActiveControl may still point into it.
    During destruction this form is csDestroying, and TCustomForm.DefocusControl exits at once in that state (Vcl.Forms.pas), so nobody clears ActiveControl.
    A tab sheet destroyed later calls TPageControl.ChangeActivePage, which reads ActiveControl and calls ContainsControl on it (Vcl.ComCtrls.pas): an access violation on a freed object.
-   Details: C:\Projects\.claude\DelphiQuirks.md, section "A control borrowed from another form must go back before that form is freed".
+   Details: c:\Delphi KB\DelphiQuirks.md, section "A control borrowed from another form must go back before that form is freed".
 -----------------------------------------------------------------------------------------------------------------------}
 procedure TLightForm.BorrowControl(Control: TControl; NewParent: TWinControl);
 VAR
@@ -615,7 +615,7 @@ end;
 { Called once, when FFormSaved = False. Called again, at the next close of the user, only after it or SaveForm raised (see saveBeforeExit) }
 procedure TLightForm.FormPreRelease;
 begin
-  // Give user a chance to call its own finalization code (guaranteed once)
+  // A descendant saves its own data here. Not guaranteed once: after a failed SaveForm the next close runs it again, so free objects in Destroy, not here.
 end;
 
 

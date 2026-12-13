@@ -11,14 +11,18 @@ UNIT FormUpdaterNotifier;
    Do not localize it for a specific program!
 
    How to use it:
-       Create the form with ShowUpdater(False);
-       Call
-         TUpdater.CheckForNewsNow;
-         TUpdater.CheckForNewsTry;
-         TUpdater.CheckForNewsDelay(Seconds);  // automatically check for news 9 seconds after program startup
+       1. At startup, create the global Updater (ciUpdater.pas) and start the timed check:
+            Updater:= TUpdater.Create(UpdaterDemoURL);
+            Updater.URLDownload:= AppData.ProductHome;
+            Updater.CheckForNews;      // Checks after Updater.Delay seconds, only if Updater.When allows it
+          Or in one call: TUpdater.InitAndCheck(NewsURL, ProductURL, OnConnectError).
+       2. Open this form from a menu: AppData.CreateFormModal(TFrmUpdater).
+          While it is open, it takes over the five Updater events; FormDestroy gives the host's handlers back.
 
    Note:
-        You don't have to manually created this form. The TUpdater object will create the form for you if there are new, or if there is a connection error.
+        TUpdater never creates this form.
+        A startup check without OnHasNews/OnConnectError handlers shows nothing on screen.
+        To show the news at startup, the host assigns Updater.OnHasNews and opens this form there.
 
    See "ciUpdater.pas" for details.
 -------------------------------------------------------------------------------------------------------------}
@@ -242,7 +246,7 @@ begin
  PageCtrl.ActivePage:= tabNews;
 
  Log.Clear;
- Log.AddVerb('CheckForNews Today');
+ Log.AddVerb('CheckForNews, When = cwHours, Delay = 1 s');
 
  Updater.Delay:= 1; { 1 seconds delay }
  Updater.When:= cwHours;
@@ -279,7 +283,7 @@ end;
 procedure TFrmUpdater.btnCheckDelayClick(Sender: TObject);
 begin
  Log.Clear;
- Log.AddInfo('CheckForNews Delay: 3sec');
+ Log.AddInfo('CheckForNews, When = cwStartUp, Delay = 1 s');
  PageCtrl.ActivePage:= tabNews;
 
  Updater.Delay:= 1; { 1 seconds delay }

@@ -55,16 +55,16 @@ procedure Register;
 IMPLEMENTATION
 
 USES
-  Vcl.Themes;
+  System.Math, Vcl.Themes;
 
 const
   FALLBACK_GLYPH_WIDTH = 13;  // Classic (unthemed) radio button glyph width at 96 DPI
   GLYPH_GAP            = 4;   // Gap between glyph and text
 
 
-{ Returns the radio button glyph width for the given DPI, querying the current VCL style/theme.
+{ The radio button glyph width the active VCL style/theme reports, querying the current VCL style/theme.
   Same approach used by VCL's own TCheckListBox (Vcl.CheckLst.pas). }
-function GetSysRadioWidth(DPI: Integer): Integer;
+function GetThemedRadioWidth(DPI: Integer): Integer;
 var
   DC: HDC;
   LSize: TSize;
@@ -89,6 +89,16 @@ begin
 
   { Final fallback for classic (unthemed) Windows }
   Result:= MulDiv(FALLBACK_GLYPH_WIDTH, DPI, 96);
+end;
+
+
+{ Returns the radio button glyph width for the given DPI.
+  Never less than the classic glyph scaled to DPI: on a 96 PPI system the theme answered 13 px at 144 and at 192 PPI too
+  (measured with ScaleForPPI, T102b), so the caption was cut by 6 and 10 px. Same fix as GetSysCheckWidth in LightVcl.Visual.CheckBox.pas.
+  Why the theme answers so: [UNVERIFIED] GetThemePartSize may size the part for the memory DC, which has the system DPI. }
+function GetSysRadioWidth(DPI: Integer): Integer;
+begin
+  Result:= Max(GetThemedRadioWidth(DPI), MulDiv(FALLBACK_GLYPH_WIDTH, DPI, 96));
 end;
 
 

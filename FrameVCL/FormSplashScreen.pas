@@ -95,7 +95,7 @@ begin
 
   { Form name must not change - other forms check for it to skip opacity changes }
   Assert(frmSplash.Name = 'frmSplash',
-    'Do not change form name - TfrmSettings.spnOpacityChange depends on it!');
+    'Do not change form name - TAppData.setOpacity depends on it!');
 
   { Load the splash image }
   try

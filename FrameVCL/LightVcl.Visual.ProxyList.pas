@@ -7,7 +7,8 @@ UNIT LightVcl.Visual.ProxyList;
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
 
-  Features:
+  A ready-made group box where the user chooses the connection type (direct, gateway or proxy list)
+  and edits and saves the proxy list.
 
   How to use it:
     Initialize like this: frameProxy.LoadProxyFile(AppData.AppDataFolder+ 'ProxyList.txt');

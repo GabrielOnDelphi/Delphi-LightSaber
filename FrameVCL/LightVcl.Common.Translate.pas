@@ -1,7 +1,7 @@
 unit LightVcl.Common.Translate;
 
 {=============================================================================================================
-   2026.11.02
+   2026.12.12
    www.GabrielMoraru.com
 
 --------------------------------------------------------------------------------------------------------------
@@ -191,8 +191,8 @@ TYPE
     LastLanguage: string;           // Used to skip translating a form when it is already in the chosen language.  THIS IS A SHORT NAME
     FOnTranslationLoaded: TNotifyEvent;
     FAppData: TAppDataCore;
-    procedure WriteComponent(Component: TComponent; CONST Section: string; Ini: TMemIniFile);
-    procedure ReadComponent (Component: TComponent; CONST Section: string; Ini: TMemIniFile);
+    procedure WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
+    procedure ReadComponent (Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
     procedure WriteProperty (Component: TComponent; CONST ParentName, PropertyType, Section: string; Ini: TMemIniFile);
     procedure ReadProperty  (Component: TComponent; CONST ParentName, PropertyType, Section: string; Ini: TMemIniFile);
 
@@ -375,11 +375,11 @@ begin
   VAR IniContainer:= TMemIniFile.Create(CurLanguage);
   TRY
     Section:= Form.Name;   // Name of the form that hosts all the controls
-    ReadComponent(Form, Section, IniContainer);   // Read form's own properties
+    ReadComponent(Form, '', Section, IniContainer);   // Read form's own properties
 
     // Enumerate children of container
     for i:= 0 to Form.ComponentCount-1 do
-       ReadComponent(Form.Components[i], Section, IniContainer);
+       ReadComponent(Form.Components[i], '', Section, IniContainer);
   FINALLY
     FreeAndNil(IniContainer);
   END;
@@ -427,11 +427,11 @@ begin
   then EXIT;
 
   Section:= Form.Name;    // Name of the form that hosts all the controls
-  WriteComponent(Form, Section, Ini);    // Write form's own properties
+  WriteComponent(Form, '', Section, Ini);    // Write form's own properties
 
   // Enumerate children of container
   for i:= 0 to Form.ComponentCount-1 do
-     WriteComponent(Form.Components[i], Section, Ini);
+     WriteComponent(Form.Components[i], '', Section, Ini);
 
   Ini.UpdateFile;
 end;
@@ -445,12 +445,29 @@ end;
    Load translation from INI for the specified component
 ------------------------------------------------------------------------------}
 
-{ Read translation for this component from INI file }
-procedure TTranslator.ReadComponent(Component: TComponent; CONST Section: string; Ini: TMemIniFile);
+{ Join the name of a frame to the names of the frames that hold it: 'fraOuter.fraInner' }
+function joinParent(CONST ParentName, Name: string): string;
+begin
+  if ParentName = ''
+  then Result:= Name
+  else Result:= ParentName+ '.'+ Name;
+end;
+
+
+{ Read translation for this component from INI file.
+  ParentName is empty for a component owned by the form.
+  A control dropped on a TFrame is owned by the frame, not by the form, so it is not in Form.Components:
+  the frame passes its own name as ParentName, and the key becomes FrameName.ControlName.Property, in the section of the form. }
+procedure TTranslator.ReadComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
 VAR
    HasAct: Boolean;
+   i: Integer;
 begin
   if Component.Tag = DontTranslate then EXIT;
+
+  if Component is TCustomFrame then
+    for i:= 0 to Component.ComponentCount-1 do
+      ReadComponent(Component.Components[i], joinParent(ParentName, Component.Name), Section, Ini);
 
   // If an action is assigned, then we don't read this control. We let the action to set its caption/hint.
   HasAct:= LightVcl.Common.VclUtils.HasAction(Component);
@@ -458,27 +475,32 @@ begin
   if NOT HasAct
   OR (HasAct AND ParseCtrlsWithAction) then
    begin
-    ReadProperty(Component, '', 'Hint',     Section, Ini);
-    ReadProperty(Component, '', 'TextHint', Section, Ini);
-    ReadProperty(Component, '', 'Caption1', Section, Ini);   { The two label texts of a TCubicSpinEditSplit, found by property name, so this unit does not name the class }
-    ReadProperty(Component, '', 'Caption2', Section, Ini);
+    ReadProperty(Component, ParentName, 'Hint',     Section, Ini);
+    ReadProperty(Component, ParentName, 'TextHint', Section, Ini);
+    ReadProperty(Component, ParentName, 'Caption1', Section, Ini);   { The two label texts of a TCubicSpinEditSplit, found by property name, so this unit does not name the class }
+    ReadProperty(Component, ParentName, 'Caption2', Section, Ini);
 
     // Translate Caption for controls, but not for TForm (form title bar may contain version info etc.)
     if NOT Component.InheritsFrom(TCustomForm)
-    then ReadProperty(Component, '', 'Caption', Section, Ini);
+    then ReadProperty(Component, ParentName, 'Caption', Section, Ini);
 
     if Component.InheritsFrom(TLabeledEdit)
-    then ReadProperty(TLabeledEdit(Component).EditLabel, Component.Name, 'Caption', Section, Ini);
+    then ReadProperty(TLabeledEdit(Component).EditLabel, joinParent(ParentName, Component.Name), 'Caption', Section, Ini);
    end;
 end;
 
 
-{ Write the text (caption, hint, etc) of this component to INI file }
-procedure TTranslator.WriteComponent(Component: TComponent; CONST Section: string; Ini: TMemIniFile);
+{ Write the text (caption, hint, etc) of this component to INI file. ParentName: see ReadComponent }
+procedure TTranslator.WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
 VAR
    HasAct: boolean;
+   i: Integer;
 begin
  if Component.Tag = DontTranslate then EXIT;
+
+  if Component is TCustomFrame then
+    for i:= 0 to Component.ComponentCount-1 do
+      WriteComponent(Component.Components[i], joinParent(ParentName, Component.Name), Section, Ini);
 
   // If an action is assigned, then we don't write this control. We let the action to set the control's caption/hint.
   HasAct:= LightVcl.Common.VclUtils.HasAction(Component);
@@ -488,18 +510,18 @@ begin
    begin
     {Note: We don't write here TEdit.Text. Maybe we should? The idea is that in most cases, this text will be filled by the program at run time }
 
-    WriteProperty(Component, '', 'Hint'    , Section, Ini);
-    WriteProperty(Component, '', 'TextHint', Section, Ini);
-    WriteProperty(Component, '', 'Caption1', Section, Ini);  { The two label texts of a TCubicSpinEditSplit }
-    WriteProperty(Component, '', 'Caption2', Section, Ini);
+    WriteProperty(Component, ParentName, 'Hint'    , Section, Ini);
+    WriteProperty(Component, ParentName, 'TextHint', Section, Ini);
+    WriteProperty(Component, ParentName, 'Caption1', Section, Ini);  { The two label texts of a TCubicSpinEditSplit }
+    WriteProperty(Component, ParentName, 'Caption2', Section, Ini);
 
     // Save Caption for controls, but not for TForm (form title bar may contain version info etc.)
     if NOT Component.InheritsFrom(TCustomForm)
-    then WriteProperty(Component, '', 'Caption', Section, Ini);
+    then WriteProperty(Component, ParentName, 'Caption', Section, Ini);
 
     { Composite controls }
     if Component.InheritsFrom(TLabeledEdit)
-    then WriteProperty(TLabeledEdit(Component).EditLabel, Component.Name, 'Caption', Section, Ini);
+    then WriteProperty(TLabeledEdit(Component).EditLabel, joinParent(ParentName, Component.Name), 'Caption', Section, Ini);
    end;
 end;
 

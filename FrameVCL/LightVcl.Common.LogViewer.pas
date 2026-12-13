@@ -39,7 +39,7 @@ INTERFACE
 
 USES
    Winapi.Windows,
-   System.Classes, System.SysUtils,
+   System.Classes, System.SysUtils, System.UITypes,
    Vcl.Graphics, Vcl.Controls, Vcl.StdCtrls, Vcl.Forms, Vcl.Grids, Vcl.ExtCtrls, VCL.ComCtrls,
    LightCore.LogRam, LightCore.LogTypes, LightCore.LogLinesAbstract;
 
@@ -559,8 +559,10 @@ begin
   else
     s:= FlattenLineBreaks(CurLine.Msg);
 
-  { Draw with verbosity-based color }
+  { Draw with verbosity-based color. The grid resets Canvas.Font to its own Font before each cell (TCustomGrid.Paint) }
   FGrid.Canvas.Font.Color:= Verbosity2Color(CurLine.Level, NOT IsLightStyleColor(clWindow));
+  if CurLine.Bold
+  then FGrid.Canvas.Font.Style:= FGrid.Canvas.Font.Style + [fsBold];
   FGrid.Canvas.TextRect(ARect, ARect.Left + 5, ARect.Top + 2, s);
 end;
 

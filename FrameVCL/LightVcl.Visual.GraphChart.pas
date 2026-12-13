@@ -3,6 +3,8 @@ UNIT LightVcl.Visual.GraphChart;
 {--------------------------------------------------------------------------------------------------
    2026.01.31
 
+   TFastQChart - a fast chart drawn on a TImage: plots one or more data series as dots, lines, bars or whiskers.
+
    How to use it:
      Create serie (or more) with CreateSerie
      Assign data points to each serie. The matrix must be indexed in 0 (the first data point should be at index 0) no matter if the axis was indexed in 0 or 1.

@@ -10,7 +10,7 @@ UNIT FormUniversalEula;
    The license text can be loaded from an external file or uses the built-in default text.
 
    USAGE:
-     Call ShowEulaModal to display the EULA dialog.
+     Call TfrmEULA.ShowAsModal to display the EULA dialog.
      The form stays on top and must be acknowledged before continuing.
 
    EXTERNAL EULA FILE:

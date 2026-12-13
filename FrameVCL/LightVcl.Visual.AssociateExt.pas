@@ -7,6 +7,9 @@ UNIT LightVcl.Visual.AssociateExt;
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
 
+  A ready-made group box with buttons that associate the application with a file extension (FileType)
+  or remove the association, for the current user or for all users.
+
   http://stackoverflow.com/questions/23316113/control-has-no-parrent-window-error
   http://edn.embarcadero.com/article/20569
 

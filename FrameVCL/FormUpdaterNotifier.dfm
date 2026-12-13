@@ -275,7 +275,7 @@ object FrmUpdater: TFrmUpdater
           Width = 197
           Height = 29
           Align = alTop
-          Caption = 'CheckForNewsDelay(3)'
+          Caption = 'CheckForNews (cwStartUp)'
           TabOrder = 2
           OnClick = btnCheckDelayClick
         end
@@ -286,7 +286,7 @@ object FrmUpdater: TFrmUpdater
           Width = 197
           Height = 29
           Align = alTop
-          Caption = 'CheckForNewsToday'
+          Caption = 'CheckForNews (cwHours)'
           TabOrder = 3
           OnClick = btnCheckTodayClick
         end
