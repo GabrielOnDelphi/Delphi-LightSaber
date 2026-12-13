@@ -17,6 +17,7 @@ Original components by Troels Jakobsen (freeware, 2006), with portions by Jouni 
 - Dropped the Windows NT code paths and the pre-Unicode Delphi conditionals.
 - `MinimizeToTray` no longer needs an `OnMinimizeToTray` handler. Before, only the taskbar route worked without one, while the form's own minimize button fell through to a plain Windows minimize. Note for existing users: with `MinimizeToTray = True` and no handler, that minimize button is now swallowed, so `Application.OnMinimize` no longer fires on that route.
 - New `FocusFormOnShow` (public, deliberately not published). `True`, the default, is the old behaviour — the component calls `SetForegroundWindow` when the owner form is shown. Set it to `False` when your application must appear on screen without taking the keyboard focus away from the user.
+- The component never pulls a form that carries `WS_EX_NOACTIVATE` to the foreground. Microsoft says such a window "should not be activated through programmatic access" ([extended window styles](https://learn.microsoft.com/en-us/windows/win32/winmsg/extended-window-styles)).
 - New `PutIconOnlyInTask` and `PutIconOnlyInTray`.
 - **Breaking change, 09.2026:** `ShowBalloonHint` and `ShowBalloonHintUnicode` lost their last parameter, `TimeoutSecs`. Windows has ignored `NOTIFYICONDATA.uTimeout` since Vista — the balloon now stays up for as long as the system accessibility settings say — so the parameter did nothing at all. Delete the last argument from your calls; there is no replacement.
 
