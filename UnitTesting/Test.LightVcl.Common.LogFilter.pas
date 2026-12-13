@@ -65,7 +65,7 @@ begin
 end;
 
 
-{ With a window handle, CreateWnd wires OnChange and writes the first caption ("Verbosity: Info").
+{ The constructor wires OnChange and writes the first caption ("Verbosity: Info"); creating the window must keep both.
   Moving the trackbar with no Log attached must still show the new level in the label. }
 procedure TTestVclLogVerbFilter.TestTrackBarChange_NoLog_UpdatesLabel;
 VAR Filter: TLogVerbFilter;
@@ -74,7 +74,7 @@ begin
   Filter.Parent:= FForm;
   Filter.HandleNeeded;
   Assert.IsNull(Filter.Log, 'No Log attached');
-  Assert.AreEqual('Verbosity: Info', FindVerboLabel(Filter).Caption, 'Caption written by CreateWnd');
+  Assert.AreEqual('Verbosity: Info', FindVerboLabel(Filter).Caption, 'Caption written by the constructor');
 
   Filter.Verbosity:= lvErrors;             { Fires OnChange = TrackBarChange }
   Filter.TrackBarChange(NIL);
@@ -83,7 +83,7 @@ begin
 end;
 
 
-{ Without a window handle there is no OnChange; a direct call must still update the label. }
+{ Without a window handle, a direct call must still update the label. }
 procedure TTestVclLogVerbFilter.TestTrackBarChange_NoLog_NoHandle_UpdatesLabel;
 VAR Filter: TLogVerbFilter;
 begin
