@@ -20,7 +20,7 @@
 INTERFACE
 
 USES
-  Winapi.Messages, System.SysUtils, System.Classes, Vcl.Samples.Spin, Vcl.Controls, Vcl.StdCtrls, vcl.Graphics, Vcl.ExtCtrls;
+  Winapi.Messages, System.SysUtils, System.Classes, System.Types, Vcl.Samples.Spin, Vcl.Controls, Vcl.StdCtrls, vcl.Graphics, Vcl.ExtCtrls;
 
 
 TYPE
@@ -43,6 +43,7 @@ TYPE
     function  getCaption2: string;
     procedure SetWidth;
   protected
+    procedure AlignControls(AControl: TControl; var Rect: TRect); override;
     procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
     procedure CreateWnd; override;
     procedure CreateWindowHandle(const Params: TCreateParams); override;
@@ -219,6 +220,19 @@ begin
   Height:= FSpin.Height;
 
   SetWidth;
+end;
+
+
+{ TSpinEdit.WMSize never lets the spin edit get shorter than its font needs (Vcl.Samples.Spin.pas:528-537), so alLeft cannot squeeze it into a short panel.
+  Windows clips a child window to its parent, so a panel shorter than the spin edit cuts the bottom of the spin edit: the panel grows instead.
+  Its own height comes from the DFM or from the constructor (22), and Segoe UI 9 at 96 DPI needs 24. }
+procedure TCubicSpinEditSplit.AlignControls(AControl: TControl; var Rect: TRect);
+begin
+  inherited AlignControls(AControl, Rect);
+
+  if (FSpin <> NIL)
+  AND (FSpin.Top + FSpin.Height > ClientHeight)
+  then Height:= Height + (FSpin.Top + FSpin.Height - ClientHeight);
 end;
 
 
