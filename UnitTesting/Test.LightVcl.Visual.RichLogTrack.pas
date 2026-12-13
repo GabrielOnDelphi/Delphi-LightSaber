@@ -188,7 +188,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   Assert.IsNotNull(Trackbar.TrackBar, 'Should have internal TrackBar component');
   Assert.AreSame(TObject(Trackbar), TObject(Trackbar.TrackBar.Parent), 'The trackbar must sit on the panel');
@@ -211,7 +211,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   HasLabel:= FALSE;
   for i:= 0 to Trackbar.ControlCount - 1 do
@@ -313,7 +313,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   Assert.AreEqual(Ord(lvrErrors), Trackbar.TrackBar.Max, 'TrackBar.Max should be Ord(lvrErrors)');
 end;
@@ -326,7 +326,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   Assert.AreEqual(Ord(lvrInfos), Trackbar.TrackBar.Position, 'TrackBar.Position should default to lvrInfos');
 end;
@@ -341,7 +341,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   { Move the inner trackbar directly, away from DefaultVerbosity (lvrInfos), and read Verbosity back }
   Trackbar.TrackBar.Position:= Ord(lvrErrors);
@@ -359,7 +359,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   Trackbar.Verbosity:= lvrVerbose;
   Assert.AreEqual(lvrVerbose, Trackbar.Verbosity, 'Should be able to set lvrVerbose');
@@ -382,7 +382,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   RichLog:= TRichLog.Create(FTestForm);
   RichLog.Parent:= FTestForm;
@@ -402,7 +402,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   RichLog:= TRichLog.Create(FTestForm);
   RichLog.Parent:= FTestForm;
@@ -427,7 +427,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   RichLog:= TRichLog.Create(FTestForm);
   RichLog.Parent:= FTestForm;
@@ -450,7 +450,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   RichLog:= TRichLog.Create(NIL);
   RichLog.Parent:= FTestForm;
@@ -484,7 +484,7 @@ begin
 
   Assert.IsFalse(Trackbar.HandleAllocated, 'Precondition: the slider has no window yet');
   Trackbar.Log:= RichLog;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   Assert.AreEqual(lvrInfos, Trackbar.Verbosity, 'The slider starts at lvrInfos');
   Assert.AreEqual(lvrInfos, RichLog.Verbosity, 'The log must show the level of the slider');
@@ -501,7 +501,7 @@ begin
   Trackbar:= TRichLogTrckbrCounter.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   RichLog:= TRichLog.Create(FTestForm);
   RichLog.Parent:= FTestForm;
@@ -533,7 +533,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   RichLog:= TRichLog.Create(FTestForm);
   RichLog.Parent:= FTestForm;
@@ -564,7 +564,7 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what sets the starting Position');
 
   Trackbar.OnVerbChanged:= OnVerbChangedHandler;
   Trackbar.Verbosity:= lvrErrors;   { Default is lvrInfos, so the position really changes }
