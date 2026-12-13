@@ -27,7 +27,7 @@ TYPE
      FLog    : TRichLog;
      VerboLabel: TLabel;
      FTrackBar: TTrackBar;
-     Initialized : Boolean;
+     Initialized : Boolean;           { TRUE after the first window: only that window sets the starting position of the slider }
      FVerbChanged: TNotifyEvent;
      function  getVerbosity: TLogVerb;
      procedure setVerbosity(Value: TLogVerb);
@@ -43,6 +43,10 @@ TYPE
      property OnVerbChanged : TNotifyEvent  read FVerbChanged  write FVerbChanged;   { Triggered when the user changes the verbosity level }
      property Verbosity     : TLogVerb      read getVerbosity  write setVerbosity;
      property Log           : TRichLog      read FLog          write setRichLog;
+     { The constructor sets these. Their default must match it, else a value equal to the ancestor's default is not written to the DFM }
+     property BevelOuter default bvNone;
+     property ShowCaption default FALSE;
+     property AlignWithMargins default TRUE;
   end;
 
 procedure Register;
@@ -58,12 +62,32 @@ begin
  inherited Create(AOwner);             { Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create }
  ControlState:= ControlState+ [csCreating];
 
+ { The defaults go here, not in CreateWnd: CreateWnd runs after the DFM is read, so it would overwrite the values set in the Object Inspector.
+   (TWinControl.UpdateShowing creates no window while csReadingState is set.) None of these setters needs a window.
+   A size set here, before the control has a parent, is scaled to the parent's PPI by TControl.SetParent. }
+ Width := 260;
+ Height:= 27;
+ BevelOuter:= bvNone;
+ AlignWithMargins:= True;
+ ShowCaption := FALSE;                 { https://stackoverflow.com/questions/56859524/how-to-initialize-a-custom-control/64974040?noredirect=1#comment114931111_64974040 }
+
  VerboLabel:= TLabel.Create(Self);     { Freed by: Owner }
  VerboLabel.Parent:= Self;             { Here we can set the parent }
+ VerboLabel.Layout   := tlCenter;
+ VerboLabel.Align    := alClient;
+ VerboLabel.Alignment:= taCenter;
+ VerboLabel.Hint     := 'Log verbosity' +#13#10+ 'Hide all messages below this level.';
+ VerboLabel.Caption  := 'Log verbosity: '+ Verbosity2String(DefaultVerbosity);
 
  TrackBar:= TTrackBar.Create(Self);
  TrackBar.SetSubComponent(True);
  TrackBar.Parent:= Self;
+ TrackBar.Min        := 0;
+ TrackBar.Max        := Ord(lvrErrors);                        { About enumerations: http://www.delphipages.com/forum/showthread.php?t=58129 }
+ TrackBar.Hint       := 'Hide all messages below this level';
+ TrackBar.Align      := alRight;
+ TrackBar.Name       := 'VerbosityTrackbar';                  { This control MUST have a name so I can save it to INI file }
+ TrackBar.OnChange   := TrackBarChange;                       { Last: the Min and Max writes above may move Position, and that fires OnChange }
 end;
 
 
@@ -72,32 +96,10 @@ procedure TRichLogTrckbr.CreateWnd;
 VAR FirstWnd: Boolean;
 begin
  inherited CreateWnd;
- ShowCaption := FALSE;                 { https://stackoverflow.com/questions/56859524/how-to-initialize-a-custom-control/64974040?noredirect=1#comment114931111_64974040 }
 
  FirstWnd:= NOT Initialized;
- if FirstWnd then                      { Make sure we don't call this code twice }
-  begin
-   Initialized:= TRUE;
+ Initialized:= TRUE;
 
-   Width := 260;
-   Height:= 27;
-   BevelOuter:= bvNone;
-   AlignWithMargins:= True;
-
-   VerboLabel.Layout   := tlCenter;
-   VerboLabel.Align    := alClient;
-   VerboLabel.Alignment:= taCenter;
-   VerboLabel.Hint     := 'Log verbosity' +#13#10+ 'Hide all messages below this level.';
-   VerboLabel.Caption  := 'Log verbosity: '+ Verbosity2String(DefaultVerbosity);
-  end;
-
-
- TrackBar.Min        := 0;
- TrackBar.Max        := Ord(lvrErrors);                        { About enumerations: http://www.delphipages.com/forum/showthread.php?t=58129 }
- TrackBar.Hint       := 'Hide all messages below this level';
- TrackBar.Align      := alRight;
- TrackBar.Name       := 'VerbosityTrackbar';                  { This control MUST have a name so I can save it to INI file }
- TrackBar.OnChange   := TrackBarChange;
  { Finally set the verbosity. Only on the first window: a window created again (RecreateWnd) keeps the level the user chose (test: TestRecreateWnd_KeepsLevel) }
  if FirstWnd
  then TrackBar.Position:= Ord(DefaultVerbosity);              { I need this to synchroniz Log's and track's verbosity. Cannot be moved to CreateWnd if I use LoadForm(). Must be after TrackBar.OnChange:= TrackBarChange }
