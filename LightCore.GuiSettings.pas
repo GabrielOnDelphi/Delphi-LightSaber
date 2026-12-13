@@ -1,147 +1,67 @@
 UNIT LightCore.GuiSettings;
 
 {=============================================================================================================
-   2026.09.10
+   2026.12.13
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
-   Saves/loads GUI settings to a binary file using TLightStream.
+   TGuiSettings - an example descendant of TAppSettings (LightCore.AppSettings.pas), with two example fields (bUser, iUser).
+   The VCL demo Demo\VCL\Template App 3 Full\ uses it directly, for its "User defined" settings tab.
 
-   This unit is part of the LightCore package (LightCore.dpk) and works as it is,
-   with its two example fields (bUser, iUser): the VCL demo
-   Demo\VCL\Template App Full\ uses it directly.
-   It is also a template: for settings of your own, copy it and customize the fields.
+   Do not copy this file. For settings of your own, write a small class of your own that descends from TAppSettings:
+     - its constructor calls inherited Create(FileName, Signature, Version), then sets the defaults
+     - WriteFields writes the fields, ReadFields reads them back
+   TAppSettings does the rest: file path, header, version check, padding check, Load and Save.
 
-   Usage of a copy:
-     1. Copy this file to your project
-     2. Rename the class and add your settings fields
-     3. Update Save/Load to write/read your fields
-     4. Call Load on application startup, Save on shutdown
-
-   File format uses a header with signature and version for forward compatibility.
+   File: GUISettings.bin in AppDataFolder. Signature 'TGuiSettings', version 2.
+   Layout: header, bUser (1 byte), iUser (4 bytes), padding - 91 bytes. A file of this layout loads
+   (tested byte by byte in UnitTesting\Test.LightCore.AppSettings.pas).
 -------------------------------------------------------------------------------------------------------------}
 
 INTERFACE
 
 USES
-  System.SysUtils, LightCore.StreamBuff;
+  System.SysUtils, LightCore.StreamBuff, LightCore.AppSettings;
 
 TYPE
-  { Template class for storing GUI settings.
-    Copy and modify this class for your specific application settings. }
-  TGuiSettings = class(TObject)
-  private
-    CONST
-      Signature: AnsiString = 'TGuiSettings';
-      CurrentVersion = 2;
-      SettingsFileName = 'GUISettings.bin';
+  TGuiSettings = class(TAppSettings)
+  protected
+    procedure WriteFields(Stream: TLightStream); override;
+    procedure ReadFields (Stream: TLightStream; Version: Word); override;
   public
-    { Example settings fields - replace with your own }
+    { Example settings fields }
     bUser: Boolean;
     iUser: Integer;
 
     constructor Create;
-    procedure Load;
-    procedure Save;
-    function GetSettingsPath: string;
   end;
 
 
 IMPLEMENTATION
 
-USES
-   LightCore.AppData;
 
-
-{---------------------------------------------------------------------------------------------------------------
-   Constructor
-
-   Initializes settings to default values.
-   Override in your copy to set application-specific defaults.
----------------------------------------------------------------------------------------------------------------}
 constructor TGuiSettings.Create;
 begin
-  inherited Create;
-  { Set default values for all settings }
+  inherited Create('GUISettings.bin', 'TGuiSettings', 2);
   bUser:= False;
   iUser:= 0;
 end;
 
 
-{---------------------------------------------------------------------------------------------------------------
-   GetSettingsPath
-
-   Returns the full path to the settings file.
----------------------------------------------------------------------------------------------------------------}
-function TGuiSettings.GetSettingsPath: string;
+procedure TGuiSettings.WriteFields(Stream: TLightStream);
 begin
-  Result:= AppDataCore.AppDataFolder(TRUE) + SettingsFileName;
+  Stream.WriteBoolean(bUser);
+  Stream.WriteInteger(iUser);
 end;
 
 
-{---------------------------------------------------------------------------------------------------------------
-   Save
-
-   Saves current settings to binary file.
-   Uses TLightStream with header for version compatibility.
-
-   Raises:
-     Exception if file cannot be created (e.g., folder is read-only)
-
-   Note: When adding new fields, increment CurrentVersion and handle backward
-   compatibility in Load.
----------------------------------------------------------------------------------------------------------------}
-procedure TGuiSettings.Save;
-VAR
-  Stream: TLightStream;
-  SettingsFile: string;
+{ Only version 2 is known. The layout of version 1 is not recorded anywhere, so a version 1 file is refused. }
+procedure TGuiSettings.ReadFields(Stream: TLightStream; Version: Word);
 begin
-  SettingsFile:= GetSettingsPath;
+  if Version <> CurrentVersion
+  then raise Exception.Create('TGuiSettings.Load: Unsupported settings file version: ' + IntToStr(Version));
 
-  Stream:= TLightStream.CreateWrite(SettingsFile);
-  TRY
-    Stream.WriteHeader(Signature, CurrentVersion);
-    Stream.WriteBoolean(bUser);
-    Stream.WriteInteger(iUser);
-    Stream.WritePaddingValidation;
-  FINALLY
-    FreeAndNil(Stream);
-  END;
-end;
-
-
-{---------------------------------------------------------------------------------------------------------------
-   Load
-
-   Loads settings from binary file.
-   If file doesn't exist (first run), keeps default values.
-
-   Raises:
-     Exception if file exists but has invalid format or incompatible version
-
-   Note: When reading older versions, you may need to provide default values
-   for fields that didn't exist in that version.
----------------------------------------------------------------------------------------------------------------}
-procedure TGuiSettings.Load;
-VAR
-  Stream: TLightStream;
-  SettingsFile: string;
-begin
-  SettingsFile:= GetSettingsPath;
-
-  { First run - no settings file yet, keep defaults }
-  if NOT FileExists(SettingsFile) then EXIT;
-
-  Stream:= TLightStream.CreateRead(SettingsFile);
-  TRY
-    if NOT Stream.ReadHeader(Signature, CurrentVersion)
-    then raise Exception.Create('TGuiSettings.Load: Invalid or incompatible settings file: ' + SettingsFile);
-
-    bUser:= Stream.ReadBoolean;
-    iUser:= Stream.ReadInteger;
-    Stream.ReadPaddingValidation;
-  FINALLY
-    FreeAndNil(Stream);
-  END;
+  bUser:= Stream.ReadBoolean;
+  iUser:= Stream.ReadInteger;
 end;
 
 
