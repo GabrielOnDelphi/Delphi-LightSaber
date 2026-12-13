@@ -60,6 +60,8 @@ uses
   Test.LightVcl.Visual.MinimalPathLabel in 'Test.LightVcl.Visual.MinimalPathLabel.pas',
   LightVcl.Visual.Panel in '..\FrameVCL\LightVcl.Visual.Panel.pas',
   Test.LightVcl.Visual.Panel in 'Test.LightVcl.Visual.Panel.pas',
+  LightVcl.Visual.FreeDiskSpace in '..\FrameVCL\LightVcl.Visual.FreeDiskSpace.pas',
+  Test.LightVcl.Visual.FreeDiskSpace in 'Test.LightVcl.Visual.FreeDiskSpace.pas',
   LightVcl.Visual.PathEdit in '..\FrameVCL\LightVcl.Visual.PathEdit.pas',
   Test.LightVcl.Visual.PathEdit in 'Test.LightVcl.Visual.PathEdit.pas',
   LightVcl.Visual.RichEdit in '..\FrameVCL\LightVcl.Visual.RichEdit.pas',

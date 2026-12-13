@@ -52,6 +52,7 @@ uses
   { Test units - new }
   Test.LightCore.Core in 'Test.LightCore.Core.pas',
   Test.LightCore.AppData in 'Test.LightCore.AppData.pas',
+  Test.LightCore.AppSettings in 'Test.LightCore.AppSettings.pas',
   Test.LightCore.INIFile in 'Test.LightCore.INIFile.pas',
   Test.LightCore.INIFileMem in 'Test.LightCore.INIFileMem.pas',
   Test.LightCore.INIFileQuick in 'Test.LightCore.INIFileQuick.pas',
@@ -141,6 +142,8 @@ uses
   LightCore.StrBuilder in '..\LightCore.StrBuilder.pas',
   LightCore.StreamBuff in '..\LightCore.StreamBuff.pas',
   LightCore.AppData in '..\LightCore.AppData.pas',
+  LightCore.AppSettings in '..\LightCore.AppSettings.pas',
+  LightCore.GuiSettings in '..\LightCore.GuiSettings.pas',
   LightCore.INIFile in '..\LightCore.INIFile.pas',
   LightCore.INIFileMem in '..\LightCore.INIFileMem.pas',
   LightCore.INIFileQuick in '..\LightCore.INIFileQuick.pas',

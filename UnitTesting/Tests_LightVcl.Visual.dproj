@@ -202,6 +202,8 @@
         <DCCReference Include="Test.LightVcl.Visual.MinimalPathLabel.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.Panel.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.Panel.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Visual.FreeDiskSpace.pas"/>
+        <DCCReference Include="Test.LightVcl.Visual.FreeDiskSpace.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.PathEdit.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.PathEdit.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.RichEdit.pas"/>

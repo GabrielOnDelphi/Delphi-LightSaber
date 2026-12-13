@@ -52,6 +52,9 @@ type
     [Test]
     procedure TestCreate_DefaultDimensions;
 
+    [Test]
+    procedure TestHiDpi_EditMarginsScaleAt144;
+
     { Path Property Tests - Folder Mode }
     [Test]
     procedure TestPath_SetValidFolder;
@@ -140,6 +143,7 @@ type
 implementation
 
 uses
+  Winapi.Windows,
   LightCore.Colors,
   LightCore.IO,
   Test.RunFolder;
@@ -251,6 +255,39 @@ begin
     Assert.AreEqual(350, PathEdit.Width, 'Default Width should be 350');
   finally
     FreeAndNil(PathEdit);
+  end;
+end;
+
+
+{ A form that opens at 150 % (144 PPI). VCL scales the form and every child it holds before any window exists
+  (here: ScaleForPPI on a form without a window, then TControl.SetParent scales the path edit and its children to the form's PPI).
+  Margins set in TlightPathEdit.CreateWnd would land after that and stay at their 96 PPI values (3, 2, 1, 1). }
+procedure TTesTlightPathEdit.TestHiDpi_EditMarginsScaleAt144;
+CONST
+  PPI = 144;
+VAR
+  Form: TForm;
+  PathEdit: TlightPathEdit;
+  Edit: TButtonedEdit;
+begin
+  Form:= TForm.CreateNew(NIL);
+  try
+    Form.ScaleForPPI(PPI);
+    PathEdit:= TlightPathEdit.Create(Form);
+    PathEdit.Parent:= Form;
+    Edit:= EditBox(PathEdit);
+    Assert.AreEqual(PPI, Edit.CurrentPPI, 'Precondition: the edit box was scaled to 144 PPI before the window exists');
+
+    PathEdit.HandleNeeded;   { Runs TlightPathEdit.CreateWnd }
+    Assert.AreEqual(PPI, Form.PixelsPerInch, 'Precondition: creating the window did not scale the form back');
+
+    { One string, so a failure shows all four numbers }
+    Assert.AreEqual(
+      'L=' + IntToStr(MulDiv(3, PPI, 96)) + ' T=' + IntToStr(MulDiv(2, PPI, 96)) + ' R=' + IntToStr(MulDiv(1, PPI, 96)) + ' B=' + IntToStr(MulDiv(1, PPI, 96)),
+      'L=' + IntToStr(Edit.Margins.Left)  + ' T=' + IntToStr(Edit.Margins.Top)   + ' R=' + IntToStr(Edit.Margins.Right)  + ' B=' + IntToStr(Edit.Margins.Bottom),
+      'Edit box margins at 144 PPI (T139)');
+  finally
+    FreeAndNil(Form);
   end;
 end;
 

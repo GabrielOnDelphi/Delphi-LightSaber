@@ -98,6 +98,10 @@ type
     procedure TestRefreshInterval_DefaultOff_RedrawsAtOnce;
     [Test]
     procedure TestRefreshInterval_On_RedrawsOnTheTimer;
+
+    { HiDPI Tests }
+    [Test]
+    procedure TestHiDpi_ChildSizesScaleAt144;
   end;
 
 implementation
@@ -105,7 +109,7 @@ implementation
 uses
   System.IOUtils,
   Winapi.Windows,
-  Vcl.ComCtrls, Vcl.Controls, Vcl.StdCtrls,
+  Vcl.ComCtrls, Vcl.Controls, Vcl.StdCtrls, Vcl.Grids,
   LightVcl.Common.LogViewer,
   Test.RunFolder;
 
@@ -134,6 +138,18 @@ begin
     then EXIT(TScrollBar(Viewer.Controls[i]));
   Result:= NIL;
   Assert.Fail('The viewer has no scroll bar');
+end;
+
+
+{ The viewer's own grid }
+function GridOf(Viewer: TLogViewer): TStringGrid;
+VAR i: Integer;
+begin
+  for i:= 0 to Viewer.ControlCount - 1 do
+    if Viewer.Controls[i] is TStringGrid
+    then EXIT(TStringGrid(Viewer.Controls[i]));
+  Result:= NIL;
+  Assert.Fail('The viewer has no grid');
 end;
 
 
@@ -576,6 +592,47 @@ begin
     Assert.IsTrue(Viewer.VisibleText.EndsWith('L3'));
   finally
     FreeAndNil(Viewer);
+  end;
+end;
+
+
+
+{ HiDPI Tests }
+
+{ A form that opens at 150 % (144 PPI). VCL scales the form and every child it holds before any window exists
+  (a DFM form: TCustomForm.Loaded calls ScaleForCurrentDPI; here: ScaleForPPI on a form without a window, then TControl.SetParent scales the viewer and its children to the form's PPI).
+  TLogViewer.CreateWnd runs after that, so a size written there would stay at its 96 PPI value. }
+procedure TTestLogViewer.TestHiDpi_ChildSizesScaleAt144;
+CONST
+  PPI = 144;
+VAR
+  Form: TForm;
+  Viewer: TLogViewer;
+  Grid: TStringGrid;
+begin
+  Form:= TForm.CreateNew(NIL);
+  try
+    Form.ScaleForPPI(PPI);
+    Assert.AreEqual(PPI, Form.PixelsPerInch, 'Precondition: the form is at 144 PPI');
+
+    Viewer:= TLogViewer.Create(Form);
+    Viewer.Parent:= Form;
+    Grid:= GridOf(Viewer);
+
+    { Control: the scaling reached the children before the window. TCustomGrid.Create sets DefaultColWidth to 64 (Vcl.Grids.pas:1579), and TLogViewer never sets it }
+    Assert.AreEqual(PPI, Viewer.CurrentPPI, 'Precondition: the viewer was scaled to 144 PPI');
+    Assert.AreEqual(MulDiv(64, PPI, 96), Grid.DefaultColWidth, 'Precondition: the grid was scaled before the window exists');
+
+    Viewer.HandleNeeded;   { Runs TLogViewer.CreateWnd }
+    Assert.AreEqual(PPI, Form.PixelsPerInch, 'Precondition: creating the window did not scale the form back');
+
+    { One string, so a failure shows both numbers }
+    Assert.AreEqual(
+      'ScrollBar.Width='     + IntToStr(MulDiv(12, PPI, 96)) + ' DefaultRowHeight=' + IntToStr(MulDiv(22, PPI, 96)),
+      'ScrollBar.Width='     + IntToStr(ScrollBarOf(Viewer).Width) + ' DefaultRowHeight=' + IntToStr(Grid.DefaultRowHeight),
+      'Child sizes at 144 PPI (T139)');
+  finally
+    FreeAndNil(Form);
   end;
 end;
 

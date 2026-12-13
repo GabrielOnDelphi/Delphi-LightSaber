@@ -168,6 +168,7 @@
         <DCCReference Include="Test.LightCore.StreamBuff.pas"/>
         <DCCReference Include="Test.LightCore.Core.pas"/>
         <DCCReference Include="Test.LightCore.AppData.pas"/>
+        <DCCReference Include="Test.LightCore.AppSettings.pas"/>
         <DCCReference Include="Test.LightCore.INIFile.pas"/>
         <DCCReference Include="Test.LightCore.INIFileMem.pas"/>
         <DCCReference Include="Test.LightCore.INIFileQuick.pas"/>
@@ -226,6 +227,8 @@
         <DCCReference Include="..\LightCore.StrBuilder.pas"/>
         <DCCReference Include="..\LightCore.StreamBuff.pas"/>
         <DCCReference Include="..\LightCore.AppData.pas"/>
+        <DCCReference Include="..\LightCore.AppSettings.pas"/>
+        <DCCReference Include="..\LightCore.GuiSettings.pas"/>
         <DCCReference Include="..\LightCore.INIFile.pas"/>
         <DCCReference Include="..\LightCore.INIFileMem.pas"/>
         <DCCReference Include="..\LightCore.INIFileQuick.pas"/>
