@@ -33,7 +33,16 @@ CLAUDE.md
 *.mes
 *.o
 *.res
-*.res
+# Package .res files are committed: a required package rebuilt by {$IMPLICITBUILD ON} needs its .res (E1026). Version info is off, so each holds only PLATFORMTARGETS.
+!/LightCore.res
+!/LightCore.Win.res
+!/External/LightExternal.res
+!/FrameFMX/LightFmxCommon.res
+!/FrameFMX/LightFmxVisual.res
+!/FrameVCL/LightVcl.Common.res
+!/FrameVCL/LightVcl.Graphics.res
+!/FrameVCL/LightVcl.Internet.res
+!/FrameVCL/LightVcl.Visual.res
 *.rsm
 *.so
 *.style
