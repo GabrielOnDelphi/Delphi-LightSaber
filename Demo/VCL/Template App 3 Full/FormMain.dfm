@@ -129,6 +129,7 @@ object frmMain: TfrmMain
           Caption = 'Do it'
           Checked = True
           TabOrder = 2
+          TabStop = True
           AutoSize = True
         end
         object RadioButton2: TLightRadioButton
@@ -222,7 +223,6 @@ object frmMain: TfrmMain
       end
       object Skins1: TMenuItem
         Caption = 'Skins...'
-        OnClick = Skins1Click
       end
     end
     object mnuInfo: TMenuItem

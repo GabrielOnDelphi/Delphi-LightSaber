@@ -64,7 +64,6 @@ TYPE
     procedure FormClose          (Sender: TObject; var Action: TCloseAction);
     procedure TrayIconClick      (Sender: TObject);
     procedure FormCreate         (Sender: TObject);
-    procedure Skins1Click(Sender: TObject);
     procedure actSkinsExecute(Sender: TObject);
   protected
   private
@@ -304,11 +303,6 @@ begin
 end;
 
 
-
-procedure TfrmMain.Skins1Click(Sender: TObject);
-begin
-  //
-end;
 
 procedure TfrmMain.actSkinsExecute(Sender: TObject);
 begin
