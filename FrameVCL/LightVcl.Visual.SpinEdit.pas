@@ -54,6 +54,11 @@ TYPE
     property Caption1: string  read getCaption1 write setCaption1;
     property Caption2: string  read getCaption2 write setCaption2;
     property Value   : Integer read getValue    write setValue;
+    { The constructor sets these. Their default must match it, else a value equal to the ancestor's default is not written to the DFM }
+    property BevelOuter default bvNone;
+    property ShowCaption default FALSE;
+    property ParentColor default TRUE;
+    property AlignWithMargins default TRUE;
  end;
 
 
@@ -80,6 +85,7 @@ begin
   ParentFont  := TRUE;
   ParentColor := TRUE;
   ParentBackground:= TRUE; // Mandatory
+  AlignWithMargins:= TRUE; { Here, not in CreateWindowHandle: that runs after the DFM is read, so it would overwrite the value set in the Object Inspector }
 
   FLabelFront:= TLabel.Create(Self);
   FLabelFront.Name   := 'LabelFront';
@@ -130,8 +136,6 @@ begin
   AND NOT (csDesigning in ComponentState)
   then ParentBackground:= FALSE  { Without this, the canvas is corrupted when the control is places in a TCubicGroupBox and skins are active. The problem might be with TCubicGroupBox }
   else ParentBackground:= TRUE;
-
-  AlignWithMargins:= TRUE;
 end;
 
 
