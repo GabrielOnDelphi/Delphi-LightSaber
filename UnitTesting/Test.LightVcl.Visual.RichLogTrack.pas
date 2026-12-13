@@ -47,6 +47,9 @@ type
     [Test]
     procedure TestCreate_DefaultDimensions;
 
+    [Test]
+    procedure TestDfmRoundTrip_KeepsObjectInspectorValues;
+
     { TrackBar Tests }
     [Test]
     procedure TestTrackBar_MinIsZero;
@@ -94,6 +97,7 @@ type
 implementation
 
 uses
+  Winapi.Windows,
   LightCore.AppData,
   LightVcl.Visual.AppData,
   LightVcl.Visual.RichLog,
@@ -229,17 +233,64 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.IsFalse(Trackbar.HandleAllocated, 'Precondition: the control has no window yet');
 
-  { CreateWnd sets the size on the first handle creation }
-  Assert.AreEqual(260, Trackbar.Width,  'Default Width set by CreateWnd');
-  Assert.AreEqual(27,  Trackbar.Height, 'Default Height set by CreateWnd');
+  { The constructor sets the size at 96 PPI; SetParent scales it to the PPI of the form }
+  Assert.AreEqual(MulDiv(260, Trackbar.CurrentPPI, 96), Trackbar.Width,  'Default Width, before the window exists');
+  Assert.AreEqual(MulDiv(27,  Trackbar.CurrentPPI, 96), Trackbar.Height, 'Default Height, before the window exists');
+
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle');
+  Assert.AreEqual(MulDiv(260, Trackbar.CurrentPPI, 96), Trackbar.Width,  'Creating the window must not change the Width');
+  Assert.AreEqual(MulDiv(27,  Trackbar.CurrentPPI, 96), Trackbar.Height, 'Creating the window must not change the Height');
+end;
+
+
+{ A form saves the control to its DFM and loads it again. Values set in the Object Inspector must survive both:
+  the load (the window is created after the DFM is read) and the save (a value equal to the declared default is not written).
+  BevelOuter = bvRaised and AlignWithMargins = FALSE are the defaults of the ancestors, not of this control. }
+procedure TTestRichLogTrack.TestDfmRoundTrip_KeepsObjectInspectorValues;
+var
+  Trackbar, Loaded: TRichLogTrckbr;
+  Form2: TForm;
+  Stream: TMemoryStream;
+begin
+  System.Classes.RegisterClass(TRichLogTrckbr);   { The DFM reader finds the class by its name. Qualified: Winapi.Windows has a RegisterClass too }
+
+  Trackbar:= TRichLogTrckbr.Create(FTestForm);
+  Trackbar.Name:= 'VerbTrack';
+  Trackbar.Parent:= FTestForm;
+  FTrackbar:= Trackbar;
+  Trackbar.Width:= 300;
+  Trackbar.BevelOuter:= bvRaised;
+  Trackbar.AlignWithMargins:= FALSE;
+  Trackbar.ShowCaption:= TRUE;
+
+  Form2:= NIL;
+  Stream:= TMemoryStream.Create;
+  try
+    Stream.WriteComponent(FTestForm);
+    Stream.Position:= 0;
+
+    Form2:= TForm.CreateNew(NIL);
+    Stream.ReadComponent(Form2);
+    Loaded:= Form2.FindComponent('VerbTrack') as TRichLogTrckbr;
+    Assert.IsNotNull(Loaded, 'Precondition: the DFM recreated the control');
+    Assert.IsTrue(Loaded.Handle <> 0, 'The control needs a window handle: CreateWnd must not overwrite the loaded values');
+
+    Assert.AreEqual(Trackbar.Width, Loaded.Width, 'Width set in the Object Inspector');
+    Assert.AreEqual(Ord(bvRaised), Ord(Loaded.BevelOuter), 'BevelOuter set in the Object Inspector');
+    Assert.IsFalse(Loaded.AlignWithMargins, 'AlignWithMargins set in the Object Inspector');
+    Assert.IsTrue(Loaded.ShowCaption, 'ShowCaption set in the Object Inspector');
+  finally
+    FreeAndNil(Form2);
+    FreeAndNil(Stream);
+  end;
 end;
 
 
 { TrackBar Tests }
 
-{ TrackBar is a published subcomponent, so a DFM can store another Min and Max: CreateWnd sets them back }
+{ The constructor sets Min. TrackBar is a published subcomponent, so a value the DFM loads before the window exists must survive the window }
 procedure TTestRichLogTrack.TestTrackBar_MinIsZero;
 var
   Trackbar: TRichLogTrckbr;
@@ -247,12 +298,11 @@ begin
   Trackbar:= TRichLogTrckbr.Create(FTestForm);
   Trackbar.Parent:= FTestForm;
   FTrackbar:= Trackbar;
-  Trackbar.TrackBar.Min:= 3;
-  Trackbar.TrackBar.Max:= 8;
-  Assert.AreEqual(3, Trackbar.TrackBar.Min, 'Precondition: Min is not 0 before the window exists');
-  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle: CreateWnd is what fills in Min, Max and Position');
+  Assert.AreEqual(0, Trackbar.TrackBar.Min, 'TrackBar.Min should be 0 before the window exists');
 
-  Assert.AreEqual(0, Trackbar.TrackBar.Min, 'TrackBar.Min should be 0');
+  Trackbar.TrackBar.Min:= 1;
+  Assert.IsTrue(Trackbar.Handle <> 0, 'The control needs a window handle');
+  Assert.AreEqual(1, Trackbar.TrackBar.Min, 'Creating the window must not overwrite a Min set before it');
 end;
 
 
