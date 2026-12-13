@@ -25,12 +25,9 @@ USES
 TYPE
   TAssociateFileExt = class(TGroupBox)
   private
-    Initialized: Boolean;
     FFileType: string;
     FAssocName: string;
     FAssociateBtn: TButton;
-  protected
-    procedure CreateWnd; override;
   public
     btnAssociateDel: TButton;
     chkAllUsers    : TLightCheckBox;
@@ -43,6 +40,9 @@ TYPE
   published
     property FileType : string read FFileType  write FFileType;                                    { Example:   FileType:= '.txt'  }
     property AssocName: string read FAssocName write FAssocName;                                   { Example:   Winamp Audio File  }
+    { The constructor sets DoubleBuffered:= TRUE, which also sets ParentDoubleBuffered to FALSE (TWinControl.SetDoubleBuffered).
+      The default must match it, else a ParentDoubleBuffered = TRUE set in the Object Inspector is not written to the DFM }
+    property ParentDoubleBuffered default FALSE;
   end;
 
 
@@ -57,7 +57,6 @@ USES
 constructor TAssociateFileExt.Create(aOwner: TComponent);
 begin
  inherited Create(aOwner);    // Note: Don't set 'Parent:= Owner' in constructor. Details: stackoverflow.com/questions/6403217
- Initialized:= FALSE;
 
  FFileType:= '.txt';
  FAssocName:= 'Demo Application';
@@ -71,22 +70,13 @@ begin
 
  chkAllUsers:= TLightCheckBox.Create(Self);
  chkAllUsers.Parent:= Self;       // Here I can set the parent
-end;
 
-
-
-
-//CreateWnd can be called more than once:  http://docs.embarcadero.com/products/rad_studio/delphiAndcpp2009/HelpUpdate2/EN/html/delphivclwin32/Controls_TWinControl_CreateWnd.html
-procedure TAssociateFileExt.CreateWnd;
-begin
- inherited CreateWnd;
-
- if NOT Initialized then { Make sure we don't call this code twice }
-  begin
-   Initialized:= TRUE;
+ { The defaults go here, not in CreateWnd: CreateWnd runs after the DFM is read, so it would overwrite the values set in the Object Inspector
+   (TWinControl.UpdateShowing creates no window while csReadingState is set). None of these setters needs a window.
+   A size set here, before the control has a parent, is scaled to the parent's PPI by TControl.SetParent, together with the child controls. }
    Height:= 129;
    Width := 174;
-   Caption:= 'Associate with...';   // https://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create  // CreateWnd   CreateParams   CreateWindowHandle
+   Caption:= 'Associate with...';   { A caption needs no window: without one, WM_SETTEXT only stores the text (TWinControl.DefaultHandler passes it to TControl.DefaultHandler) }
    DoubleBuffered:= True;
 
    FAssociateBtn.Visible:= TRUE;
@@ -124,7 +114,6 @@ begin
    chkAllUsers.ParentFont:= FALSE;
    chkAllUsers.TabOrder:= 2;
    chkAllUsers.OnClick:= chkAllUsersClick;
-  end;
 end;
 
 procedure TAssociateFileExt.CreatewindowHandle(const Params: TCreateParams);
