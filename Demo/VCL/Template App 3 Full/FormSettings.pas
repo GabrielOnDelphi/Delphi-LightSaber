@@ -216,7 +216,7 @@ end;
 
 procedure TfrmSettings.spnOpacity2Change(Sender: TObject);
 begin
- AppData.Opacity:= spnOpacity.Value;   // The setter applies it to all open forms
+  AppData.Opacity:= spnOpacity.Value;   // The setter applies it to all open forms
 end;
 
 

@@ -104,11 +104,11 @@ begin
   // Initialization code is better done in LateInitialize which takes place AFTER the form was properly constructed!
 
   {$IFDEF AUTOPILOT}
-  { The ONE exception to the rule above: this must be set before the form is shown for the first time, and
-    the first show happens inside AppData.CreateMainForm - long before LateInitialization runs.
-    TCoolTrayIcon calls SetForegroundWindow on every show of its owner form. Windows documents that call as
-    the way to activate even a WS_EX_NOACTIVATE window, so it walks straight through the Autopilot startup
-    gate in TLightForm and takes the keyboard away from whatever the user is typing in.
+  { The ONE exception to the rule above: this must be set before the form is shown for the first time,
+    and the first show happens inside AppData.CreateMainForm - long before LateInitialization runs.
+    TCoolTrayIcon calls SetForegroundWindow on every show of its owner form.
+    Windows documents that call as the way to activate even a WS_EX_NOACTIVATE window,
+    so it walks straight through the Autopilot startup gate in TLightForm and takes the keyboard away from whatever the user is typing in.
     Debug/Autopilot builds only - a Release build never reaches this line, so the shipped app is unchanged. }
   TrayIcon.FocusFormOnShow:= FALSE;
   {$ENDIF}
@@ -135,6 +135,22 @@ begin
   uInitialization.LateInitialization;
 end;
 
+
+
+{ Single instance: the window class name is how a second instance finds this one (TAppData.InstanceRunning) }
+procedure TfrmMain.CreateParams(VAR Params: TCreateParams);
+begin
+  inherited;
+  AppData.SetSingleInstanceName(Params);
+end;
+
+
+{ Here and not in LateInitialization: applying a skin recreates the window handle, and the new handle does not accept dropped files until DragAcceptFiles is called for it again }
+procedure TfrmMain.CreateWnd;
+begin
+  inherited;
+  DragAcceptFiles(Handle, TRUE);
+end;
 
 
 {--------------------------------------------------------------------------------------------------
@@ -185,24 +201,6 @@ begin
   FINALLY
     CursorNotBusy;
   END;
-end;
-
-
-
-
-{ Single instance: the window class name is how a second instance finds this one (TAppData.InstanceRunning) }
-procedure TfrmMain.CreateParams(VAR Params: TCreateParams);
-begin
-  inherited;
-  AppData.SetSingleInstanceName(Params);
-end;
-
-
-{ Here and not in LateInitialization: applying a skin recreates the window handle, and the new handle does not accept dropped files until DragAcceptFiles is called for it again }
-procedure TfrmMain.CreateWnd;
-begin
-  inherited;
-  DragAcceptFiles(Handle, TRUE);
 end;
 
 
