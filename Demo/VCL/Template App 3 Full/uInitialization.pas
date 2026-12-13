@@ -86,9 +86,6 @@ begin
    begin
      frmMain.Show;
      frmMain.Update;                       // Let form refresh. Else I get nasty black stripes in playlist
-
-     { Both SetForegroundWindow calls inside this are already disabled in Autopilot builds - see
-       TMainForm.FormCreate, which clears TrayIcon.FocusFormOnShow before the first show. }
      frmMain.TrayIcon.PutIconOnlyInTask;   // Restore the app, but don't automatically show its taskbar icon
    end;
 

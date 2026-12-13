@@ -100,21 +100,7 @@ USES
 --------------------------------------------------------------------------------------------------}
 procedure TfrmMain.FormCreate(Sender: TObject);
 begin
-  // Too early to do initialization here!
-  // Initialization code is better done in LateInitialize which takes place AFTER the form was properly constructed!
-
-  {$IFDEF AUTOPILOT}
-  { This line breaks the rule above on purpose: it cannot wait for LateInitialization.
-    TCoolTrayIcon calls SetForegroundWindow every time this form is shown.
-    That call takes the keyboard away from the program the user is typing in.
-    The Autopilot startup gate in TLightForm (the WS_EX_NOACTIVATE style) cannot stop it,
-    because Microsoft documents SetForegroundWindow as the way to activate even a WS_EX_NOACTIVATE window.
-    AppData.CreateMainForm shows the form for the first time, long before LateInitialization runs,
-    so the switch must be set here, before that first show.
-    Side effect: restoring the window from the tray no longer brings it to the front either.
-    AUTOPILOT is defined only in the Debug build, so a Release build keeps the normal behavior. }
-  TrayIcon.FocusFormOnShow:= FALSE;
-  {$ENDIF}
+  // Advice: Don't do initialization here! LateInitialize is much better because it takes place AFTER the form was properly constructed!
 
   { # Trial/License }
   {$IFDEF PROTEUS}
@@ -285,6 +271,13 @@ begin
 end;
 
 
+procedure TfrmMain.actSkinsExecute(Sender: TObject);
+begin
+  TFormStyleDisk.ShowAsModal;
+end;
+
+
+
 procedure TfrmMain.TrayIconClick(Sender: TObject);
 begin
   TrayIcon.PutIconOnlyInTask;
@@ -306,10 +299,5 @@ begin
 end;
 
 
-
-procedure TfrmMain.actSkinsExecute(Sender: TObject);
-begin
-  TFormStyleDisk.ShowAsModal;
-end;
 
 end.
