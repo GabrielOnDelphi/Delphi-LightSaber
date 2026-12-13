@@ -9,7 +9,7 @@
 > Scope: the reusable library units only (`LightCore.*`, `LightVcl.*`, `LightFmx.*`).
 > Excludes Form*.pas UI plumbing, tests, demos, and External\ 3rd-party code.
 
-## LightCore.AppData (27)
+## LightCore.AppData (28)
 
 ```pascal
 function getLastUsedFolder: string;
@@ -25,6 +25,7 @@ procedure doLogVerb (CONST Msg: string);
 procedure doLogWarn (CONST Msg: string; PopUp: TLogAutoPop= laAuto);
 procedure doLogClear;
 procedure setHideHint(const Value: Integer); virtual;
+procedure setOpacity(const Value: Integer); virtual;
 procedure loadSettings; virtual;
 procedure saveSettings; virtual;
 procedure defaultSettings; virtual;
@@ -39,6 +40,18 @@ function CommandLinePath: string;
 procedure ExtractPathFromCmdLine(MixedInput: string; OUT Path, Parameters: string);
 function FindCmdLineSwitch(const Switch: string; IgnoreCase: Boolean): Boolean; deprecated 'Use System.SysUtils.FindCmdLineSwitch';
 function ExeName: string;
+```
+
+## LightCore.AppSettings (7)
+
+```pascal
+procedure WriteFields(Stream: TLightStream); virtual; abstract;
+procedure ReadFields (Stream: TLightStream; Version: Word); virtual; abstract; // Version: the one stored in the file, 1..CurrentVersion
+function GetSettingsPath: string; virtual; // AppDataFolder + FileName. Virtual, so a test can redirect the file.
+procedure Load;
+procedure Save;
+procedure LoadFrom(CONST FullPath: string);
+procedure SaveTo (CONST FullPath: string);
 ```
 
 ## LightCore.Binary (49)
@@ -304,12 +317,11 @@ function DetectGraphFormatBySig(CONST FileName: string): string; { Returns canon
 function DetectGraphSignature (CONST FileName: string): Integer; { Legacy integer code. 0=unknown (incl. PDF/TIFF/WEBP not in legacy range), 1=BMP, 2=PNG, 3=GIF, 4=JPG, 5=JP2, 6=WB1, 7=RainDrop. Raises like DetectGraphFormatBySig. }
 ```
 
-## LightCore.GuiSettings (3)
+## LightCore.GuiSettings (2)
 
 ```pascal
-procedure Load;
-procedure Save;
-function GetSettingsPath: string;
+procedure WriteFields(Stream: TLightStream); override;
+procedure ReadFields (Stream: TLightStream; Version: Word); override;
 ```
 
 ## LightCore.HTML (26)
@@ -1793,7 +1805,7 @@ procedure Loaded; override;
 procedure DoClose(var Action: TCloseAction); override;
 procedure AfterConstruction; override;
 function CloseQuery: Boolean; override;
-procedure FormPreRelease; virtual;
+procedure FormPreRelease; virtual; { Takes place before the form is destroyed. Called once, unless it or SaveForm raises: then the next close of the user calls it again. So an override only saves here and frees its objects in Destroy. }
 procedure FormPostInitialize; virtual; { Runs once after the form is fully loaded AND the message loop is pumping (first paint done). Override for startup work that should not block the window from appearing — e.g. loading a large file. FMX counterpart of the VCL WM_POSTINIT hook. }
 procedure saveBeforeExit; { Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization. }
 procedure ShowModal; reintroduce;
@@ -1806,11 +1818,13 @@ procedure MaximizeVertically;
 procedure ApplyAndroidWindowInsets;
 ```
 
-## LightFmx.Common.AppData (18)
+## LightFmx.Common.AppData (21)
 
 ```pascal
 function getLogForm: TfrmRamLog;
+procedure formHandleCreated(const Sender: TObject; const M: TMessage);
 procedure setHintType(const aHintType: THintType); override;
+procedure setOpacity(const Value: Integer); override;
 procedure Run;
 procedure Minimize; override;
 procedure Restore; // Counterpart of Minimize (mirrors the VCL TAppData.Restore). Also clears StartMinim — without it, one Minimize would latch StartMinim=TRUE in the INI forever and the app would start minimized on every subsequent launch.
@@ -1825,6 +1839,7 @@ procedure CreateFormHidden(aClass: TComponentClass; OUT aReference);
 procedure CreateFormModal (aClass: TComponentClass); // Problem in Android with modal forms!
 function GetAutoState(Form: TForm): TAutoState; // Called from TLightForm.Loaded
 procedure ShowModal(aForm: TForm); // Available everywhere except Android
+procedure ApplyOpacity(Form: TCommonCustomForm); // Windows only. Does nothing on the other platforms
 procedure SetMaxPriority;
 procedure LogFormDestroyed(Form: TfrmRamLog); // Called only by TfrmRamLog.FormDestroy
 ```
@@ -2501,14 +2516,13 @@ function RegisterHotShortCut(CONST hHandle: THandle; CONST Atom: integer; CONST 
 procedure ShowShortcutsInButtons(aForm: TForm); // Show keyboard shortcuts for all buttons in a form that have an action assigned to them
 ```
 
-## LightVcl.Common.LogFilter (7)
+## LightVcl.Common.LogFilter (6)
 
 ```pascal
 function getVerbosity: TLogVerbLvl; //Note: The "master" of the verbosity events is the Grid not the trackbar
 procedure setVerbosity (Value: TLogVerbLvl);
 procedure setLog (Value: TLogViewer);
 procedure setShowDebugMsg(Value: Boolean);
-procedure CreateWnd; override;
 procedure TrackBarChange(Sender: TObject);
 procedure Register;
 ```
@@ -2636,8 +2650,8 @@ procedure DelayEx(CONST ms : cardinal);
 ## LightVcl.Common.Translate (17)
 
 ```pascal
-procedure WriteComponent(Component: TComponent; CONST Section: string; Ini: TMemIniFile);
-procedure ReadComponent (Component: TComponent; CONST Section: string; Ini: TMemIniFile);
+procedure WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
+procedure ReadComponent (Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
 procedure WriteProperty (Component: TComponent; CONST ParentName, PropertyType, Section: string; Ini: TMemIniFile);
 procedure ReadProperty (Component: TComponent; CONST ParentName, PropertyType, Section: string; Ini: TMemIniFile);
 procedure setCurLanguage(const Value: string);
@@ -3327,16 +3341,18 @@ procedure DrawFrame; override;
 procedure Register;
 ```
 
-## LightVcl.Visual.AppData (37)
+## LightVcl.Visual.AppData (39)
 
 ```pascal
 procedure setGuiProperties(Form: TForm);
+procedure applyOpacity(Form: TForm);
 procedure setFont(aFont: TFont);
 function getGlobalLog: TfrmRamLog;
 procedure writeAppDataFolder;
 procedure writeInstallationFolder;
 procedure setHintType(const aHintType: THintType); override;
 procedure setHideHint(const Value: Integer); override;
+procedure setOpacity(const Value: Integer); override;
 function mainWindowHook(VAR Msg: TMessage): Boolean; // Saves every form when Windows tells the application window that the session ends. Protected, not private: a unit test calls it through a descendant class, because a console test runner has no application window.
 procedure RegisterUninstaller;
 procedure Run;
@@ -3376,8 +3392,8 @@ procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
 procedure QueuedPostInitialize; { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
 procedure RunPostInitialize;
 procedure returnBorrowedControls;
-procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 procedure Loaded; override;
+procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 procedure CreateParams(VAR Params: TCreateParams); override; // Autopilot builds only: bring the startup window up WITHOUT taking the keyboard focus. See the implementation.
 procedure DoShow; override;
 procedure SetZOrder(TopMost: Boolean); override; // Autopilot builds only: BringToFront must not activate while the startup gate is up
@@ -3390,18 +3406,17 @@ procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION; { Windows
 function CloseQuery: boolean; override;
 procedure SchedulePostInitialize; // Queue FormPostInitialize to run once the message loop is pumping. Called by TAppData.CreateMainForm. See the implementation for why this is NOT a posted window message.
 procedure FormPostInitialize; virtual; // Takes place after the form was fully created
-procedure FormPreRelease; virtual; // Takes place before the form is destroyed. It is guaranteed to be called exactly once, unless it or SaveForm raises: then the next close of the user calls it again.
-procedure saveBeforeExit; // Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive â€” Application-owned forms are otherwise destroyed AFTER AppData's finalization (in Vcl.Forms' finalization).
+procedure FormPreRelease; virtual; // Takes place before the form is destroyed. Called once, unless it or SaveForm raises: then the next close of the user calls it again. So an override only saves here and frees its objects in Destroy.
+procedure saveBeforeExit; // Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization (in Vcl.Forms' finalization).
 procedure LoadForm; virtual;
 procedure SaveForm; virtual;
 procedure MainFormCaption(const Caption: string);
 procedure BorrowControl(Control: TControl; NewParent: TWinControl); // Show a control of another form on this form. It goes back to its own form before this form is destroyed. See the implementation.
 ```
 
-## LightVcl.Visual.AssociateExt (6)
+## LightVcl.Visual.AssociateExt (5)
 
 ```pascal
-procedure CreateWnd; override;
 procedure CreateWindowHandle(const Params: TCreateParams); override;
 procedure chkAllUsersClick (Sender: TObject);
 procedure btnAssociateClick (Sender: TObject);
@@ -3651,9 +3666,10 @@ procedure Register;
 function Real2Str(CONST ExtValue: Extended; Decimals: Byte = 1): string;
 ```
 
-## LightVcl.Visual.FreeDiskSpace (3)
+## LightVcl.Visual.FreeDiskSpace (4)
 
 ```pascal
+procedure setUpControls;
 procedure CreateWnd; override;
 function DriveCount: Integer;
 procedure Register;
@@ -3858,7 +3874,7 @@ procedure Resize; override;
 procedure Register;
 ```
 
-## LightVcl.Visual.MsgDispatcher (14)
+## LightVcl.Visual.MsgDispatcher (13)
 
 ```pascal
 procedure setTime(Value: Integer);
@@ -3868,7 +3884,6 @@ procedure CloseExecute(Sender: TObject);
 procedure MuteExecute (Sender: TObject);
 procedure PlayTopMsg; { When there are no Winapi.Messages, I stop the timer }
 procedure StartAnimation;
-procedure CreateWnd; override;
 procedure AddMessage(sMsg: string);
 procedure ClearMessages; { Clear all existing messages }
 procedure AddBlank;
@@ -3926,7 +3941,7 @@ function GetFiles(CONST FileType: string; CONST ReturnFullPath, DigSubdirectorie
 procedure Register;
 ```
 
-## LightVcl.Visual.ProxyList (13)
+## LightVcl.Visual.ProxyList (12)
 
 ```pascal
 function GetConnectionType: TConType;
@@ -3935,7 +3950,6 @@ procedure ConectionTypeChanged(Sender: TObject);
 procedure btnLocateClick(Sender: TObject);
 procedure btnAutoDetectClick(Sender: TObject);
 procedure btnCleanClick(Sender: TObject);
-procedure CreateWnd; override;
 procedure LoadProxyFile(CONST aFileName: string);
 procedure Save; { Save content to disk }
 procedure LoadSettings (CONST IniFile: TIniFileEx);
@@ -4412,4 +4426,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3198 public routines across 241 units._
+_3207 public routines across 242 units._
