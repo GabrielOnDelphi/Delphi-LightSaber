@@ -3,13 +3,13 @@
         <ProjectGuid>{86A7DC54-2BCF-43C4-B6A1-11E9B4207D4B}</ProjectGuid>
     </PropertyGroup>
     <ItemGroup>
-        <Projects Include="VCL\Template App Minimal\VCL_TemplateMicro.dproj">
+        <Projects Include="VCL\Template App 1 Micro\VCL_TemplateMicro.dproj">
             <Dependencies/>
         </Projects>
-        <Projects Include="VCL\Template App Simple\VCL_TemplateSimple.dproj">
+        <Projects Include="VCL\Template App 2 Simple\VCL_TemplateSimple.dproj">
             <Dependencies/>
         </Projects>
-        <Projects Include="VCL\Template App Full\VCL_TemplateFull.dproj">
+        <Projects Include="VCL\Template App 3 Full\VCL_TemplateFull.dproj">
             <Dependencies/>
         </Projects>
         <Projects Include="VCL\Template Universal Uninstaller\VCL_Uninstaller.dproj">
@@ -42,31 +42,31 @@
         </BorlandProject>
     </ProjectExtensions>
     <Target Name="VCL_TemplateMicro">
-        <MSBuild Projects="VCL\Template App Minimal\VCL_TemplateMicro.dproj"/>
+        <MSBuild Projects="VCL\Template App 1 Micro\VCL_TemplateMicro.dproj"/>
     </Target>
     <Target Name="VCL_TemplateMicro:Clean">
-        <MSBuild Projects="VCL\Template App Minimal\VCL_TemplateMicro.dproj" Targets="Clean"/>
+        <MSBuild Projects="VCL\Template App 1 Micro\VCL_TemplateMicro.dproj" Targets="Clean"/>
     </Target>
     <Target Name="VCL_TemplateMicro:Make">
-        <MSBuild Projects="VCL\Template App Minimal\VCL_TemplateMicro.dproj" Targets="Make"/>
+        <MSBuild Projects="VCL\Template App 1 Micro\VCL_TemplateMicro.dproj" Targets="Make"/>
     </Target>
     <Target Name="VCL_TemplateSimple">
-        <MSBuild Projects="VCL\Template App Simple\VCL_TemplateSimple.dproj"/>
+        <MSBuild Projects="VCL\Template App 2 Simple\VCL_TemplateSimple.dproj"/>
     </Target>
     <Target Name="VCL_TemplateSimple:Clean">
-        <MSBuild Projects="VCL\Template App Simple\VCL_TemplateSimple.dproj" Targets="Clean"/>
+        <MSBuild Projects="VCL\Template App 2 Simple\VCL_TemplateSimple.dproj" Targets="Clean"/>
     </Target>
     <Target Name="VCL_TemplateSimple:Make">
-        <MSBuild Projects="VCL\Template App Simple\VCL_TemplateSimple.dproj" Targets="Make"/>
+        <MSBuild Projects="VCL\Template App 2 Simple\VCL_TemplateSimple.dproj" Targets="Make"/>
     </Target>
     <Target Name="VCL_TemplateFull">
-        <MSBuild Projects="VCL\Template App Full\VCL_TemplateFull.dproj"/>
+        <MSBuild Projects="VCL\Template App 3 Full\VCL_TemplateFull.dproj"/>
     </Target>
     <Target Name="VCL_TemplateFull:Clean">
-        <MSBuild Projects="VCL\Template App Full\VCL_TemplateFull.dproj" Targets="Clean"/>
+        <MSBuild Projects="VCL\Template App 3 Full\VCL_TemplateFull.dproj" Targets="Clean"/>
     </Target>
     <Target Name="VCL_TemplateFull:Make">
-        <MSBuild Projects="VCL\Template App Full\VCL_TemplateFull.dproj" Targets="Make"/>
+        <MSBuild Projects="VCL\Template App 3 Full\VCL_TemplateFull.dproj" Targets="Make"/>
     </Target>
     <Target Name="VCL_Uninstaller">
         <MSBuild Projects="VCL\Template Universal Uninstaller\VCL_Uninstaller.dproj"/>
