@@ -317,7 +317,7 @@ begin
 
   inherited Loaded;
 
-  // Font, snap, alpha
+  // Opacity
   SetGuiProperties(Self);
 
   // Note: we CANNOT set the MainForm caption here. FMX assigns Application.MainForm only AFTER the constructor (and thus Loaded) returns — see RealCreateForms in FMX.Forms.pas. During Loaded, Application.MainForm is still NIL, so any `Self = Application.MainForm` test here is always FALSE. The caption is set in the deferred ForceQueue block at the end of this method, where MainForm is valid.
@@ -372,19 +372,13 @@ begin
 end;
 
 
-// Apply font from MainForm and transparency settings
+{ Apply the opacity of AppData.
+  The form has a window already: FMX creates it in TCommonCustomForm.InitializeNewForm, before the .fmx is streamed and Loaded runs.
+  FMX may replace that window at the first Show; TAppData.formHandleCreated applies the opacity to the new one, so this call is only the first apply.
+  An FMX form has no Font property (FMX.Forms.pas), so there is no font to copy from the main form, as the VCL TAppData does. }
 procedure TLightForm.SetGuiProperties(Form: TForm);
 begin
-  {$IFDEF FullAppData}
-   // Font - copy from MainForm to secondary forms
-   if (Form <> Application.MainForm)
-   AND (Application.MainForm <> NIL)
-   then Form.Font:= Application.MainForm.Font;
-
-   // Form transparency
-   Form.AlphaBlendValue:= AppData.Opacity;
-   Form.AlphaBlend:= AppData.Opacity < 255;
-  {$ENDIF}
+  AppData.ApplyOpacity(Form);
 end;
 
 
