@@ -1,90 +1,46 @@
 UNIT FormSettings;
 
 {=============================================================================================================
-   2024.10
+   2026.12.13
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
-   A template form that allows the user to change the behavior/settings of an application:
-     Skins
-     Tooltips & Hints
-     Language
-     Autostartup
-     Font size
-     User-defined application storage folder
-=============================================================================================================}
+   The Settings form of this application.
+   It inherits the generic tabs (System, Help, Interface) from TfrmSettingsBase in FrameVCL\FormSettingsBase.pas
+   and adds one tab of its own, "User defined", bound to TGuiSettings (LightCore.GuiSettings.pas).
 
-{ToDo: fix issue with Skins. SkinForm loses modality after I apply skins. Maybe I close the form after I apply skins? }
+   Your own application:
+     - copy this small unit, not the base form
+     - replace the "User defined" tab and TGuiSettings with your own tab and your own TAppSettings descendant
+     - never rename or delete an inherited control: hide it instead (rule in the header of FormSettingsBase.pas)
+=============================================================================================================}
 
 INTERFACE
 {$DENYPACKAGEUNIT ON} {Prevents unit from being placed in a package. https://docwiki.embarcadero.com/RADStudio/Alexandria/en/Packages_(Delphi)#Naming_packages }
 
 USES
-  WinApi.Windows, WinApi.Messages,
   System.SysUtils, System.Classes,
-  Vcl.StdCtrls, Vcl.ComCtrls, Vcl.Forms, Vcl.Controls, Vcl.Samples.Spin, Vcl.Dialogs,
-  LightVcl.Visual.INIFile, LightVcl.Visual.PathEdit, LightVcl.Visual.RadioButton, LightVcl.Visual.CheckBox, LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Visual.AppDataForm, LightCore.GuiSettings,
-  Vcl.ExtCtrls, LightVcl.Visual.SpinEdit;
+  Vcl.StdCtrls, Vcl.ComCtrls, Vcl.Forms, Vcl.Controls, Vcl.Samples.Spin,
+  LightCore.GuiSettings, FormSettingsBase, Vcl.Dialogs, Vcl.ExtCtrls, LightVcl.Visual.SpinEdit,
+  LightVcl.Visual.RadioButton, LightVcl.Visual.PathEdit, LightVcl.Visual.CheckBox;
 
 TYPE
-  TfrmSettings = class(TLightForm)
-    FontDialog         : TFontDialog;
-    pgCtrl             : TPageControl;
-    tabSystem          : TTabSheet;
-    tabHelp            : TTabSheet;
-    btnCrash           : TButton;
-    btnDesktopShortcut : TButton;
-    btnFont            : TButton;
-    btnSkins           : TButton;
-    chkAutoStartUp     : TLightCheckBox;
-    chkStartMinim      : TLightCheckBox;
-    chkTrayIcon        : TLightCheckBox;
-    chkUser            : TCheckBox;
-    GroupBox1          : TGroupBox;
-    GroupHelp          : TGroupBox;
-    grpSystem          : TGroupBox;
+  TfrmSettings = class(TfrmSettingsBase)
+    tabUserDefined     : TTabSheet;
     grpUser            : TGroupBox;
     Label1             : TLabel;
-    lblHintHide        : TLabel;
-    Path               : TlightPathEdit;
-    radHintsOff        : TLightRadioButton;
-    radHintsStatBar    : TLightRadioButton;
-    radHintsTooltips   : TLightRadioButton;
-    spnHideHint        : TSpinEdit;
+    chkUser            : TCheckBox;
     spnUser            : TSpinEdit;
-    tabInterface       : TTabSheet;	
-    tabUserDefined     : TTabSheet;
-    chkLogOnError: TCheckBox;
-    spnOpacity: TCubicSpinEditSplit;
-    procedure btnCrashClick           (Sender: TObject);
-    procedure btnDesktopShortcutClick (Sender: TObject);
-    procedure btnFontClick            (Sender: TObject);
-    procedure btnSkinsClick           (Sender: TObject);
-    procedure FontDialogApply         (Sender: TObject; Wnd: HWND);
-    procedure FormClose               (Sender: TObject; var Action: TCloseAction);
-    procedure FormCloseQuery          (Sender: TObject; var CanClose: Boolean);
-    procedure FormCreate              (Sender: TObject);
-    procedure spnHideHintChange       (Sender: TObject);
-    procedure spnOpacity2Change        (Sender: TObject);
-    procedure FontDialogClose(Sender: TObject);
-    procedure FontDialogShow(Sender: TObject);
-  protected
   private
-    GuiSettings: TGuiSettings;    // GUI Settings are created separatedly from the form because we want to access them even if the form is not running.
-
-    procedure GuiFromObject;  // Called after the main form was fully created
-    procedure ObjectFromGUI;
-
+    GuiSettings: TGuiSettings;    // Not owned. GUI Settings are created separatedly from the form because we want to access them even if the form is not running.
+  protected
+    procedure GuiFromObject; override;
+    procedure ObjectFromGUI; override;
   public
-    procedure FormPostInitialize; override; // Called after the main form was fully created
-    procedure FormPreRelease; override;
-    class procedure CreateFormModal(aGuiSettings: TGuiSettings); static;
+    class procedure CreateFormModal(aGuiSettings: TGuiSettings);
  end;
 
 
 IMPLEMENTATION {$R *.dfm}
-
-USES
-   LightCore.INIFile, LightCore.Debugger, LightVcl.Common.Debugger, LightVcl.Common.Translate, FormSkinsDisk, LightCore.Win.Shell, FormMain;
 
 
 
@@ -94,172 +50,37 @@ USES
 class procedure TfrmSettings.CreateFormModal(aGuiSettings: TGuiSettings);
 VAR frmSettings: TfrmSettings;
 begin
- TAppData.RaiseIfStillInitializing;
-
  Assert(aGuiSettings <> NIL);
 
- AppData.CreateFormHidden(TfrmSettings, frmSettings);
+ frmSettings:= CreateHidden as TfrmSettings;
  frmSettings.GuiSettings:= aGuiSettings;
- frmSettings.GuiFromObject;
- frmSettings.ShowModal;    { Closed by mrOk/mrCancel. Set to caFree. }
+ frmSettings.ShowSettingsModal;    { Closed by mrOk/mrCancel. Set to caFree. }
 end;
-
-
-
-{--------------------------------------------------------------------------------------------------
-   CONSTRUCTOR
---------------------------------------------------------------------------------------------------}
-procedure TfrmSettings.FormCreate(Sender: TObject);
-begin
-// nope!
-end;
-
-
-procedure TfrmSettings.FormPostInitialize;
-begin
-  inherited FormPostInitialize;
-  FontDialog.Font.Assign(Font);
-  btnCrash.Visible:= AppData.BetaTesterMode;
-end;
-
-
-procedure TfrmSettings.FormPreRelease;
-begin
-  inherited;
-  ObjectFromGUI;
-end;
-
 
 
 
 
 {--------------------------------------------------------------------------------------------------
- CLOSE
+   GUI <-> GuiSettings
 --------------------------------------------------------------------------------------------------}
-{ Esc closes the form: CloseOnEscape = True in the DFM (TLightForm.CMDialogKey). Like the X button, the close saves the settings (FormPreRelease). }
-procedure TfrmSettings.FormClose(Sender: TObject; var Action: TCloseAction);
-begin
- Action := caFree;
-end;
-
-
-procedure TfrmSettings.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
-begin
- CanClose := TRUE;
-end;
-
-
 procedure TfrmSettings.GuiFromObject;
 begin
- { Get settings from AppData }
- Path            .Path    := AppData.UserPath;
- spnOpacity      .Value   := AppData.Opacity;
- chkAutoStartUp  .Checked := AppData.autoStartUp;
- chkStartMinim   .Checked := AppData.StartMinim;
- chkTrayIcon     .Checked := AppData.Minimize2Tray;
- radHintsOff     .Checked := AppData.HintType = htOff;
- radHintsTooltips.Checked := AppData.HintType = htTooltips;
- radHintsStatBar .Checked := AppData.HintType = htStatBar;
- spnHideHint     .Value   := AppData.HideHint;
- chkLogOnError   .Checked := AppData.RamLog.ShowonError;
+ inherited GuiFromObject;   // The AppData controls
 
- { Demo/template settings }
  Assert(GuiSettings <> NIL);
- chkUser         .Checked := GuiSettings.bUser;   // Replace this with your own code
- spnUser         .Value   := GuiSettings.iUser;   // Replace this with your own code
+ chkUser.Checked:= GuiSettings.bUser;   // Replace this with your own code
+ spnUser.Value  := GuiSettings.iUser;   // Replace this with your own code
 end;
 
 
 procedure TfrmSettings.ObjectFromGUI;
 begin
- { Save settings to AppData }
- AppData.UserPath      := Path.Path;
- AppData.Opacity       := spnOpacity    .Value;
- AppData.autoStartUp   := chkAutoStartUp.Checked;
- AppData.StartMinim    := chkStartMinim .Checked;
- AppData.Minimize2Tray := chkTrayIcon   .Checked;
- AppData.HideHint      := spnHideHint   .Value;
- AppData.ShowLogOnError:= chkLogOnError .Checked;     // through AppData, not RamLog: the setter passes it to RamLog and TAppDataCore.SaveSettings stores it
+ inherited ObjectFromGUI;   // The AppData controls
 
- if radHintsOff     .Checked then AppData.HintType := htOff else
- if radHintsTooltips.Checked then AppData.HintType := htTooltips else
- if radHintsStatBar .Checked then AppData.HintType := htStatBar
-   else RAISE Exception.Create('Undefined HintType!');
-
- { Demo/template settings }
+ Assert(GuiSettings <> NIL);
  GuiSettings.bUser:= chkUser.Checked;   // Replace this with your own code
  GuiSettings.iUser:= spnUser.Value;     // Replace this with your own code
 end;
-
-
-
-{--------------------------------------------------------------------------------------------------
-   SETTINGS
---------------------------------------------------------------------------------------------------}
-procedure TfrmSettings.spnHideHintChange(Sender: TObject);
-begin
-  Application.HintHidePause:= spnHideHint.Value;                                 // Specifies the time interval to wait before hiding the Help Hint if the mouse has not moved from the control or menu item. Windows' default is 2500 ms
-end;
-
-
-procedure TfrmSettings.btnDesktopShortcutClick(Sender: TObject);
-begin
-  LightCore.Win.Shell.CreateShortcut(AppData.AppName, TRUE);
-end;
-
-
-procedure TfrmSettings.btnSkinsClick(Sender: TObject);
-begin
-  TFormStyleDisk.ShowAsModal;
-end;
-
-
-procedure TfrmSettings.spnOpacity2Change(Sender: TObject);
-begin
-  AppData.Opacity:= spnOpacity.Value;   // The setter applies it to all open forms
-end;
-
-
-
-{--------------------------------------------------------------------------------------------------
-   TRAY & FONTS
---------------------------------------------------------------------------------------------------}
-procedure TfrmSettings.FontDialogApply(Sender: TObject; Wnd: HWND);
-begin
-  FontDialogClose(Sender);
-end;
-
-
-procedure TfrmSettings.FontDialogClose(Sender: TObject);
-begin
-  AppData.Font:= FontDialog.Font; // Apply this font to all existing forms.
-end;
-
-
-procedure TfrmSettings.FontDialogShow(Sender: TObject);
-begin
-  //
-end;
-
-procedure TfrmSettings.btnFontClick(Sender: TObject);
-begin
-  FontDialog.Font:= AppData.Font;
-  FontDialog.Execute(Self.Handle);
-end;
-
-
-
-
-{-------------------------------------------------------------------------------------------------------------
-   STUFF
--------------------------------------------------------------------------------------------------------------}
-
-procedure TfrmSettings.btnCrashClick(Sender: TObject);
-begin
-  GenerateCrashNIL;
-end;
-
-
 
 
 end.

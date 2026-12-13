@@ -3,7 +3,7 @@ object frmMain: TfrmMain
   Top = 327
   AlphaBlendValue = 249
   Caption = 'Enviroment'
-  ClientHeight = 477
+  ClientHeight = 580
   ClientWidth = 771
   Color = clBtnFace
   Constraints.MinHeight = 300
@@ -27,7 +27,7 @@ object frmMain: TfrmMain
     Left = 0
     Top = 0
     Width = 771
-    Height = 458
+    Height = 561
     ActivePage = tabMain
     Align = alClient
     TabOrder = 0
@@ -38,7 +38,7 @@ object frmMain: TfrmMain
         Left = 3
         Top = 3
         Width = 566
-        Height = 419
+        Height = 522
         Align = alClient
         Lines.Strings = (
           'This program implements the following features:'
@@ -85,51 +85,61 @@ object frmMain: TfrmMain
         Left = 575
         Top = 3
         Width = 185
-        Height = 419
+        Height = 522
         Align = alRight
+        BevelOuter = bvNone
         TabOrder = 0
         object btnStart: TButton
           AlignWithMargins = True
-          Left = 4
-          Top = 362
-          Width = 177
+          Left = 3
+          Top = 466
+          Width = 179
           Height = 53
           Align = alBottom
           Caption = 'START'
           TabOrder = 0
           OnClick = btnSTARTClick
         end
-        object chkBox1: TCheckBox
+        object chkBox1: TLightCheckBox
           Left = 16
           Top = 27
-          Width = 97
+          Width = 104
           Height = 17
-          Caption = 'Checkbox 1'
+          Hint = 'Auto-resizable checkbox'
+          Caption = 'Roger Waters'
           TabOrder = 1
+          AutoSize = True
         end
-        object RadioButton1: TRadioButton
-          Left = 16
-          Top = 93
-          Width = 113
-          Height = 17
-          Caption = 'Do it'
-          TabOrder = 2
-        end
-        object RadioButton2: TRadioButton
-          Left = 16
-          Top = 116
-          Width = 113
-          Height = 17
-          Caption = 'Don'#39't do it'
-          TabOrder = 3
-        end
-        object chkBox2: TCheckBox
+        object chkBox2: TLightCheckBox
           Left = 16
           Top = 51
-          Width = 97
+          Width = 109
           Height = 17
-          Caption = 'Checkbox 2'
+          Hint = 'Auto-resizable checkbox'
+          Caption = 'David Gilmour'
           TabOrder = 4
+          AutoSize = True
+        end
+        object RadioButton1: TLightRadioButton
+          Left = 16
+          Top = 103
+          Width = 50
+          Height = 17
+          Hint = 'Auto-resizable radiobutton'
+          Caption = 'Do it'
+          Checked = True
+          TabOrder = 2
+          AutoSize = True
+        end
+        object RadioButton2: TLightRadioButton
+          Left = 16
+          Top = 126
+          Width = 85
+          Height = 17
+          Hint = 'Auto-resizable radiobutton'
+          Caption = 'Don'#39't do it'
+          TabOrder = 3
+          AutoSize = True
         end
       end
     end
@@ -140,16 +150,55 @@ object frmMain: TfrmMain
         Left = 0
         Top = 0
         Width = 763
-        Height = 425
+        Height = 528
         Align = alClient
         AutoScroll = True
         TabOrder = 0
+        DesignSize = (
+          763
+          528)
+        inherited btnShowLog: TButton
+          Top = 71
+          Anchors = []
+        end
+        inherited btnLogHint: TButton
+          Top = 131
+          Anchors = []
+        end
+        inherited btnLogInfo: TButton
+          Top = 173
+          Anchors = []
+        end
+        inherited btnLogVerb: TButton
+          Top = 214
+          Anchors = []
+        end
+        inherited btnLogImpo: TButton
+          Top = 256
+          Anchors = []
+        end
+        inherited btnLogWarn: TButton
+          Top = 298
+          Anchors = []
+        end
+        inherited btnLogError: TButton
+          Top = 339
+          Anchors = []
+        end
+        inherited btnLogEmpty: TButton
+          Top = 381
+          Anchors = []
+        end
+        inherited btnLogBold: TButton
+          Top = 423
+          Anchors = []
+        end
       end
     end
   end
   object StatBar: TStatusBar
     Left = 0
-    Top = 458
+    Top = 561
     Width = 771
     Height = 19
     Panels = <>

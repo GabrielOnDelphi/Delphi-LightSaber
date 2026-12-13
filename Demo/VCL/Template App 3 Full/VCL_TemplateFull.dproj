@@ -101,7 +101,10 @@
             <Form>frmMain</Form>
             <FormType>dfm</FormType>
         </DCCReference>
-        <DCCReference Include="FormSettings.pas"/>
+        <DCCReference Include="FormSettings.pas">
+            <Form>frmSettings</Form>
+            <FormType>dfm</FormType>
+        </DCCReference>
         <DCCReference Include="FrameLogDemo.pas">
             <Form>FrameLog</Form>
             <FormType>dfm</FormType>
@@ -109,6 +112,10 @@
         </DCCReference>
         <DCCReference Include="..\..\..\FrameVCL\FormSkinsDisk.pas">
             <Form>FormStyleDisk</Form>
+            <FormType>dfm</FormType>
+        </DCCReference>
+        <DCCReference Include="..\..\..\FrameVCL\FormSettingsBase.pas">
+            <Form>frmSettingsBase</Form>
             <FormType>dfm</FormType>
         </DCCReference>
         <DCCReference Include="..\..\..\FrameVCL\AutoTranslator\FormTranslatorIniEditor.pas"/>

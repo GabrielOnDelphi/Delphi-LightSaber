@@ -22,7 +22,9 @@ Additional to the above example, this example has only a few lines of extra code
  * User-selectable skins
  * Automatic logging
  * Automatically pop up the log on warnings and errors
- * Settings form 
+ * Settings form - inherited from the library form FrameVCL\FormSettingsBase.pas (System, Help and Interface tabs); the demo adds only its "User defined" tab.
+   In your own program, inherit from TfrmSettingsBase too: do not copy the base form. Rules in the header of FormSettingsBase.pas.
+ * Settings file of the application - TGuiSettings, a descendant of TAppSettings (LightCore.AppSettings.pas). For your own settings, write a small descendant of TAppSettings: do not copy LightCore.GuiSettings.pas.
  * Convert the program to paid Trial/Shareware (via the private Proteus library - off by default; define PROTEUS and add the LightProteus folder to the search path to turn it on) 
  * Minimize to system tray (via external library) 
  * Single instance

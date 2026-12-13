@@ -16,7 +16,8 @@ USES
   Vcl.Menus, Vcl.AppEvnts, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.Forms, Vcl.Controls, Vcl.ExtCtrls, Vcl.ActnList, Vcl.Graphics, CoolTrayIcon,
   {$IFDEF PROTEUS} cpProteus, cpProteusIO, {$ENDIF}
   LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.SystemTime, LightVcl.Common.Clipboard, LightVcl.Visual.PathEdit, LightVcl.Visual.StatusBar, LightCore.GuiSettings, LightVcl.Visual.AppDataForm, LightCore, LightCore.Time,
-  FrameLogDemo;
+  FrameLogDemo, Vcl.Samples.Spin, LightVcl.Visual.SpinEdit, LightVcl.Visual.CheckBox,
+  LightVcl.Visual.RadioButton;
 
 TYPE
   TfrmMain = class(TLightForm)
@@ -44,14 +45,14 @@ TYPE
     TrayIcon    : TCoolTrayIcon;
     btnStart    : TButton;
     StatBar     : TStatusBar;
-    chkBox1: TCheckBox;
-    RadioButton1: TRadioButton;
-    RadioButton2: TRadioButton;
-    chkBox2: TCheckBox;
     Settings1: TMenuItem;
     Skins1: TMenuItem;
     Programsettings1: TMenuItem;
     actSkins: TAction;
+    chkBox1: TLightCheckBox;
+    chkBox2: TLightCheckBox;
+    RadioButton1: TLightRadioButton;
+    RadioButton2: TLightRadioButton;
     procedure actAboutExecute    (Sender: TObject);
     procedure actEnterKeyExecute (Sender: TObject);
     procedure actLanguageExecute (Sender: TObject);
