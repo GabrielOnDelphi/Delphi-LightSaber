@@ -1,7 +1,7 @@
 ﻿UNIT LightFmx.Common.AppData;
 
 {=============================================================================================================
-   2026.07.06
+   2026.12.13
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    FEATURES
@@ -10,8 +10,8 @@
        - Get application's version.
        - Log error messages to a special window that pops up when you send warnings and errors to it.
          The Log window (TfrmRamLog) is automatically created (hidden) and destroyed.
-       - Create new forms and give them the main form's font.
-       - Change the font for all running forms.
+       - Create new forms (an FMX form has no Font property, so there is no shared font to give them).
+       - Apply AppData.Opacity to all forms (Windows only).
        - Basic support for an uninstaller: it can find out where the app was installed.
        - Basic support for licensing (trial period) system. See Proteus for details.
        - Translation engine (multi-language GUI). Not ready yet under FMX.
@@ -109,7 +109,7 @@ USES
   {$IFDEF MacOS}
    Posix.Stdlib, Posix.Unistd,
   {$ENDIF}
-  System.SysUtils, System.Classes, System.UITypes, System.Types, System.IOUtils, System.Generics.Collections,
+  System.SysUtils, System.Classes, System.UITypes, System.Types, System.IOUtils, System.Generics.Collections, System.Messaging,
   FMX.Forms, FMX.Platform,
   LightFmx.Common.LogForm,
   LightCore.AppData, LightCore.IO;
@@ -127,8 +127,10 @@ TYPE
     FPendingAutoStates: TList<TPendingAutoState>;  // Stores AutoState by class name for queued forms (aReference = NIL)
     FFormLog: TfrmRamLog;       // The Log form (to be used by the entire program). Owned by TApplication. Freed by whichever comes first: DoneApplication (an app that called Run) or TAppData.Destroy (no Run) - see the comment there. TfrmRamLog.FormDestroy calls LogFormDestroyed, so the other one does not free it again.
     function getLogForm: TfrmRamLog;
+    procedure formHandleCreated(const Sender: TObject; const M: TMessage);
   protected
     procedure setHintType(const aHintType: THintType); override;
+    procedure setOpacity(const Value: Integer); override;
   public
    {--------------------------------------------------------------------------------------------------
       INIT
@@ -156,6 +158,7 @@ TYPE
 
     function  GetAutoState(Form: TForm): TAutoState;  // Called from TLightForm.Loaded
     procedure ShowModal(aForm: TForm);    // Available everywhere except Android
+    procedure ApplyOpacity(Form: TCommonCustomForm);  // Windows only. Does nothing on the other platforms
 
    {--------------------------------------------------------------------------------------------------
       Others
@@ -171,7 +174,11 @@ VAR                      // To-Do: make sure AppData is unique (make it Singleto
 
 
 IMPLEMENTATION
-USES LightCore, LightFmx.Common.AppData.Form;
+USES
+  {$IFDEF MSWINDOWS}
+  FMX.Platform.Win,   // FormToHWND
+  {$ENDIF}
+  System.Math, FMX.Types, LightCore, LightFmx.Common.AppData.Form;
 
 
 
@@ -185,6 +192,7 @@ begin
   Application.Title    := aAppName;
   Application.ShowHint := TRUE;                   // Set later via the HintType property. It is true by default anyway
   FPendingAutoStates   := TList<TPendingAutoState>.Create;
+  TMessageManager.DefaultManager.SubscribeToMessage(TAfterCreateFormHandle, formHandleCreated);  // Unsubscribed in Destroy
 
   inherited Create(aAppName, WindowClassName, MultiThreaded);
   FFormLog:= NIL;
@@ -225,6 +233,9 @@ begin
     Freeing it here keeps the whole teardown inside a live-AppData context.
     TComponent.Destroy unhooks it from Application. }
   FreeAndNil(FFormLog);
+
+  { In an app that never called Run, the forms outlive this object (CASE 2 in the FINALIZATION comment). A form handle created after this point must not call a freed TAppData. }
+  TMessageManager.DefaultManager.Unsubscribe(TAfterCreateFormHandle, formHandleCreated);
 
   FreeAndNil(FPendingAutoStates);
   inherited Destroy;
@@ -669,6 +680,74 @@ procedure TAppData.setHintType(const aHintType: THintType);
 begin
   FHintType:= aHintType;
   Application.ShowHint:= aHintType > htOff;
+end;
+
+
+
+
+{--------------------------------------------------------------------------------------------------
+   OPACITY
+   An FMX form has no AlphaBlend/AlphaBlendValue (FMX.Forms.pas), so on Windows we make its window a layered window ourselves.
+   Off Windows ApplyOpacity does nothing yet.
+--------------------------------------------------------------------------------------------------}
+
+{ Apply the new opacity to all existing forms.
+  Future forms, and forms whose window FMX recreates, get it in formHandleCreated.
+  Runs also inside TAppDataCore.Create (DefaultSettings, LoadSettings), before the AppData global is assigned, so it uses only Self.
+  FMX has no splash form of its own in LightSaber, so no form is skipped by name, unlike the VCL TAppData. }
+procedure TAppData.setOpacity(const Value: Integer);
+begin
+  inherited;
+  if Screen <> NIL then
+    for VAR i:= 0 to Screen.FormCount - 1 DO
+      ApplyOpacity(Screen.Forms[i]);
+end;
+
+
+{ FMX destroys the window of a form and creates a new one in TCommonCustomForm.Recreate (FMX.Forms.pas): at the first Show when a property streamed from the .fmx changed the window style, and later when BorderStyle, FormStyle, Transparency or full screen change.
+  The new window has no layered style, so the opacity is applied again each time FMX sends TAfterCreateFormHandle (end of TCommonCustomForm.CreateHandle). }
+procedure TAppData.formHandleCreated(const Sender: TObject; const M: TMessage);
+begin
+  ApplyOpacity(TAfterCreateFormHandle(M).Value);
+end;
+
+
+{ Windows: makes the window of the form a layered window with the alpha of Opacity (0 = invisible, 255 = opaque). At 255 it removes the layered style again, as Microsoft advises ("Using Layered Windows" in https://learn.microsoft.com/en-us/windows/win32/winmsg/using-windows).
+  Skipped:
+    - Transparency = TRUE forms. FMX itself creates their window with WS_EX_LAYERED and paints them with UpdateLayeredWindow (TPlatformWin.CreateWindow and TWinWindowHandle.UpdateLayer in FMX.Platform.Win.pas).
+      Microsoft: once SetLayeredWindowAttributes was called for a layered window, UpdateLayeredWindow fails until the layered style bit is cleared and set again (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setlayeredwindowattributes). So touching such a form would stop FMX from painting it.
+    - Popup forms (FormStyle = Popup): the drop-down of a combo box, a TPopup, a hint. They are part of a control, not windows of the user.
+      FMX sets FormStyle after the first window exists, and replaces that window at the first Show (TCommonCustomForm.SetFormStyle), so the window the user sees is created when FormStyle is already Popup.
+    - A form without a window yet (FormToHWND returns 0). }
+procedure TAppData.ApplyOpacity(Form: TCommonCustomForm);
+{$IFDEF MSWINDOWS}
+VAR
+  Wnd: HWND;
+  ExStyle: LONG_PTR;
+{$ENDIF}
+begin
+  Assert(Form <> NIL, 'ApplyOpacity: Form is NIL');
+  {$IFDEF MSWINDOWS}
+  if Form.Transparency
+  OR (Form.FormStyle = TFormStyle.Popup) then EXIT;
+
+  Wnd:= FormToHWND(Form);
+  if Wnd = 0 then EXIT;
+
+  ExStyle:= GetWindowLongPtr(Wnd, GWL_EXSTYLE);
+  if Opacity < 255 then
+    begin
+      if ExStyle AND WS_EX_LAYERED = 0
+      then SetWindowLongPtr(Wnd, GWL_EXSTYLE, ExStyle OR WS_EX_LAYERED);
+      SetLayeredWindowAttributes(Wnd, 0, Byte(EnsureRange(Opacity, 0, 254)), LWA_ALPHA);
+    end
+  else
+    if ExStyle AND WS_EX_LAYERED <> 0 then
+      begin
+        SetWindowLongPtr(Wnd, GWL_EXSTYLE, ExStyle AND NOT WS_EX_LAYERED);
+        RedrawWindow(Wnd, NIL, 0, RDW_ERASE OR RDW_INVALIDATE OR RDW_FRAME OR RDW_ALLCHILDREN);
+      end;
+  {$ENDIF}
 end;
 
 
