@@ -24,7 +24,6 @@ TYPE
 
  TMsgDispatcher = class(TPanel)
    private
-     Initialized: Boolean;
      FAnimate   : TAnimateImage;
      FCloseBtn  : TButton;
      FGradient  : TGradPanel;
@@ -45,7 +44,6 @@ TYPE
      procedure MuteExecute (Sender: TObject);
      procedure PlayTopMsg;                                                                         { When there are no Winapi.Messages, I stop the timer }
      procedure StartAnimation;
-     procedure CreateWnd; override;
    public
      constructor Create(AOwner: TComponent); override;
      destructor  Destroy;                    override;
@@ -60,6 +58,12 @@ TYPE
 
      property Mute        : Boolean  read FMute    write FMute default FALSE;                      { Mute sound notifications }
      property OnClose     : TOnClose read FOnClose Write FOnClose;                                 { The user pushed the little Close button and the control is not visible on screen anymore }
+
+     { The constructor sets these. Their default must match it, else a value equal to the ancestor's default is not written to the DFM.
+       Anchors needs "stored TRUE": the inherited IsAnchorsStored skips [akLeft, akTop] for alNone, and the constructor would win again }
+     property Anchors stored TRUE default [akLeft, akTop, akRight, akBottom];
+     property BevelInner default bvLowered;
+     property ShowCaption default FALSE;
  end;
 
 
@@ -79,30 +83,83 @@ constructor TMsgDispatcher.Create(AOwner: TComponent);
 begin
  inherited Create(AOwner);    // Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create
 
+ { The defaults go here, not in CreateWnd: CreateWnd runs after the DFM is read, so it would overwrite the values set in the Object Inspector
+   (TWinControl.UpdateShowing creates no window while csReadingState is set). None of these setters needs a window.
+   A size set here, before the control has a parent, is scaled to the parent's PPI by TControl.SetParent, together with the child controls. }
+ Width  := 544;
+ Height := 46;
+ Anchors:= [akLeft, akTop, akRight, akBottom];
+ BevelInner := bvLowered;
+ //Caption:= '';
+ ShowCaption := FALSE; // https://stackoverflow.com/questions/56859524/how-to-initialize-a-custom-control/64974040?noredirect=1#comment114931111_64974040
+
  { Animated image }
  FAnimate:= TAnimateImage.Create(Self);                                                            { It will be freed by the Parent control }
  FAnimate.Parent:= Self;   //But I can set Parent for child controls
  //FAnimate.SetSubComponent(True);
+ FAnimate.AutoSize   := FALSE;
+ FAnimate.Width      := 40;
+ FAnimate.Align      := alLeft;
+ FAnimate.Center     := TRUE;
+ FAnimate.Active     := FALSE;
+ FAnimate.Transparent:= TRUE;
+ FAnimate.NumLoops   := 1;                                                                         { Set to loop only once }
+ FAnimate.Interval   := 50;
 
  { Gradient }
  FGradient:= TGradPanel.Create(Self);                                                               { It will be freed by the Parent control }
  FGradient.Parent:= Self;    //But I can set Parent for child controls
+ FGradient.Align  := alClient;
+ FGradient.Color1 := 16762056;
+ FGradient.Color2 := 15657160;
+ //FGradient.Style:= gsDiagonalRF;
 
  { lblMainText }
  FMainText:= TLabel.Create(Self);                                                                  { It will be freed by the Parent control }
  FMainText.Parent:= Self;    //But I can set Parent for child controls
+ FMainText.Align      := alClient;
+ FMainText.Caption    := 'Welcome';   { A caption needs no window: without one, WM_SETTEXT only stores the text (TWinControl.DefaultHandler passes it to TControl.DefaultHandler) }
+ FMainText.Font.Color := clBlack;
+ FMainText.Font.Style := [fsBold];
+ FMainText.Font.Size  := 11;
+ FMainText.ParentFont := FALSE;
+ FMainText.Transparent:= TRUE;
+ FMainText.WordWrap   := TRUE;
+ FMainText.Layout     := tlCenter;
+ FMainText.OnClick    := ClickExecute;
 
  { Panel - Close/Mute holder }
  FRightPanel:= TPanel.Create(Self);                                                                { It will be freed by the Parent control }
  FRightPanel.Parent:= Self;    //But I can set Parent for child controls
+ FRightPanel.Align  := alRight;
+ FRightPanel.Caption:= '';
+ FRightPanel.Width  := 22;
 
  { Close button }
  FCloseBtn:= TButton.Create(Self);                                                                 { It will be freed by the Parent control }
  FCloseBtn.Parent:= FRightPanel;
+ FCloseBtn.Top        := 2;
+ FCloseBtn.Left       := 2;
+ FCloseBtn.Width      := 18;
+ FCloseBtn.Height     := 18;
+ FCloseBtn.Caption    := 'X';
+ FCloseBtn.Hint       := 'Close';
+ FCloseBtn.ShowHint   := TRUE;
+ FCloseBtn.ParentFont := FALSE;
+ FCloseBtn.OnClick    := CloseExecute;
 
  { Mute button }
  FMuteBtn:= TButton.Create(Self);                                                                  { It will be freed by the Parent control }
  FMuteBtn.Parent:= FRightPanel;
+ FMuteBtn.Top        := FCloseBtn.Top+ FCloseBtn.Height+ 3;
+ FMuteBtn.Left       := 2;
+ FMuteBtn.Width      := 18;
+ FMuteBtn.Height     := 18;
+ FMuteBtn.Caption    := 'M';
+ FMuteBtn.Hint       := 'Mute'+CRLFw+ 'Toggle sound on/off';
+ FMuteBtn.ShowHint   := TRUE;
+ FMuteBtn.ParentFont := FALSE;
+ FMuteBtn.OnClick    := MuteExecute;
 
  FMute:= FALSE;
  FMessages:= TStringList.Create;
@@ -113,91 +170,6 @@ begin
  { Show the first message which explains what is this control }
  //FMainText.Font.Size:= 11;
  AddMessage('TUTORIAL PANEL - Hints and tutorial messages will be displayed here.');
-end;
-
-
-//CreateWnd can be called more than once:  http://docs.embarcadero.com/products/rad_studio/delphiAndcpp2009/HelpUpdate2/EN/html/delphivclwin32/Controls_TWinControl_CreateWnd.html
-procedure TMsgDispatcher.CreateWnd;
-begin
- inherited CreateWnd;
-
- if NOT Initialized then { Make sure we don't call this code twice }
-  begin
-   Initialized:= TRUE;
-   Width  := 544;
-   Height := 46;
-   Anchors:= [akLeft, akTop, akRight, akBottom];
-   BevelInner := bvLowered;
-   //Caption:= '';
-   ShowCaption := FALSE; // https://stackoverflow.com/questions/56859524/how-to-initialize-a-custom-control/64974040?noredirect=1#comment114931111_64974040
-
-   with FAnimate DO
-    begin
-     AutoSize:= FALSE;
-     Width  := 40;
-     Align  := alLeft;
-     Center := TRUE;
-     Active := FALSE;
-     Transparent:= TRUE;
-     NumLoops:= 1;                                                                                   { Set to loop only once }
-     Interval:= 50;
-    end;
-
-   with FGradient DO
-    begin
-     Align   := alClient;
-     Color1  := 16762056;
-     Color2  := 15657160;
-     //Style     := gsDiagonalRF;
-    end;
-
-   with FMainText DO
-    begin
-     Align      := alClient;
-     Caption    := 'Welcome';   //  ANYTHING that requires a component to have its HWND cannot be done inside a constructor. For example, you cannot set the Caption of a custom control in its own constructor. Do it later in SetParent() or Loaded().
-     Font.Color := clBlack;
-     Font.Style := [fsBold];
-     Font.Size  := 11;
-     ParentFont := FALSE;
-     Transparent:= TRUE;
-     WordWrap   := TRUE;
-     Layout     := tlCenter;
-     OnClick    := ClickExecute;
-    end;
-
-    with FRightPanel DO
-    begin
-     Align  := alRight;
-     Caption:= '';
-     Width  := 22;
-    end;
-
-   with FCloseBtn DO
-    begin
-     Top        := 2;
-     Left       := 2;
-     Width      := 18;
-     Height     := 18;
-     Caption    := 'X';
-     Hint       := 'Close';
-     ShowHint   := TRUE;
-     ParentFont := FALSE;
-     OnClick    := CloseExecute;
-    end;
-
-   with FMuteBtn DO
-    begin
-     Top        := FCloseBtn.Top+ FCloseBtn.Height+ 3;
-     Left       := 2;
-     Width      := 18;
-     Height     := 18;
-     Caption    := 'M';
-     Hint       := 'Mute'+CRLFw+ 'Toggle sound on/off';
-     ShowHint   := TRUE;
-     ParentFont := FALSE;
-     OnClick    := MuteExecute;
-    end;
-  end;
 end;
 
 
