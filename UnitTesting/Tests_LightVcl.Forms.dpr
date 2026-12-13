@@ -112,7 +112,7 @@ begin
     TDUnitX.CheckCommandLine;
 
     // The fixtures this runner's tests read, relative to the EXE folder. Test.FormSkinsDisk copies this real style into the app's Skins folder.
-    MissingFixtures:= FixturesMissing(['..\Demo\VCL\Template App Full\System\Skins\CyanDusk.vsf']);
+    MissingFixtures:= FixturesMissing(['..\Demo\VCL\Template App 3 Full\System\Skins\CyanDusk.vsf']);
 
     // Create the test runner
     runner := TDUnitX.CreateRunner;

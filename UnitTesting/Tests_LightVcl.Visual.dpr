@@ -48,6 +48,8 @@ uses
   Test.LightVcl.Visual.CalendarCanvas in 'Test.LightVcl.Visual.CalendarCanvas.pas',
   LightVcl.Visual.CheckBox in '..\FrameVCL\LightVcl.Visual.CheckBox.pas',
   Test.LightVcl.Visual.CheckBox in 'Test.LightVcl.Visual.CheckBox.pas',
+  LightVcl.Visual.RadioButton in '..\FrameVCL\LightVcl.Visual.RadioButton.pas',
+  Test.LightVcl.Visual.RadioButton in 'Test.LightVcl.Visual.RadioButton.pas',
   LightVcl.Visual.Edit in '..\FrameVCL\LightVcl.Visual.Edit.pas',
   Test.LightVcl.Visual.Edit in 'Test.LightVcl.Visual.Edit.pas',
   LightVcl.Visual.ListBox in '..\FrameVCL\LightVcl.Visual.ListBox.pas',

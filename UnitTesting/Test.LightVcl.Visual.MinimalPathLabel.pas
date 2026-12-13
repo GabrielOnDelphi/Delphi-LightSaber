@@ -61,6 +61,15 @@ type
     [Test]
     procedure TestShowFullTextAsHint_False_NoHint;
 
+    [Test]
+    procedure TestOwnHint_KeptAboveFullPath;
+
+    [Test]
+    procedure TestSavedPathHint_NotDoubled;
+
+    [Test]
+    procedure TestOwnHint_ClearedLater_ShowsPathOnly;
+
     { Resize Tests }
     [Test]
     procedure TestResize_UpdatesCaption;
@@ -288,6 +297,63 @@ begin
     Lbl.CaptionMin:= TestPath;
 
     Assert.AreEqual('', Lbl.Hint, 'Hint should not be set when ShowFullTextAsHint is FALSE');
+  finally
+    FreeAndNil(Lbl);
+  end;
+end;
+
+
+{ A hint written in the DFM streams BEFORE CaptionMin. It must survive, with the full path below it,
+  also when CaptionMin changes later. }
+procedure TTestMinimalPathLabel.TestOwnHint_KeptAboveFullPath;
+var
+  Lbl: TMinimalPathLabel;
+begin
+  Lbl:= TMinimalPathLabel.Create(FForm);
+  Lbl.Parent:= FForm;
+  try
+    Lbl.Hint:= 'What this label shows';
+    Lbl.CaptionMin:= 'C:\Test\Path\File.txt';
+    Assert.AreEqual('What this label shows'+ sLineBreak+ 'C:\Test\Path\File.txt', Lbl.Hint, 'First path');
+
+    Lbl.CaptionMin:= 'D:\Other\File2.txt';
+    Assert.AreEqual('What this label shows'+ sLineBreak+ 'D:\Other\File2.txt', Lbl.Hint, 'Second path');
+  finally
+    FreeAndNil(Lbl);
+  end;
+end;
+
+
+{ An older DFM stores Hint = CaptionMin, because the IDE saved the hint that SetCaption wrote at design time.
+  That stored copy is not a hint of the user: it must not show the path twice. }
+procedure TTestMinimalPathLabel.TestSavedPathHint_NotDoubled;
+var
+  Lbl: TMinimalPathLabel;
+begin
+  Lbl:= TMinimalPathLabel.Create(FForm);
+  Lbl.Parent:= FForm;
+  try
+    Lbl.Hint:= 'C:\Test\Path\File.txt';
+    Lbl.CaptionMin:= 'C:\Test\Path\File.txt';
+    Assert.AreEqual('C:\Test\Path\File.txt', Lbl.Hint);
+  finally
+    FreeAndNil(Lbl);
+  end;
+end;
+
+
+procedure TTestMinimalPathLabel.TestOwnHint_ClearedLater_ShowsPathOnly;
+var
+  Lbl: TMinimalPathLabel;
+begin
+  Lbl:= TMinimalPathLabel.Create(FForm);
+  Lbl.Parent:= FForm;
+  try
+    Lbl.Hint:= 'What this label shows';
+    Lbl.CaptionMin:= 'C:\Test\Path\File.txt';
+    Lbl.Hint:= '';
+    Lbl.CaptionMin:= 'D:\Other\File2.txt';
+    Assert.AreEqual('D:\Other\File2.txt', Lbl.Hint);
   finally
     FreeAndNil(Lbl);
   end;

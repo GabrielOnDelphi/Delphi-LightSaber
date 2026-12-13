@@ -81,6 +81,13 @@ type
     { Loaded Tests }
     [Test]
     procedure TestLoaded_TriggersAdjustBounds;
+
+    { HiDPI: T102 - at 150 % and 200 % the auto width left too little room for the check box, so the end of the caption was cut }
+    [Test]
+    [TestCase('100 percent', '96')]
+    [TestCase('150 percent', '144')]
+    [TestCase('200 percent', '192')]
+    procedure TestHiDpi_AutoWidthFitsGlyphAndText(PPI: Integer);
   end;
 
 implementation
@@ -427,6 +434,43 @@ begin
   TLightCheckBoxAccess(CubicCheckBox).Loaded;
 
   Assert.AreEqual(AutoWidth, CubicCheckBox.Width, 'Loaded must run AdjustBounds');
+  FCheckBox:= CubicCheckBox;
+end;
+
+
+{ HiDPI Tests }
+
+{ T102. The form is scaled with ScaleForPPI, as VCL does when it moves to a monitor with another scale. Never shown.
+  The reference for the check box is NOT the routine the control uses (StyleServices.GetElementSize):
+  it is the Windows metric of a check mark at that DPI, SM_CXMENUCHECK, asked through GetSystemMetricsForDpi.
+  The text width is measured on a canvas of our own with the scaled font (Font.Height is in pixels, so the DC's own DPI does not matter). }
+procedure TTesTLightCheckBox.TestHiDpi_AutoWidthFitsGlyphAndText(PPI: Integer);
+var
+  CubicCheckBox: TLightCheckBox;
+  BMP: TBitmap;
+  TextW, GlyphW, Need: Integer;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  CubicCheckBox:= TLightCheckBox.Create(FTestForm);
+  CubicCheckBox.Parent:= FTestForm;
+  CubicCheckBox.Caption:= 'Show this article on the front page';
+  CubicCheckBox.AutoSize:= TRUE;
+
+  FTestForm.ScaleForPPI(PPI);
+  Assert.AreEqual(PPI, CubicCheckBox.Font.PixelsPerInch, 'Precondition: ScaleForPPI must scale the font of the check box');
+
+  BMP:= TBitmap.Create;
+  try
+    BMP.Canvas.Font:= CubicCheckBox.Font;
+    TextW:= BMP.Canvas.TextWidth(CubicCheckBox.Caption);
+  finally
+    FreeAndNil(BMP);
+  end;
+  GlyphW:= GetSystemMetricsForDpi(SM_CXMENUCHECK, PPI);
+  Need:= TextW + GlyphW;
+
+  Assert.IsTrue(CubicCheckBox.Width >= Need,
+     Format('At %d PPI the width is %d px, but text %d + check box %d = %d px', [PPI, CubicCheckBox.Width, TextW, GlyphW, Need]));
   FCheckBox:= CubicCheckBox;
 end;
 

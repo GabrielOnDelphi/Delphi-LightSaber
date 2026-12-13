@@ -104,7 +104,7 @@ end;
   test works whatever output folder the compiler used. }
 function TTestFormSkinsDisk.FindShippedStyle: string;
 CONST
-  RelPath = 'Demo\VCL\Template App Full\System\Skins\CyanDusk.vsf';
+  RelPath = 'Demo\VCL\Template App 3 Full\System\Skins\CyanDusk.vsf';
 var
   Folder: string;
   i: Integer;
@@ -132,7 +132,7 @@ begin
   LightCore.IO.ForceDirectoriesB(StylesFolder);
 
   Source:= FindShippedStyle;
-  Assert.IsTrue(Source <> '', 'Test asset not found: Demo\VCL\Template App Full\System\Skins\CyanDusk.vsf. The style tests cannot verify anything without a real .vsf.');
+  Assert.IsTrue(Source <> '', 'Test asset not found: Demo\VCL\Template App 3 Full\System\Skins\CyanDusk.vsf. The style tests cannot verify anything without a real .vsf.');
 
   FStyleFile:= ExtractFileName(Source);
   Assert.IsTrue(LightCore.IO.CopyFile(Source, StylesFolder + FStyleFile), 'Could not copy the test style into ' + StylesFolder);
