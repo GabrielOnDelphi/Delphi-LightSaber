@@ -1,6 +1,6 @@
 package LightVcl.Internet;
 
-{$R *.res}
+{$R *.res}   // Keep it: the .res holds the PLATFORMTARGETS resource (the platforms this package targets). The IDE reads it to enable the package's components in the Tool Palette per platform.
 {$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
 {$ALIGN 2}
 {$ASSERTIONS ON}
