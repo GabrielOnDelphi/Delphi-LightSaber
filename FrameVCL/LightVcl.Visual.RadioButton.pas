@@ -41,7 +41,9 @@ TYPE
     procedure setAutoSize(b: Boolean);  reintroduce;
     procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
     procedure CMTextChanged(var Message: TMessage); message CM_TEXTCHANGED;
+    procedure CMStyleChanged(var Message: TMessage); message CM_STYLECHANGED;
   protected
+     procedure CreateWnd; override;
      procedure Loaded; override;
   public
      constructor Create(AOwner: TComponent); override;
@@ -160,6 +162,26 @@ end;
 procedure TLightRadioButton.CMFontChanged(var Message:TMessage);
 begin
   inherited;
+  if AutoSize
+  then AdjustBounds;
+end;
+
+
+{ A live skin change (TStyleManager.SetStyle) and a Windows theme change reach every control of a form as CM_STYLECHANGED
+  (TWinControl.WndProc broadcasts it, Vcl.Controls.pas:11324). The new style may have another glyph width, so measure again.
+  Message.Result stays 0: TWinControl.Broadcast stops at the first control that returns non-zero (Vcl.Controls.pas:10319). }
+procedure TLightRadioButton.CMStyleChanged(var Message: TMessage);
+begin
+  inherited;
+  if AutoSize
+  then AdjustBounds;
+end;
+
+
+{ The second route of a skin change: a form gets no CM_STYLECHANGED when it has no window at the moment of SetStyle. Why it matters: TLightCheckBox.CreateWnd. }
+procedure TLightRadioButton.CreateWnd;
+begin
+  inherited CreateWnd;
   if AutoSize
   then AdjustBounds;
 end;
