@@ -16,6 +16,9 @@ UNIT CoolTrayIcon;
        owner form is shown - needed by an app that must appear on screen WITHOUT taking the keyboard focus
        away from the user. See the field's own comment for why it is public and not published.
 
+       A form that carries WS_EX_NOACTIVATE is never pulled to the foreground, whatever FocusFormOnShow says.
+       Microsoft: such a window "should not be activated through programmatic access".
+
        MinimizeToTray no longer needs an OnMinimizeToTray handler. Only the taskbar route used to work
        without one; the form's own minimize button now goes to the tray too.
        Note for existing users: with MinimizeToTray=TRUE and no handler, the form's minimize button is
@@ -176,6 +179,7 @@ TYPE
 
    FALSE stops the two SetForegroundWindow calls that run on show - the one in HookFormProc and the one at the end of ShowMainForm. Windows documents SetForegroundWindow as the way to activate even a
    WS_EX_NOACTIVATE window, so those two calls walk through any "do not focus me" window style the application sets up, and take the keyboard away from whatever the user is typing in.
+   The component skips both calls by itself while the form carries WS_EX_NOACTIVATE (RefusesActivation), so the Autopilot startup gate needs no FALSE here.
 
    Deliberately PUBLIC and not published: a published property can be stored as FALSE in a DFM and ship that way by accident. Public means the only way to switch it off is code, which the caller can wrap in a conditional define, so a Release build cannot reach it. }
    FocusFormOnShow: Boolean;
@@ -819,6 +823,19 @@ begin
 end;
 
 
+{ Does this window carry WS_EX_NOACTIVATE?
+  Microsoft, extended window styles: such a window "should not be activated through programmatic access".
+  https://learn.microsoft.com/en-us/windows/win32/winmsg/extended-window-styles
+  SetForegroundWindow activates it anyway, so the component must skip that call itself.
+  LightSaber's TLightForm puts this style on its forms during startup in an AUTOPILOT build, and takes it off when startup ends. }
+function RefusesActivation(Control: TWinControl): Boolean;
+begin
+  Result:= (Control <> NIL)
+       AND Control.HandleAllocated
+       AND ((GetWindowLong(Control.Handle, GWL_EXSTYLE) AND WS_EX_NOACTIVATE) <> 0);
+end;
+
+
 { All main form messages pass through HookFormProc. You can override the
   messages by not passing them along to Windows (via CallWindowProc).
   You should be careful with the graphical messages, though. }
@@ -854,8 +871,10 @@ begin
        { Bring the taskbar icon and the main form to the foreground.
          This fires on EVERY show of the owner form, and the handler cannot tell "the user restored me from
          the tray" - where the grab is what the user asked for - from "the application is starting up",
-         where it is not. FocusFormOnShow is how a caller opts out of both cases. }
-       if FocusFormOnShow then
+         where it is not. FocusFormOnShow is how a caller opts out of both cases.
+         A form that carries WS_EX_NOACTIVATE is never pulled forward. }
+       if FocusFormOnShow
+       AND NOT RefusesActivation(Owner as TWinControl) then
         begin
           SetForegroundWindow(Application.Handle);
           SetForegroundWindow((Owner as TWinControl).Handle);
@@ -1375,6 +1394,7 @@ begin
     Application.MainForm.Visible := True;
     // Bring the main form (or its modal dialog) to the foreground
     if FocusFormOnShow
+    AND NOT RefusesActivation(Application.MainForm)
     then SetForegroundWindow(Application.Handle);
    end;
 end;
