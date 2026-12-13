@@ -29,7 +29,6 @@ TYPE
 
   TProxyList = class(TGroupBox)
    private
-    Initialized       : Boolean;
     grpInternetType   : TGroupBox;
     radGateway        : TLightRadioButton;
     radDirect         : TLightRadioButton;
@@ -47,8 +46,6 @@ TYPE
     procedure btnLocateClick(Sender: TObject);
     procedure btnAutoDetectClick(Sender: TObject);
     procedure btnCleanClick(Sender: TObject);
-  protected
-    procedure CreateWnd; override;
   public
     FileName: string;
     mmoProxyList : TMemo;
@@ -65,6 +62,9 @@ TYPE
   published
     property ConnectionType: TConType read GetConnectionType;
     property OnTypeChanged: TNotifyEvent read FTypeChanged write FTypeChanged;
+    { The constructor sets DoubleBuffered:= TRUE, which also sets ParentDoubleBuffered to FALSE (TWinControl.SetDoubleBuffered).
+      The default must match it, else a ParentDoubleBuffered = TRUE set in the Object Inspector is not written to the DFM }
+    property ParentDoubleBuffered default FALSE;
   end;
 
 procedure Register;
@@ -119,23 +119,14 @@ begin
 
       btnClean:= TButton.Create(Self);
       btnClean.Parent:= pnlBottom;
-end;
 
-
-
-
-//CreateWnd can be called more than once:  http://docs.embarcadero.com/products/rad_studio/delphiAndcpp2009/HelpUpdate2/EN/html/delphivclwin32/Controls_TWinControl_CreateWnd.html
-procedure TProxyList.CreateWnd;
-begin
- inherited CreateWnd;
-
- if NOT Initialized then { Make sure we don't call this code twice }
-  begin
-   Initialized:= TRUE;
+ { The defaults go here, not in CreateWnd: CreateWnd runs after the DFM is read, so it would overwrite the values set in the Object Inspector
+   (TWinControl.UpdateShowing creates no window while csReadingState is set). None of these setters needs a window.
+   A size set here, before the control has a parent, is scaled to the parent's PPI by TControl.SetParent, together with the child controls. }
    Width  := 521;
    Height := 503;
    DoubleBuffered := TRUE;
-   Caption:= 'Proxy settings';                                      //  https://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create
+   Caption:= 'Proxy settings';                                      { A caption needs no window: without one, WM_SETTEXT only stores the text (TWinControl.DefaultHandler passes it to TControl.DefaultHandler) }
 
    //grpInternetType.SetSubComponent(True);
    grpInternetType.Caption       := 'Internet access';
@@ -232,7 +223,6 @@ begin
        btnClean.Hint        := 'Delete empty lines';
        btnClean.ShowHint    := True;
        btnClean.OnClick     := btnCleanClick;
-  end;
 end;
 
 
