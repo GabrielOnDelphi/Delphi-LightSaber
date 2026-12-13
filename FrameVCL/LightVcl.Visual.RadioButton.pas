@@ -64,20 +64,30 @@ const
   GLYPH_GAP            = 4;   // Gap between glyph and text
 
 
-{ The radio button glyph width the active VCL style/theme reports, querying the current VCL style/theme.
+{ The width of the glyph that is really painted beside the text, as the active VCL style/theme reports it.
+  Under the Windows system style, Windows draws the radio button itself, with the radio glyph.
+  Under a custom VCL style, TRadioButtonStyleHook paints it. That hook overrides only GetDrawState and WndProc (Vcl.StdCtrls.pas:1998-2004),
+  so TCheckBoxStyleHook.Paint draws it (line 12060). Paint measures the CHECKBOX glyph tbCheckBoxCheckedNormal (line 12093)
+  and starts the text 3 px after that width (lines 12089, 12124).
+  A skin may have a radio glyph narrower than its checkbox glyph: CyanDusk.vsf has 15 against 16 px at 96 DPI.
   Same approach used by VCL's own TCheckListBox (Vcl.CheckLst.pas). }
 function GetThemedRadioWidth(DPI: Integer): Integer;
 var
   DC: HDC;
   LSize: TSize;
   LStyle: TCustomStyleServices;
+  Glyph: TThemedButton;
 begin
   LStyle:= StyleServices;
   if LStyle.Enabled then
   begin
+    if LStyle.IsSystemStyle
+    then Glyph:= tbRadioButtonUncheckedNormal
+    else Glyph:= tbCheckBoxCheckedNormal;
+
     DC:= CreateCompatibleDC(0);
     try
-      if LStyle.GetElementSize(DC, LStyle.GetElementDetails(tbRadioButtonUncheckedNormal), esActual, LSize, DPI) AND (LSize.Width > 0)
+      if LStyle.GetElementSize(DC, LStyle.GetElementDetails(Glyph), esActual, LSize, DPI) AND (LSize.Width > 0)
       then EXIT(LSize.Width);
 
       { Fallback to system style if custom style returns zero }
