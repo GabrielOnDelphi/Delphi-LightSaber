@@ -28,6 +28,11 @@ type
     FTestLabel: TLabel;
     FEventFired: Boolean;
     procedure CreateTestLanguageFile(const FileName, LabelHint: string);
+    procedure createLangFileAt(const FullPath, LabelHint: string);
+    function  prepareLangFolder(const LangFolder: string; const OwnFiles: array of string): Boolean;
+    procedure deleteLangFile(const LangFolder, FullPath: string);
+    function  warningLogged(FromIndex: Integer; const Text: string): Boolean;
+    function  nextStartAfterLockedStart(const UserChoice: string): string;
     procedure CleanupTestFiles;
     procedure DoEventHandler(Sender: TObject);
   public
@@ -122,6 +127,22 @@ type
     [Test]
     procedure TestLoadDefaultTranslation;
 
+    { LoadLastTranslation Tests - a language file that exists but cannot be read must not raise at start-up }
+    [Test]
+    procedure TestLoadLastTranslation_LockedFile_FallsBackToDefault;
+
+    [Test]
+    procedure TestLoadLastTranslation_LockedDefault_KeepsDesignText;
+
+    [Test]
+    procedure TestLoadLastTranslation_InvalidUtf8_FallsBackToDefault;
+
+    [Test]
+    procedure TestLoadLastTranslation_LockedFile_KeepsChoiceForNextStart;
+
+    [Test]
+    procedure TestLoadLastTranslation_LockedFile_NewChoiceIsSaved;
+
     { OnTranslationLoaded Event Tests }
     [Test]
     procedure TestOnTranslationLoaded_EventFires;
@@ -134,7 +155,8 @@ type
 implementation
 
 uses
-  LightCore.IO,
+  System.Classes,
+  LightCore.IO, LightCore.LogTypes,
   LightVcl.Visual.AppData;
 
 
@@ -190,6 +212,53 @@ begin
       if FileExists(FTestLangFolder + 'English.ini')
       then DeleteFile(FTestLangFolder + 'English.ini');
     end;
+end;
+
+
+{ Writes a language file at a full path. The LoadLastTranslation tests need the files in TTranslator.GetLangFolder (beside the EXE), not in FTestLangFolder (the AppData folder): the constructor builds CurLanguage from GetLangFolder. }
+procedure TTestTranslator.createLangFileAt(const FullPath, LabelHint: string);
+begin
+  ForceDirectoriesE(ExtractFilePath(FullPath));
+  VAR Ini:= TMemIniFile.Create(FullPath, TEncoding.UTF8);
+  TRY
+    Ini.WriteString('Authors', 'Name', 'TestAuthor');
+    Ini.WriteString('TestForm', 'lblTest.Hint', LabelHint);
+    Ini.UpdateFile;
+  FINALLY
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ Checks that none of the files the test will write exist yet, so the test deletes only its own files.
+  Returns TRUE when the language folder does not exist yet: the test then removes it at the end (RemoveDir removes only an empty folder). }
+function TTestTranslator.prepareLangFolder(const LangFolder: string; const OwnFiles: array of string): Boolean;
+begin
+  for VAR FullPath in OwnFiles do
+    Assert.IsFalse(FileExists(FullPath), 'The test would overwrite and delete a file it did not create: '+ FullPath);
+  Result:= NOT DirectoryExists(LangFolder);
+end;
+
+
+{ Deletes a file that a test wrote, and only when it lies inside the language folder of the test EXE }
+procedure TTestTranslator.deleteLangFile(const LangFolder, FullPath: string);
+begin
+  Assert.IsTrue(SameText(ExtractFilePath(FullPath), LangFolder), 'Refusing to delete a file outside the test language folder: '+ FullPath);
+  if FileExists(FullPath)
+  then DeleteFile(FullPath);
+end;
+
+
+{ TRUE when the application log received, at or after line FromIndex, a warning that contains Text }
+function TTestTranslator.warningLogged(FromIndex: Integer; const Text: string): Boolean;
+begin
+  Assert.IsNotNull(AppDataCore, 'The test runner must create AppData');
+  VAR Lines:= AppDataCore.RamLog.Lines;
+  for VAR i:= FromIndex to Lines.Count - 1 do
+    if (Lines[i].Level = lvWarnings)
+    AND (Pos(Text, Lines[i].Msg) > 0)
+    then EXIT(TRUE);
+  Result:= FALSE;
 end;
 
 
@@ -638,6 +707,271 @@ begin
     Assert.Contains(Trans.CurLanguage, 'Lang', 'LoadDefaultTranslation should include Lang folder in path');
   FINALLY
     FreeAndNil(Trans);
+  END;
+end;
+
+
+{ LoadLastTranslation Tests
+  TAppData.Create calls LoadLastTranslation before AppData.Run, where no handler catches an exception.
+  The language file is locked with fmShareExclusive, so TMemIniFile.Create raises EFOpenError on it.
+  A translator reads the last language from the application INI in its constructor, and writes it in its destructor:
+  the first translator below writes it, the second one starts on it, as a program does on its next start.
+  Saved is created first and freed last, so its destructor writes back the Last_Language that was there before the test. }
+
+procedure TTestTranslator.TestLoadLastTranslation_LockedFile_FallsBackToDefault;
+VAR
+  Saved, First, Trans: TTranslator;
+  LangFolder, LockedPath, EnglishPath: string;
+  Lock: TFileStream;
+  LogStart: Integer;
+  OwnFolder: Boolean;
+begin
+  Saved:= TTranslator.Create(AppDataCore);
+  TRY
+    LangFolder := Saved.GetLangFolder;
+    LockedPath := LangFolder + 'T156Locked.ini';
+    EnglishPath:= LangFolder + Saved.DefaultLang;
+    OwnFolder:= prepareLangFolder(LangFolder, [LockedPath, EnglishPath]);
+    createLangFileAt(LockedPath,  'Locked Hint');
+    createLangFileAt(EnglishPath, 'English Hint');
+    TRY
+      First:= TTranslator.Create(AppDataCore);
+      TRY
+        First.CurLanguage:= LockedPath;
+        Assert.AreEqual('Locked Hint', FTestLabel.Hint, 'Precondition: the language that will be locked was applied');
+      FINALLY
+        FreeAndNil(First);
+      END;
+
+      Lock:= TFileStream.Create(LockedPath, fmOpenRead OR fmShareExclusive);
+      TRY
+        Trans:= TTranslator.Create(AppDataCore);
+        TRY
+          Assert.AreEqual('T156Locked.ini', Trans.CurLanguageName, 'Precondition: the translator starts on the locked file');
+          LogStart:= AppDataCore.RamLog.Lines.Count;
+
+          Assert.WillNotRaise(
+            procedure
+            begin
+              Trans.LoadLastTranslation;
+            end, NIL, 'LoadLastTranslation must not raise on a language file that cannot be read');   { NIL, not Exception: WillNotRaise fails only on that exact class, so Exception would let EFOpenError pass }
+
+          Assert.AreEqual(Saved.DefaultLang, Trans.CurLanguageName, 'The translator must fall back to the default language');
+          Assert.AreEqual('English Hint', FTestLabel.Hint, 'The default language must be applied to the live forms');
+          Assert.IsTrue(warningLogged(LogStart, 'T156Locked.ini'), 'A warning naming the unreadable file must be logged');
+        FINALLY
+          FreeAndNil(Trans);
+        END;
+      FINALLY
+        FreeAndNil(Lock);
+      END;
+    FINALLY
+      deleteLangFile(LangFolder, LockedPath);
+      deleteLangFile(LangFolder, EnglishPath);
+      if OwnFolder
+      then RemoveDir(LangFolder);
+    END;
+  FINALLY
+    FreeAndNil(Saved);
+  END;
+end;
+
+
+{ The default file itself cannot be read. Last_Language is English.ini on most installations, so this is the common case.
+  Then the forms keep their design-time text, and TAppData.CreateForm, which calls LoadTranslation(Form) before AppData.Run, must not raise either. }
+procedure TTestTranslator.TestLoadLastTranslation_LockedDefault_KeepsDesignText;
+VAR
+  Saved, First, Trans: TTranslator;
+  LangFolder, EnglishPath: string;
+  Lock: TFileStream;
+  LogStart: Integer;
+  OwnFolder: Boolean;
+begin
+  Saved:= TTranslator.Create(AppDataCore);
+  TRY
+    LangFolder := Saved.GetLangFolder;
+    EnglishPath:= LangFolder + Saved.DefaultLang;
+    OwnFolder:= prepareLangFolder(LangFolder, [EnglishPath]);
+    createLangFileAt(EnglishPath, 'English Hint');
+    TRY
+      First:= TTranslator.Create(AppDataCore);
+      TRY
+        First.CurLanguage:= EnglishPath;
+      FINALLY
+        FreeAndNil(First);
+      END;
+      FTestLabel.Hint:= 'Original Hint';   { Undo what First applied: this test checks that nothing is applied }
+
+      Lock:= TFileStream.Create(EnglishPath, fmOpenRead OR fmShareExclusive);
+      TRY
+        Trans:= TTranslator.Create(AppDataCore);
+        TRY
+          Assert.AreEqual(Saved.DefaultLang, Trans.CurLanguageName, 'Precondition: the translator starts on the locked default file');
+          LogStart:= AppDataCore.RamLog.Lines.Count;
+
+          Assert.WillNotRaise(
+            procedure
+            begin
+              Trans.LoadLastTranslation;
+            end, NIL, 'LoadLastTranslation must not raise when the default language file cannot be read');
+
+          Assert.WillNotRaise(
+            procedure
+            begin
+              Trans.LoadTranslation(FTestForm);
+            end, NIL, 'LoadTranslation(Form) must not raise when the language file cannot be read');
+
+          Assert.AreEqual(Saved.DefaultLang, Trans.CurLanguageName, 'The language must stay the default one');
+          Assert.AreEqual('Original Hint', FTestLabel.Hint, 'The form must keep its design-time text');
+          Assert.IsTrue(warningLogged(LogStart, Saved.DefaultLang), 'A warning naming the unreadable file must be logged');
+        FINALLY
+          FreeAndNil(Trans);
+        END;
+      FINALLY
+        FreeAndNil(Lock);
+      END;
+    FINALLY
+      deleteLangFile(LangFolder, EnglishPath);
+      if OwnFolder
+      then RemoveDir(LangFolder);
+    END;
+  FINALLY
+    FreeAndNil(Saved);
+  END;
+end;
+
+
+{ Simulates one start of a program whose last language file is locked, then returns the language the NEXT start reads from the application INI.
+  A first translator saves T156Locked.ini as Last_Language. A second one starts on it while it is locked, falls back to English, and is freed: its destructor writes Last_Language.
+  UserChoice <> '': the user picks that language (a file name in the language folder) after the fallback, before shutdown. }
+function TTestTranslator.nextStartAfterLockedStart(const UserChoice: string): string;
+VAR
+  Saved, First, Trans, Next: TTranslator;
+  LangFolder, LockedPath, EnglishPath: string;
+  Lock: TFileStream;
+  OwnFolder: Boolean;
+begin
+  Saved:= TTranslator.Create(AppDataCore);
+  TRY
+    LangFolder := Saved.GetLangFolder;
+    LockedPath := LangFolder + 'T156Locked.ini';
+    EnglishPath:= LangFolder + Saved.DefaultLang;
+    OwnFolder:= prepareLangFolder(LangFolder, [LockedPath, EnglishPath]);
+    createLangFileAt(LockedPath,  'Locked Hint');
+    createLangFileAt(EnglishPath, 'English Hint');
+    TRY
+      First:= TTranslator.Create(AppDataCore);
+      TRY
+        First.CurLanguage:= LockedPath;
+      FINALLY
+        FreeAndNil(First);
+      END;
+
+      Lock:= TFileStream.Create(LockedPath, fmOpenRead OR fmShareExclusive);
+      TRY
+        Trans:= TTranslator.Create(AppDataCore);
+        TRY
+          Trans.LoadLastTranslation;
+          Assert.AreEqual(Saved.DefaultLang, Trans.CurLanguageName, 'Precondition: this start fell back to the default language');
+          if UserChoice <> ''
+          then Trans.CurLanguage:= LangFolder + UserChoice;
+        FINALLY
+          FreeAndNil(Trans);
+        END;
+      FINALLY
+        FreeAndNil(Lock);
+      END;
+
+      Next:= TTranslator.Create(AppDataCore);
+      TRY
+        Result:= Next.CurLanguageName;
+      FINALLY
+        FreeAndNil(Next);
+      END;
+    FINALLY
+      deleteLangFile(LangFolder, LockedPath);
+      deleteLangFile(LangFolder, EnglishPath);
+      if OwnFolder
+      then RemoveDir(LangFolder);
+    END;
+  FINALLY
+    FreeAndNil(Saved);
+  END;
+end;
+
+
+{ A file that could not be read for one start (an antivirus scan locked it) must not cost the user the language they chose }
+procedure TTestTranslator.TestLoadLastTranslation_LockedFile_KeepsChoiceForNextStart;
+begin
+  Assert.AreEqual('T156Locked.ini', nextStartAfterLockedStart(''), 'The next start must try the language the user chose, not the fallback');
+end;
+
+
+{ A language the user picks after the fallback is a new choice, and it is the one saved }
+procedure TTestTranslator.TestLoadLastTranslation_LockedFile_NewChoiceIsSaved;
+begin
+  Assert.AreEqual('English.ini', nextStartAfterLockedStart('English.ini'), 'A language picked after the fallback must be saved');
+end;
+
+
+{ A damaged file: a UTF-8 BOM followed by bytes that are not valid UTF-8. TMemIniFile.Create detects the BOM and decodes with TEncoding.UTF8,
+  which is created with MB_ERR_INVALID_CHARS (TUTF8Encoding.Create in System.SysUtils), so it raises instead of replacing the bytes.
+  No English.ini exists here, so the fallback reads nothing and the forms keep their text. }
+procedure TTestTranslator.TestLoadLastTranslation_InvalidUtf8_FallsBackToDefault;
+CONST
+  BadBytes: array[0..4] of Byte = ($EF, $BB, $BF, $FF, $FF);   { UTF-8 BOM, then two bytes that never occur in UTF-8 }
+VAR
+  Saved, First, Trans: TTranslator;
+  LangFolder, BadPath, EnglishPath: string;
+  LogStart: Integer;
+  OwnFolder: Boolean;
+begin
+  Saved:= TTranslator.Create(AppDataCore);
+  TRY
+    LangFolder := Saved.GetLangFolder;
+    BadPath    := LangFolder + 'T156BadUtf8.ini';
+    EnglishPath:= LangFolder + Saved.DefaultLang;
+    OwnFolder:= prepareLangFolder(LangFolder, [BadPath, EnglishPath]);
+    createLangFileAt(BadPath, 'Valid Hint');
+    TRY
+      First:= TTranslator.Create(AppDataCore);
+      TRY
+        First.CurLanguage:= BadPath;     { The file is still valid here; the setter reads it }
+      FINALLY
+        FreeAndNil(First);
+      END;
+
+      VAR Stream:= TFileStream.Create(BadPath, fmCreate);
+      TRY
+        Stream.WriteBuffer(BadBytes, Length(BadBytes));
+      FINALLY
+        FreeAndNil(Stream);
+      END;
+
+      Trans:= TTranslator.Create(AppDataCore);
+      TRY
+        Assert.AreEqual('T156BadUtf8.ini', Trans.CurLanguageName, 'Precondition: the translator starts on the damaged file');
+        LogStart:= AppDataCore.RamLog.Lines.Count;
+
+        Assert.WillNotRaise(
+          procedure
+          begin
+            Trans.LoadLastTranslation;
+          end, NIL, 'LoadLastTranslation must not raise on a language file that is not valid UTF-8');
+
+        Assert.AreEqual(Saved.DefaultLang, Trans.CurLanguageName, 'The translator must fall back to the default language');
+        Assert.IsTrue(warningLogged(LogStart, 'EEncodingError'), 'The warning must name the exception class EEncodingError');
+      FINALLY
+        FreeAndNil(Trans);
+      END;
+    FINALLY
+      deleteLangFile(LangFolder, BadPath);
+      deleteLangFile(LangFolder, EnglishPath);
+      if OwnFolder
+      then RemoveDir(LangFolder);
+    END;
+  FINALLY
+    FreeAndNil(Saved);
   END;
 end;
 
