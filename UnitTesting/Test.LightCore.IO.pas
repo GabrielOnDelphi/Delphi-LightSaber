@@ -24,6 +24,9 @@ type
     FTestDir: string;
     FTestFile: string;
     procedure CleanupTestDir;
+    {$IFDEF MSWINDOWS}
+    procedure MakeOver260Tree(out Mid, Long, Deep: string);
+    {$ENDIF}
   public
     [Setup]
     procedure Setup;
@@ -426,6 +429,19 @@ type
     {$IFDEF MSWINDOWS}
     [Test]
     procedure TestListFilesOf_LongSubfolder_Listed;
+
+    { A subfolder of 300 characters, over MAX_PATH (260), with one more subfolder below it }
+    [Test]
+    procedure TestListFilesOf_Over260Subfolder_Listed;
+
+    [Test]
+    procedure TestGetFolderSize_Over260Subfolder;
+
+    [Test]
+    procedure TestCopyFolder_Over260Subfolder;
+
+    [Test]
+    procedure TestMergeFiles_Over260Subfolder;
     {$ENDIF}
   end;
 
@@ -1774,6 +1790,147 @@ begin
   finally
     System.SysUtils.DeleteFile('\\?\'+ LongFile);
     System.SysUtils.RemoveDir('\\?\'+ LongSub);
+  end;
+end;
+
+
+CONST
+  Over260Len = 300;   { Over MAX_PATH (260) }
+  MidLen     = 200;   { NTFS allows at most 255 characters in one name, so the 300 characters are made of two names }
+
+{ Deletes a test tree that holds paths over MAX_PATH. Folder is in the \\?\ form. Deepest entries first.
+  TearDown cannot remove such a tree: TDirectory.Delete works with the plain form.
+  Deletes only inside TestDir, the folder that this run of the test created (C:\Projects\.claude\rules\delphi-code.md). }
+procedure deleteTreeExtended(CONST Folder, TestDir: string);
+VAR SR: TSearchRec;
+begin
+  if NOT StartsText('\\?\'+ IncludeTrailingPathDelimiter(TestDir), Folder)
+  then raise Exception.Create('deleteTreeExtended: refused, the folder is outside the test folder: '+ Folder);
+
+  if FindFirst(Folder+ '\*', faAnyFile, SR) = 0 then
+    try
+      repeat
+        if (SR.Name = '.') OR (SR.Name = '..') then Continue;
+        if (SR.Attr AND faDirectory) <> 0
+        then deleteTreeExtended(Folder+ '\'+ SR.Name, TestDir)
+        else System.SysUtils.DeleteFile(Folder+ '\'+ SR.Name);
+      until FindNext(SR) <> 0;
+    finally
+      System.SysUtils.FindClose(SR);
+    end;
+  System.SysUtils.RemoveDir(Folder);
+end;
+
+
+{ FileName is in the plain form; the file is written through the \\?\ form }
+procedure writeFileExtended(CONST FileName, Content: string);
+VAR
+  Stream: TFileStream;
+  Bytes: TBytes;
+begin
+  Bytes:= TEncoding.ASCII.GetBytes(Content);
+  Stream:= TFileStream.Create('\\?\'+ FileName, fmCreate);
+  try
+    Stream.WriteBuffer(Bytes, Length(Bytes));
+  finally
+    FreeAndNil(Stream);
+  end;
+end;
+
+
+{ Makes FTestDir\MMM...\LLL...\deep\ : Mid has 200 characters, Long has 300, Deep is below Long.
+  inside.txt (5 bytes) is in Long, deeper.txt (7 bytes) in Deep. Everything is made through the \\?\ form.
+  The last check proves that this test program cannot reach Long in the plain form, as every program without
+  the longPathAware manifest cannot. Without that, the tests that use this tree would prove nothing. }
+procedure TTestLightCoreIO.MakeOver260Tree(out Mid, Long, Deep: string);
+begin
+  Mid := TPath.Combine(FTestDir, StringOfChar('M', MidLen - Length(FTestDir) - 1));
+  Long:= Mid+ '\'+ StringOfChar('L', Over260Len - MidLen - 1);
+  Deep:= Long+ '\deep';
+  Assert.AreEqual(Over260Len, Length(Long), 'Test data: the length of the long subfolder path');
+  Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Mid),  'Cannot create the test folder: '+ Mid);
+  Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Long), 'Cannot create the test folder: '+ Long);
+  Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Deep), 'Cannot create the test folder: '+ Deep);
+  writeFileExtended(Long+ '\inside.txt', 'AAAAA');
+  writeFileExtended(Deep+ '\deeper.txt', 'BBBBBBB');
+  Assert.IsFalse(System.SysUtils.DirectoryExists(Long), 'Precondition: this test program must not reach a path over MAX_PATH in the plain form');
+end;
+
+
+{ ListFilesOf must list the files of a subfolder over MAX_PATH and of the subfolders below it, in the plain form.
+  Until this test, a subfolder of 260 or more characters was skipped in silence: DirectoryExists got the plain form,
+  and TDirectory.GetDirectories never walked below such a folder (FindFirst with the plain form). }
+procedure TTestLightCoreIO.TestListFilesOf_Over260Subfolder_Listed;
+var
+  Mid, Long, Deep: string;
+  Files: TStringList;
+begin
+  try
+    MakeOver260Tree(Mid, Long, Deep);
+    Files:= ListFilesOf(FTestDir, '*.*', TRUE, TRUE);
+    try
+      Assert.AreEqual(3, Files.Count, 'test.txt, inside.txt and deeper.txt. Got: '+ Files.Text);
+      Assert.IsTrue(Files.IndexOf(Long+ '\inside.txt') >= 0, 'The file of the 300-character subfolder, in the plain form');
+      Assert.IsTrue(Files.IndexOf(Deep+ '\deeper.txt') >= 0, 'The file of the subfolder below it, in the plain form');
+      Assert.IsTrue(Pos('\\?\', Files.Text) = 0, 'No entry may carry the \\?\ prefix');
+    finally
+      FreeAndNil(Files);
+    end;
+  finally
+    if Mid <> '' then deleteTreeExtended('\\?\'+ Mid, FTestDir);
+  end;
+end;
+
+
+{ GetFolderSize must count the files of a subfolder over MAX_PATH too }
+procedure TTestLightCoreIO.TestGetFolderSize_Over260Subfolder;
+var
+  Mid, Long, Deep: string;
+begin
+  try
+    MakeOver260Tree(Mid, Long, Deep);
+    Assert.AreEqual(TFile.GetSize(FTestFile)+ 5+ 7, GetFolderSize(FTestDir), 'test.txt + inside.txt (5) + deeper.txt (7)');
+  finally
+    if Mid <> '' then deleteTreeExtended('\\?\'+ Mid, FTestDir);
+  end;
+end;
+
+
+{ CopyFolder must copy a subfolder over MAX_PATH, to a destination that is over MAX_PATH too.
+  A file it cannot copy makes MoveFolder refuse; a file that ListFilesOf skips is left out of the copy with no failure counted. }
+procedure TTestLightCoreIO.TestCopyFolder_Over260Subfolder;
+var
+  Mid, Long, Deep, DstDir, DstLong, DstDeep: string;
+begin
+  DstDir:= '';
+  try
+    MakeOver260Tree(Mid, Long, Deep);
+    DstDir := TPath.Combine(FTestDir, StringOfChar('C', MidLen - Length(FTestDir) - 1));   { As long as Mid, so the copies are over MAX_PATH too }
+    DstLong:= DstDir+ Copy(Long, Length(Mid)+ 1, MaxInt);
+    DstDeep:= DstDir+ Copy(Deep, Length(Mid)+ 1, MaxInt);
+
+    Assert.AreEqual(0, CopyFolder(Mid, DstDir, TRUE), 'Count of the files that failed to copy');
+    Assert.AreEqual(Int64(5), TFile.GetSize(DstLong+ '\inside.txt'), 'The copy of inside.txt');   { TFile.GetSize adds the \\?\ prefix itself }
+    Assert.AreEqual(Int64(7), TFile.GetSize(DstDeep+ '\deeper.txt'), 'The copy of deeper.txt');
+  finally
+    if Mid    <> '' then deleteTreeExtended('\\?\'+ Mid, FTestDir);
+    if DstDir <> '' then deleteTreeExtended('\\?\'+ DstDir, FTestDir);
+  end;
+end;
+
+
+{ MergeFiles must merge the files of a subfolder over MAX_PATH too }
+procedure TTestLightCoreIO.TestMergeFiles_Over260Subfolder;
+var
+  Mid, Long, Deep, OutFile: string;
+begin
+  try
+    MakeOver260Tree(Mid, Long, Deep);
+    OutFile:= TPath.Combine(FTestDir, 'merged.txt');
+    Assert.AreEqual(2, MergeFiles(Mid, '*.*', OutFile, '', TRUE, TRUE), 'Count of the merged files');
+    Assert.AreEqual('AAAAABBBBBBB', TFile.ReadAllText(OutFile), 'inside.txt, then deeper.txt (the folder walk goes top down)');
+  finally
+    if Mid <> '' then deleteTreeExtended('\\?\'+ Mid, FTestDir);
   end;
 end;
 {$ENDIF}
