@@ -21,12 +21,13 @@ USES Winapi.Windows, System.Classes;
 TYPE
   TSimpleTimer = class(TObject)
   private
-    FId: NativeUInt;
+    FId: NativeUInt;              // Timer id for SetTimer. Sequential, not the object pointer: a WM_TIMER still queued for a freed timer must match no live timer
     FEnabled: Boolean;
     FInterval: Cardinal;
     FAutoDisable: Boolean;
     FTag: Integer;
     FOnTimer: TNotifyEvent;
+    class var NextId: NativeUInt;  // Last id handed out. Ids are never reused. Keep it after the instance fields: a field declared after "class var" is a class field too
     procedure SetEnabled(Value: Boolean);
     procedure SetInterval(Value: Cardinal);
     procedure SetOnTimer(Value: TNotifyEvent);
@@ -51,20 +52,21 @@ function GetSimpleTimerActiveCount: Cardinal;
 IMPLEMENTATION
 
 uses
-  System.SysUtils, Winapi.Messages;
+  System.SysUtils, System.Generics.Collections, Winapi.Messages;
 
 type
   TSimpleTimerHandler = class(TObject)
   private
-    RefCount: Cardinal;
     ActiveCount: Cardinal;
     FWindowHandle: HWND;
+    FTimers: TList<TSimpleTimer>;  // The live timers. WndProc calls only a timer found here
     procedure WndProc(var Msg: TMessage);
+    function FindTimer(Id: NativeUInt): TSimpleTimer;
   public
     constructor Create;
     destructor Destroy; override;
-    procedure AddTimer;
-    procedure RemoveTimer;
+    procedure AddTimer(Timer: TSimpleTimer);
+    procedure RemoveTimer(Timer: TSimpleTimer);
   end;
 
 VAR SimpleTimerHandler: TSimpleTimerHandler = nil;
@@ -73,7 +75,7 @@ VAR SimpleTimerHandler: TSimpleTimerHandler = nil;
 function GetSimpleTimerCount: Cardinal;
 begin
   if Assigned(SimpleTimerHandler)
-  then Result := SimpleTimerHandler.RefCount
+  then Result := SimpleTimerHandler.FTimers.Count
   else Result := 0;
 end;
 
@@ -95,6 +97,7 @@ end;
 constructor TSimpleTimerHandler.Create;
 begin
   inherited Create;
+  FTimers := TList<TSimpleTimer>.Create;
   FWindowHandle := System.Classes.AllocateHWnd(WndProc);
 end;
 
@@ -102,20 +105,30 @@ end;
 destructor TSimpleTimerHandler.Destroy;
 begin
   System.Classes.DeallocateHWnd(FWindowHandle);
+  FreeAndNil(FTimers);
   inherited Destroy;
 end;
 
 
-procedure TSimpleTimerHandler.AddTimer;
+procedure TSimpleTimerHandler.AddTimer(Timer: TSimpleTimer);
 begin
-  Inc(RefCount);
+  FTimers.Add(Timer);
 end;
 
 
-procedure TSimpleTimerHandler.RemoveTimer;
+procedure TSimpleTimerHandler.RemoveTimer(Timer: TSimpleTimer);
 begin
-  if RefCount > 0 then
-    Dec(RefCount);
+  FTimers.Remove(Timer);
+end;
+
+
+function TSimpleTimerHandler.FindTimer(Id: NativeUInt): TSimpleTimer;
+var
+  Timer: TSimpleTimer;
+begin
+  for Timer in FTimers do
+    if Timer.FId = Id then EXIT(Timer);
+  Result := NIL;
 end;
 
 
@@ -125,7 +138,11 @@ var
 begin
   if Msg.Msg = WM_TIMER then
   begin
-    Timer := TSimpleTimer(Msg.wParam);
+    // KillTimer does not remove a WM_TIMER already in the queue (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-killtimer),
+    // so the timer of this message may be freed already (then no live timer has its id), or stopped.
+    Timer := FindTimer(Msg.wParam);
+    if Timer = NIL then EXIT;
+    if NOT Timer.FEnabled then EXIT;   // Stopped with Enabled:= FALSE. A timer with FEnabled = FALSE has no Windows timer, so no real tick is lost
 
     if Timer.FAutoDisable
     then Timer.Stop(True);
@@ -142,21 +159,21 @@ end;
 
 
 {---------------- Container management ----------------}
-procedure AddTimer;
+procedure AddTimer(Timer: TSimpleTimer);
 begin
   if not Assigned(SimpleTimerHandler) then
     // Create new handler
     SimpleTimerHandler := TSimpleTimerHandler.Create;
-  SimpleTimerHandler.AddTimer;
+  SimpleTimerHandler.AddTimer(Timer);
 end;
 
 
-procedure RemoveTimer;
+procedure RemoveTimer(Timer: TSimpleTimer);
 begin
   if Assigned(SimpleTimerHandler) then
   begin
-    SimpleTimerHandler.RemoveTimer;
-    if SimpleTimerHandler.RefCount = 0
+    SimpleTimerHandler.RemoveTimer(Timer);
+    if SimpleTimerHandler.FTimers.Count = 0
     then FreeAndNil(SimpleTimerHandler);
   end;
 end;
@@ -181,19 +198,20 @@ destructor TSimpleTimer.Destroy;
 begin
   if FEnabled
   then Stop(True);
-  RemoveTimer;               // Container management
+  RemoveTimer(Self);         // Container management
   inherited Destroy;
 end;
 
 
 procedure TSimpleTimer.Initialize(AInterval: Cardinal; AOnTimer: TNotifyEvent);
 begin
-  FId := NativeUInt(Self);       // Use Self as id in call to SetTimer and callback method
+  Inc(NextId);
+  FId := NextId;             // Starts at 1
   FAutoDisable := False;
   FEnabled := False;
   FInterval := AInterval;
   SetOnTimer(AOnTimer);
-  AddTimer;                  // Container management
+  AddTimer(Self);            // Container management
 end;
 
 
