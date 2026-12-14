@@ -47,7 +47,9 @@ uses
   Test.janFX,
   FastJpegDec,
   FastJpegDecHelper,
-  Test.FastJpegDec;
+  Test.FastJpegDec,
+  SimpleTimer in '..\TrayIcon\SimpleTimer.pas',
+  Test.SimpleTimer;
 
 {$IFNDEF TESTINSIGHT}
 var
