@@ -3,9 +3,11 @@ UNIT CoolTrayIcon;
 {-------------------------------------------------------------------------------------------------------------
     A component for placing icons in the notification area of the Windows systray/taskbar
 --------------------------------------------------------------------------------------------------------------
-    Code updated 09.2026
-    
+    Code updated 12.2026
+
     GabrielMoraru.com
+       The owner form is hooked through TControl.WindowProc, so MinimizeToTray, OnMinimizeToTray and the show-time focus code keep working after the form re-creates its window (a live VCL style change). See the comment above HookForm.
+
        BREAKING: ShowBalloonHint and ShowBalloonHintUnicode lost their last parameter, TimeoutSecs.
        Windows has ignored the balloon timeout since Vista - it now comes from the system accessibility settings - so the parameter did nothing at all.
        The break is on purpose: the compiler now stops at every call site, instead of letting the caller believe a timeout is applied. Fix a call by deleting the last argument.
@@ -130,8 +132,8 @@ TYPE
    FIconList                : TCustomImageList;
    FCycleIcons              : Boolean;
    FCycleInterval           : Cardinal;
-   OldWndProc,
-   NewWndProc               : Pointer; // Procedure variables
+   FHookedForm              : TWinControl; // The owner form whose WindowProc we replaced. Our own reference, because Owner is NIL inside Destroy when the form frees us
+   FOldWindowProc           : TWndMethod;  // The WindowProc we replaced
    procedure SetDesignPreview       (Value: Boolean);
    procedure SetCycleIcons          (Value: Boolean);
    procedure SetCycleInterval       (Value: Cardinal);
@@ -139,6 +141,7 @@ TYPE
    procedure SetIcon                (Value: TIcon);
    procedure SetIconVisible         (Value: Boolean);
    procedure SetIconList            (Value: TCustomImageList);
+   procedure SetPopupMenu           (Value: TPopupMenu);
    procedure SetIconIndex           (Value: Integer);
    procedure SetHint                (Value: THintString);
    procedure SetShowHint            (Value: Boolean);
@@ -219,7 +222,7 @@ TYPE
    property Icon: TIcon read FIcon write SetIcon;
    property IconVisible: Boolean read FIconVisible write SetIconVisible default False;
    property IconIndex: Integer read FIconIndex write SetIconIndex;
-   property PopupMenu: TPopupMenu read FPopupMenu write FPopupMenu;
+   property PopupMenu: TPopupMenu read FPopupMenu write SetPopupMenu;
    property LeftPopup: Boolean read FLeftPopup write FLeftPopup default False;
    property WantEnterExitEvents: Boolean read FWantEnterExitEvents write SetWantEnterExitEvents default False;
    property MinimizeToTray: Boolean read FMinimizeToTray write FMinimizeToTray default False; // SPECIAL: properties that only apply when owner is a form // Minimize main form to tray when minimizing?
@@ -578,7 +581,8 @@ procedure TCoolTrayIcon.CycleTimerProc(Sender: TObject);
 begin
  if Assigned(FIconList) then
   begin
-    FIconList.GetIcon(FIconIndex, FIcon);
+    if FIconList.Count > 0                // An empty list would hand back a NULL icon and blank the tray slot
+    then FIconList.GetIcon(FIconIndex, FIcon);
     // IconChanged(AOwner);
     CycleIcon; // Call event method
 
@@ -670,8 +674,7 @@ begin
   if not(csDesigning in ComponentState) then
    begin
      Application.UnhookMainWindow(HookAppProc);
-     if Owner is TWinControl
-     then UnhookForm;
+     UnhookForm;    // Not gated on Owner: Owner is already NIL here when the form frees us
    end;
   UnregisterCoolTrayIcon(Self);
   RemoveTrayIcon; // Container management
@@ -783,7 +786,7 @@ begin
 
   WM_SYSCOMMAND:
    // Handle MinimizeToTray by capturing minimize event of application
-   if Msg.wParam = SC_RESTORE then
+   if (Msg.wParam AND $FFF0) = SC_RESTORE then     // Microsoft: the low four bits of wParam are used internally by the system
     if Application.MainForm <> nil then
     begin
      if Application.MainForm.WindowState = wsMinimized
@@ -799,27 +802,27 @@ begin
 end;
 
 
+{ Hook the owner form through TControl.WindowProc, not by subclassing its window with SetWindowLongPtr.
+  WindowProc belongs to the form OBJECT, so it survives every re-creation of the window: a live VCL style change, a FormStyle change to or from MDI, MainFormOnTaskbar written at run time.
+  A subclass sits on one window HANDLE, and RecreateWnd destroys that handle: the new window would carry no hook, and HookFormProc would never run again.
+  WindowProc also needs no window handle, so hooking does not force the form to create its handle in the middle of its DFM streaming.
+  Messages sent with Perform reach HookFormProc too; it acts only on WM_SYSCOMMAND/SC_MINIMIZE and WM_SHOWWINDOW, and passes everything else on.
+  Chain rule: a second component that replaces the same WindowProc after us must be freed BEFORE us. An owner form frees its components last-created first, so two tray icons on one form unhook in the right order. }
 procedure TCoolTrayIcon.HookForm;
 begin
- if (Owner as TWinControl) <> nil then
-  begin
-   // Hook the parent window
-   OldWndProc := Pointer(GetWindowLongPtr((Owner as TWinControl).Handle, GWL_WNDPROC));      { SetWindowLong was replaced with SetWindowLongPtr for 64 bit compatibility.  Details: http://docwiki.embarcadero.com/RADStudio/Seattle/en/Converting_32-bit_Delphi_Applications_to_64-bit_Windows }
-   NewWndProc := Classes.MakeObjectInstance(HookFormProc);
-   SetWindowLongPtr((Owner as TWinControl).Handle, GWL_WNDPROC, LONG_PTR(NewWndProc));     { SetWindowLong was replaced with SetWindowLongPtr for 64 bit compatibility.  Details: http://docwiki.embarcadero.com/RADStudio/Seattle/en/Converting_32-bit_Delphi_Applications_to_64-bit_Windows }
-  end;
+ FHookedForm   := Owner as TWinControl;
+ FOldWindowProc:= FHookedForm.WindowProc;
+ FHookedForm.WindowProc:= HookFormProc;
 end;
 
 
+{ Safe inside Destroy when the owner form frees us: TComponent.DestroyComponents frees us from inside the form's own destructor, so the form object is still alive. }
 procedure TCoolTrayIcon.UnhookForm;
 begin
- if ((Owner as TWinControl) <> nil)
- and (Assigned(OldWndProc))
- then SetWindowLongPtr((Owner as TWinControl).Handle, GWL_WNDPROC, LONG_PTR(OldWndProc));     { SetWindowLong was replaced with SetWindowLongPtr for 64 bit compatibility.  Details: http://docwiki.embarcadero.com/RADStudio/Seattle/en/Converting_32-bit_Delphi_Applications_to_64-bit_Windows }
- if Assigned(NewWndProc)
- then Classes.FreeObjectInstance(NewWndProc);
- NewWndProc := nil;
- OldWndProc := nil;
+ if FHookedForm = NIL then EXIT;     // Never hooked: the owner is not a TWinControl (a TService, a data module)
+ FHookedForm.WindowProc:= FOldWindowProc;
+ FHookedForm   := NIL;
+ FOldWindowProc:= NIL;
 end;
 
 
@@ -837,7 +840,7 @@ end;
 
 
 { All main form messages pass through HookFormProc. You can override the
-  messages by not passing them along to Windows (via CallWindowProc).
+  messages by not passing them along to Windows (via FOldWindowProc).
   You should be careful with the graphical messages, though. }
 
 procedure TCoolTrayIcon.HookFormProc(var Msg: TMessage);
@@ -872,12 +875,14 @@ begin
          This fires on EVERY show of the owner form, and the handler cannot tell "the user restored me from
          the tray" - where the grab is what the user asked for - from "the application is starting up",
          where it is not. FocusFormOnShow is how a caller opts out of both cases.
-         A form that carries WS_EX_NOACTIVATE is never pulled forward. }
+         A form that carries WS_EX_NOACTIVATE is never pulled forward.
+         Nor is a form that is only re-creating its window (a live VCL style change): TWinControl.CMRecreateWnd shows the new window inside its csRecreating bracket, and nobody asked for the focus then. }
        if FocusFormOnShow
-       AND NOT RefusesActivation(Owner as TWinControl) then
+       AND NOT (csRecreating in FHookedForm.ControlState)
+       AND NOT RefusesActivation(FHookedForm) then
         begin
           SetForegroundWindow(Application.Handle);
-          SetForegroundWindow((Owner as TWinControl).Handle);
+          SetForegroundWindow(FHookedForm.Handle);
         end;
      end
     else
@@ -893,13 +898,13 @@ begin
 
   WM_SYSCOMMAND:
    // Handle MinimizeToTray by capturing minimize event of form
-   if Msg.wParam = SC_MINIMIZE then
+   if (Msg.wParam AND $FFF0) = SC_MINIMIZE then     // Microsoft: the low four bits of wParam are used internally by the system
     if DoMinimizeEvents then
      Exit; // Don't pass the message on
  end;
 
- // Pass the message on
- Msg.Result := CallWindowProc(OldWndProc, (Owner as TWinControl).Handle, Msg.Msg, Msg.wParam, Msg.lParam);
+ // Pass the message on. Keep it the LAST statement: the call can free this component, so no field may be read after it.
+ FOldWindowProc(Msg);
 end;
 
 
@@ -970,10 +975,26 @@ begin
 end;
 
 
+{ FreeNotification: the list or the menu may belong to another form or data module.
+  Notification(opRemove) reaches a component of ANOTHER owner only after FreeNotification, so without it the field would dangle once that owner frees the list or the menu. }
 procedure TCoolTrayIcon.SetIconList(Value: TCustomImageList);
 begin
+  if FIconList <> NIL
+  then FIconList.RemoveFreeNotification(Self);
   FIconList := Value;
+  if FIconList <> NIL
+  then FIconList.FreeNotification(Self);
   SetIconIndex(0);
+end;
+
+
+procedure TCoolTrayIcon.SetPopupMenu(Value: TPopupMenu);
+begin
+  if FPopupMenu <> NIL
+  then FPopupMenu.RemoveFreeNotification(Self);
+  FPopupMenu := Value;
+  if FPopupMenu <> NIL
+  then FPopupMenu.FreeNotification(Self);
 end;
 
 
@@ -983,9 +1004,12 @@ begin
  then
    begin
     FIconIndex := Value;
-    if Value >= FIconList.Count
+    if FIconIndex >= FIconList.Count
     then FIconIndex := FIconList.Count - 1;
-    FIconList.GetIcon(FIconIndex, FIcon);
+    if FIconIndex < 0                     // A negative Value, or an empty list (Count - 1 = -1)
+    then FIconIndex := 0;
+    if FIconList.Count > 0                // An empty list would hand back a NULL icon and blank the tray slot
+    then FIconList.GetIcon(FIconIndex, FIcon);
    end
  else
    FIconIndex := 0;
@@ -1071,6 +1095,13 @@ begin
   else
     if InitIcon
     then Result := Shell_NotifyIcon(NIM_ADD, @IconData);
+
+  { Microsoft, Shell_NotifyIcon: "NIM_SETVERSION must be called every time a notification area icon is added (NIM_ADD)".
+    So hiding and showing the icon, or an Explorer restart (WM_TASKBARCREATED), would otherwise drop it back to version 0 behavior.
+    https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw
+    IconData.uVersion still holds the value SetBehavior put there. bhWin95 needs no call: version 0 is what NIM_ADD gives. }
+  if Result AND (FBehavior = bhWin2000)
+  then Shell_NotifyIcon(NIM_SETVERSION, @IconData);
 end;
 
 
@@ -1437,6 +1468,7 @@ begin
    A raw hide leaves MainForm.Visible = True, so the Visible:= True in ShowMainForm (the tray click) changes nothing and the form never comes back.
    Measured on Demo\VCL\Template App Full started with StartMinim=1: after a tray click the tray icon was gone and the main form stayed hidden. }
  { Not HideMainForm: that one does nothing when the Owner is not a TWinControl, and this routine always hid the windows }
+ Assert(Application.MainForm <> NIL, 'PutIconOnlyInTray called before the main form exists (for example from the main form''s own OnCreate)!');
  Application.MainForm.Visible := False;   // Main form first,
  HideTaskbarIcon;                         // then the taskbar button of the TApplication window
  IconVisible := True;
