@@ -1,7 +1,7 @@
 unit LightVcl.Common.Translate;
 
 {=============================================================================================================
-   2026.12.12
+   2026.12.14
    www.GabrielMoraru.com
 
 --------------------------------------------------------------------------------------------------------------
@@ -191,6 +191,7 @@ TYPE
     LastLanguage: string;           // Used to skip translating a form when it is already in the chosen language.  THIS IS A SHORT NAME
     FOnTranslationLoaded: TNotifyEvent;
     FAppData: TAppDataCore;
+    FLanguageToSave: string;        // Not empty: the language file the destructor saves as Last_Language instead of CurLanguageName. Set when LoadLastTranslation falls back from a file that could not be read. THIS IS A SHORT NAME
     procedure WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
     procedure ReadComponent (Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
     procedure WriteProperty (Component: TComponent; CONST ParentName, PropertyType, Section: string; Ini: TMemIniFile);
@@ -201,6 +202,7 @@ TYPE
     procedure saveFormTranslation (Form: TForm; Ini: TMemIniFile);
     function  ReadString(CONST Identifier, DefaultVal: string): string;
     procedure WriteString(const Identifier, s: string);
+    procedure logUnreadable(CONST FileName: string; E: Exception);
   public
     Authors: string;                // Credits the author of the current translation file
     DontSaveEmpty: Boolean;         // Don't save text properties that are empty
@@ -254,8 +256,10 @@ end;
 
 destructor TTranslator.Destroy;
 begin
-  if Assigned(FAppData)
-  then WriteString('Last_Language', CurLanguageName);
+  if Assigned(FAppData) then
+    if FLanguageToSave <> ''
+    then WriteString('Last_Language', FLanguageToSave)
+    else WriteString('Last_Language', CurLanguageName);
   inherited Destroy;
 end;
 
@@ -292,6 +296,7 @@ begin
   { Now apply the target language }
   FCurLanguage:= Value;
   LoadTranslation(TRUE);
+  FLanguageToSave:= '';   { A language set here is the one to save, also when it is the fallback language itself }
 end;
 
 
@@ -314,15 +319,51 @@ begin
 end;
 
 
-{ This will show the 'Choose language' dlg if this is the first time when the application starts. }
+{ This will show the 'Choose language' dlg if this is the first time when the application starts.
+  TAppData.Create calls it before AppData.Run, where no handler catches an exception, so a language file that exists but cannot be read (locked, invalid UTF-8) must not raise here:
+  it logs a warning and falls back to the default language. When the default file cannot be read either, the forms keep their design-time text.
+  The fallback is for this run only: the destructor still saves the file that could not be read, so a file locked for one start (an antivirus scan) does not cost the user their language. }
 procedure TTranslator.LoadLastTranslation;
+VAR LastName: string;
 begin
  if CurLanguageName = NoLanguage
  then //FormTranslSelector. New -> TfrmTranslSelector.ShowSelector
  else
-   if FileExists(CurLanguage)
-   then LoadTranslation
-   else LoadDefaultTranslation;   { Could not load the last language file. We go back to default (En) }
+   begin
+     LastName:= CurLanguageName;
+
+     if FileExists(CurLanguage) then
+       TRY
+         LoadTranslation;
+         EXIT;
+       EXCEPT
+         on E: EStreamError   do logUnreadable(CurLanguage, E);
+         on E: EEncodingError do logUnreadable(CurLanguage, E);
+       END;
+
+     { Could not load the last language file. We go back to default (En), unless the file that failed was the default one }
+     if SameText(CurLanguageName, DefaultLang)
+     AND FileExists(CurLanguage)
+     then EXIT;
+
+     TRY
+       LoadDefaultTranslation;
+     EXCEPT
+       on E: EStreamError   do logUnreadable(GetLangFolder + DefaultLang, E);
+       on E: EEncodingError do logUnreadable(GetLangFolder + DefaultLang, E);
+     END;
+
+     { A file that exists could not be read: keep it as the user's choice for the next start. A missing file is gone, so the fallback is saved. }
+     if FileExists(GetLangFolder + LastName)
+     then FLanguageToSave:= LastName;
+   end;
+end;
+
+
+{ TMemIniFile.Create raises EFOpenError (an EStreamError) on a locked file and EEncodingError on invalid UTF-8 after a UTF-8 BOM (System.IniFiles: LoadValues has only try..finally) }
+procedure TTranslator.logUnreadable(CONST FileName: string; E: Exception);
+begin
+  TAppDataCore.LogWarn('Translator: cannot read the language file "'+ FileName+ '". '+ E.ClassName+ ': '+ E.Message);
 end;
 
 
@@ -372,7 +413,15 @@ begin
   if Form.Tag = DontTranslate
   then EXIT;  // Check early to avoid unnecessary INI file I/O
 
-  VAR IniContainer:= TMemIniFile.Create(CurLanguage);
+  { TAppData.CreateForm calls this before AppData.Run too, so a file that cannot be read leaves the form in its design-time text instead of raising }
+  VAR IniContainer: TMemIniFile;
+  TRY
+    IniContainer:= TMemIniFile.Create(CurLanguage);
+  EXCEPT
+    on E: EStreamError   do begin logUnreadable(CurLanguage, E); EXIT; end;
+    on E: EEncodingError do begin logUnreadable(CurLanguage, E); EXIT; end;
+  END;
+
   TRY
     Section:= Form.Name;   // Name of the form that hosts all the controls
     ReadComponent(Form, '', Section, IniContainer);   // Read form's own properties
