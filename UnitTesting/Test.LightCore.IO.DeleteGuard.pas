@@ -29,6 +29,7 @@ uses
   DUnitX.CommandLine.Options,
   Winapi.Windows,
   System.SysUtils,
+  System.Classes,
   System.StrUtils,
   System.IOUtils,
   LightCore.IO;
@@ -43,6 +44,9 @@ type
     FVictim: string;     { FRoot\Victim - the folder that DeleteFolder / EmptyDirectory get }
     FLink: string;       { FRoot\Victim\link - a junction to FTarget }
     FRootLink: string;   { FRoot\RootLink - a junction to FTarget, given to the routines as the folder itself }
+    FLongTrees: TArray<string>;   { The trees with paths over MAX_PATH that this test made, in the plain form. TearDown removes them first, in this order }
+    procedure buildOver260Tree(Letter: Char; out Mid, Long, Deep: string);
+    procedure removeLongTree(CONST Folder: string);
     procedure buildTarget;
     procedure buildPlainVictim;
     procedure buildVictim;
@@ -90,6 +94,20 @@ type
     { MoveFolder deletes the source after the copy, inside FRoot only }
     [Test]
     procedure MoveFolder_IntoOwnSubfolder_RaisesKeepsSource;
+
+    { Paths over MAX_PATH (260 characters), inside FRoot only (T155) }
+    [Test]
+    procedure DeleteFolder_Over260Subfolder_DeletesAll;
+    [Test]
+    procedure DeleteFolder_Over260Root_DeletesIt;
+    [Test]
+    procedure EmptyDirectory_Over260Subfolder_EmptiesFolder;
+    [Test]
+    procedure EmptyDirectory_Over260Root_EmptiesFolder;
+    [Test]
+    procedure MoveFolder_Over260Subfolder_MovesAll;
+    [Test]
+    procedure MoveFolder_IntoSourceThroughJunctionPast260_RaisesKeepsSource;
   end;
 
 
@@ -168,6 +186,7 @@ begin
   FVictim  := TPath.Combine(FRoot, 'Victim');
   FLink    := TPath.Combine(FVictim, 'link');
   FRootLink:= TPath.Combine(FRoot, 'RootLink');
+  FLongTrees:= NIL;
 
   Assert.IsTrue(StartsText(TestDeleteRoot, FRoot), 'Setup: the test folder must lie in '+ TestDeleteRoot+ ': '+ FRoot);
   Assert.AreNotEqual('', FolderDeleteRefusal(TestDeleteRoot), 'Setup: the guard must refuse '+ TestDeleteRoot+ ' itself, a folder directly under a drive root');
@@ -198,8 +217,11 @@ procedure TTestDeleteGuard.TearDown;
     then System.SysUtils.RemoveDir(Path);
   end;
 
+VAR Tree: string;
 begin
   if FRoot = '' then EXIT;
+  for Tree in FLongTrees do
+    removeLongTree(Tree);
   removeFile(TPath.Combine(FVictim, 'Backup\Sub\inner.txt'));   { what a broken MoveFolder copies into FVictim\Backup }
   removeFile(TPath.Combine(FVictim, 'Backup\plain.txt'));
   removeDir (TPath.Combine(FVictim, 'Backup\Sub'));
@@ -213,6 +235,68 @@ begin
   removeFile(FKeep);
   removeDir (FTarget);
   removeDir (FRoot);
+end;
+
+
+{ Removes a tree with paths over MAX_PATH, through the \\?\ form, deepest first. A junction is removed as a link and never entered.
+  Refuses a folder outside FRoot. TearDown calls it, because its RemoveDir cannot reach such paths. }
+procedure TTestDeleteGuard.removeLongTree(CONST Folder: string);
+VAR
+  SR: TSearchRec;
+  Ext, Entry: string;
+begin
+  Assert.IsTrue(StartsText(IncludeTrailingPathDelimiter(FRoot), Folder), 'removeLongTree: refused, the folder is outside '+ FRoot+ ': '+ Folder);
+  Ext:= '\\?\'+ Folder;
+  if FindFirst(Ext+ '\*', faAnyFile, SR) = 0 then
+    try
+      repeat
+        if (SR.Name = '.') OR (SR.Name = '..') then Continue;
+        Entry:= Folder+ '\'+ SR.Name;
+        if (Cardinal(SR.Attr) AND FILE_ATTRIBUTE_REPARSE_POINT) <> 0
+        then System.SysUtils.RemoveDir('\\?\'+ Entry)          { a junction: the link goes, its target is not entered }
+        else
+          if (SR.Attr AND faDirectory) <> 0
+          then removeLongTree(Entry)
+          else System.SysUtils.DeleteFile('\\?\'+ Entry);
+      until FindNext(SR) <> 0;
+    finally
+      System.SysUtils.FindClose(SR);
+    end;
+  System.SysUtils.RemoveDir(Ext);
+end;
+
+
+{ FRoot\<Letter...>\LLL...\deep\ : Mid has 200 characters, Long 300, Deep is below Long.
+  Long\inside.txt (5 bytes) and Deep\deeper.txt (7 bytes). Everything is made through the \\?\ form.
+  The last check proves that this test program cannot reach Long in the plain form; without that, these tests prove nothing. }
+procedure TTestDeleteGuard.buildOver260Tree(Letter: Char; out Mid, Long, Deep: string);
+
+  procedure writeFile(CONST FileName, Content: string);
+  VAR
+    Stream: TFileStream;
+    Bytes: TBytes;
+  begin
+    Bytes:= TEncoding.ASCII.GetBytes(Content);
+    Stream:= TFileStream.Create('\\?\'+ FileName, fmCreate);
+    try
+      Stream.WriteBuffer(Bytes, Length(Bytes));
+    finally
+      FreeAndNil(Stream);
+    end;
+  end;
+
+begin
+  Mid := FRoot+ '\'+ StringOfChar(Letter, 200 - Length(FRoot) - 1);
+  Long:= Mid+ '\'+ StringOfChar('L', 99);
+  Deep:= Long+ '\deep';
+  Assert.AreEqual(300, Length(Long), 'Test data: the length of the long subfolder path');
+  FLongTrees:= FLongTrees + [Mid];
+  Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Mid),  'Precondition: cannot create '+ Mid);
+  Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Long), 'Precondition: cannot create '+ Long);
+  Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Deep), 'Precondition: cannot create '+ Deep);
+  writeFile(Long+ '\inside.txt', 'AAAAA');
+  writeFile(Deep+ '\deeper.txt', 'BBBBBBB');
+  Assert.IsFalse(System.SysUtils.DirectoryExists(Long), 'Precondition: this test program must not reach a path over MAX_PATH in the plain form');
 end;
 
 
@@ -501,6 +585,120 @@ begin
   Assert.WillRaise(procedure begin MoveFolderRel(FVictim, 'Victim\Backup', TRUE); end, Exception, 'MoveFolderRel must refuse a destination inside the source');
   Assert.IsTrue(FileExists(Plain), 'MoveFolderRel: the source file must survive: '+ Plain);
   Assert.IsFalse(DirectoryExists(Backup), 'MoveFolderRel: nothing must be copied before the refusal: '+ Backup);
+end;
+
+
+
+
+{ # Paths over MAX_PATH (T155). Before the fix, the delete walked the plain form: everything below a path of
+  260+ characters stayed, and so did every folder that held it }
+
+function existsExt(CONST Path: string): Boolean;
+begin
+  Result:= System.SysUtils.DirectoryExists('\\?\'+ Path, FALSE);
+end;
+
+
+procedure TTestDeleteGuard.DeleteFolder_Over260Subfolder_DeletesAll;
+VAR Mid, Long, Deep: string;
+begin
+  buildOver260Tree('M', Mid, Long, Deep);
+  assertInsideRoot(Mid);
+
+  DeleteFolder(Mid);
+
+  Assert.IsFalse(existsExt(Long), 'DeleteFolder must delete the 300-character subfolder: '+ Long);
+  Assert.IsFalse(existsExt(Mid),  'DeleteFolder must delete the folder itself: '+ Mid);
+end;
+
+
+{ The folder's own path is over MAX_PATH. Before the fix, DirectoryExists got the plain form, answered FALSE, and nothing was deleted }
+procedure TTestDeleteGuard.DeleteFolder_Over260Root_DeletesIt;
+VAR Mid, Long, Deep: string;
+begin
+  buildOver260Tree('M', Mid, Long, Deep);
+  assertInsideRoot(Long);
+
+  DeleteFolder(Long);
+
+  Assert.IsFalse(existsExt(Long), 'DeleteFolder must delete the 300-character folder: '+ Long);
+  Assert.IsTrue (existsExt(Mid),  'DeleteFolder must keep the folder that holds it: '+ Mid);
+end;
+
+
+{ Before the fix, the root was never removed (its long subfolder stayed), so EmptyDirectory raised after its 6 s wait }
+procedure TTestDeleteGuard.EmptyDirectory_Over260Subfolder_EmptiesFolder;
+VAR Mid, Long, Deep: string;
+begin
+  buildOver260Tree('M', Mid, Long, Deep);
+  assertInsideRoot(Mid);
+
+  EmptyDirectory(Mid);
+
+  Assert.IsTrue (existsExt(Mid),  'EmptyDirectory must leave the folder itself: '+ Mid);
+  Assert.IsFalse(existsExt(Long), 'EmptyDirectory must delete the 300-character subfolder: '+ Long);
+end;
+
+
+{ Before the fix, DirectoryExists got the plain form, answered FALSE, and nothing was deleted }
+procedure TTestDeleteGuard.EmptyDirectory_Over260Root_EmptiesFolder;
+VAR Mid, Long, Deep: string;
+begin
+  buildOver260Tree('M', Mid, Long, Deep);
+  assertInsideRoot(Long);
+
+  EmptyDirectory(Long);
+
+  Assert.IsTrue (existsExt(Long), 'EmptyDirectory must re-create the 300-character folder: '+ Long);
+  Assert.IsFalse(existsExt(Deep), 'EmptyDirectory must delete the subfolder: '+ Deep);
+  Assert.IsFalse(FileExists('\\?\'+ Long+ '\inside.txt'), 'EmptyDirectory must delete the file: '+ Long+ '\inside.txt');
+end;
+
+
+{ Before the fix, the copy was complete, but everything below the long path stayed in the source }
+procedure TTestDeleteGuard.MoveFolder_Over260Subfolder_MovesAll;
+VAR Mid, Long, Deep, Dst, DstDeep: string;
+begin
+  buildOver260Tree('M', Mid, Long, Deep);
+  Dst:= FRoot+ '\'+ StringOfChar('V', Length(Mid) - Length(FRoot) - 1);   { as long as Mid, so the copies are over MAX_PATH too }
+  FLongTrees:= FLongTrees + [Dst];
+  DstDeep:= Dst+ Copy(Deep, Length(Mid)+ 1, MaxInt);
+  assertInsideRoot(Mid);
+  assertInsideRoot(Dst);
+
+  MoveFolder(Mid, Dst, TRUE);
+
+  Assert.AreEqual(Int64(7), TFile.GetSize(DstDeep+ '\deeper.txt'), 'MoveFolder: the moved deeper.txt');   { TFile.GetSize adds the \\?\ prefix itself }
+  Assert.IsFalse(existsExt(Mid), 'MoveFolder must delete the source: '+ Mid);
+end;
+
+
+{ The destination reaches into the source through a junction that lies past MAX_PATH: FRoot\JJJ...\LLL...\link -> the source.
+  Before the fix, the guard resolved only the part of the path under MAX_PATH, so it saw no link, copied the source into
+  itself, then deleted the source and the copy with it. The junction and its target lie inside FRoot. }
+procedure TTestDeleteGuard.MoveFolder_IntoSourceThroughJunctionPast260_RaisesKeepsSource;
+VAR Mid, Long, Deep, JMid, JLong, JDeep, Link, Dst, Refusal: string;
+begin
+  buildOver260Tree('M', Mid, Long, Deep);       { the source }
+  buildOver260Tree('J', JMid, JLong, JDeep);    { holds the junction }
+  FLongTrees:= [JMid, Mid];                     { TearDown: the tree with the junction first, so the link goes before its target }
+  Link:= JLong+ '\link';
+  Dst := Link+ '\Backup';
+  assertInsideRoot(Mid);
+  assertInsideRoot(Link);
+  Assert.IsTrue(makeJunction(Link, Mid), 'Precondition: mklink /J must create the junction '+ Link);
+  Assert.IsTrue(FileExists('\\?\'+ Link+ '\'+ ExtractFileName(Long)+ '\inside.txt'), 'Precondition: the source must be visible through the junction');
+
+  Refusal:= '';
+  try
+    MoveFolder(Mid, Dst, TRUE);
+  except
+    on E: Exception do Refusal:= E.Message;
+  end;
+  { The guard's own message. A failed copy raises too, but only after it has copied part of the source into itself }
+  Assert.IsTrue(ContainsText(Refusal, 'lies inside it'), 'MoveFolder must refuse a destination that a junction puts inside the source. Got: "'+ Refusal+ '"');
+  Assert.IsTrue(FileExists('\\?\'+ Long+ '\inside.txt'), 'MoveFolder: the source file must survive: '+ Long+ '\inside.txt');
+  Assert.IsFalse(existsExt(Mid+ '\Backup'), 'MoveFolder: nothing must be copied before the refusal: '+ Mid+ '\Backup');
 end;
 
 

@@ -442,6 +442,7 @@ type
 
     [Test]
     procedure TestMergeFiles_Over260Subfolder;
+    { DeleteFolder, EmptyDirectory and MoveFolder over MAX_PATH: Test.LightCore.IO.DeleteGuard, which works under C:\test delete\ }
     {$ENDIF}
   end;
 
@@ -1933,6 +1934,8 @@ begin
     if Mid <> '' then deleteTreeExtended('\\?\'+ Mid, FTestDir);
   end;
 end;
+
+
 {$ENDIF}
 
 
