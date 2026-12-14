@@ -2559,12 +2559,15 @@ end;
 { Path with every 8.3 short name expanded (C:\PROGRA~1 -> C:\Program Files), so a short name cannot slip past the tests.
   Returns Path unchanged when Windows cannot expand it, for example because the path does not exist. }
 function guardLongPath(CONST Path: string): string;
-VAR Len: DWORD;
+VAR
+  Len: DWORD;
+  Ext: string;
 begin
-  Len:= GetLongPathName(PChar(Path), NIL, 0);   { the size needed, terminating null included }
+  Ext:= ExtendedLengthPath(Path);   { a path over MAX_PATH is read only in the \\?\ form; the result then has the prefix, which guardComparable strips }
+  Len:= GetLongPathName(PChar(Ext), NIL, 0);   { the size needed, terminating null included }
   if Len = 0 then EXIT(Path);
   SetLength(Result, Len);
-  Len:= GetLongPathName(PChar(Path), PChar(Result), Len);   { the length copied, null not included }
+  Len:= GetLongPathName(PChar(Ext), PChar(Result), Len);   { the length copied, null not included }
   if (Len = 0) OR (Len >= DWORD(Length(Result))) then EXIT(Path);
   SetLength(Result, Len);
 end;
@@ -2593,7 +2596,9 @@ begin
   Tail  := PathDelim + ExtractFileName(Path);
   { FollowLink FALSE: with TRUE the RTL opens a link with GENERIC_READ (System.SysUtils.pas, DirectoryExists), which the
     deny entry of C:\Documents and Settings refuses, so that junction would count as missing and never be resolved }
-  while NOT System.SysUtils.DirectoryExists(Folder, FALSE) do
+  { ExtendedLengthPath: a junction that lies past MAX_PATH is found and resolved too. With the plain form the walk
+    climbed above it, and the rest of the path was added back unresolved (T155) }
+  while NOT System.SysUtils.DirectoryExists(ExtendedLengthPath(Folder), FALSE) do
    begin
     Parent:= ExtractFileDir(Folder);
     if (Parent = '') OR (Parent = Folder) then EXIT('');
@@ -2601,7 +2606,7 @@ begin
     Folder:= Parent;
    end;
 
-  Handle:= CreateFile(PChar(Folder), 0, FILE_SHARE_READ OR FILE_SHARE_WRITE OR FILE_SHARE_DELETE, NIL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+  Handle:= CreateFile(PChar(ExtendedLengthPath(Folder)), 0, FILE_SHARE_READ OR FILE_SHARE_WRITE OR FILE_SHARE_DELETE, NIL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
   if Handle = INVALID_HANDLE_VALUE then EXIT('');
   TRY
     Len:= GetFinalPathNameByHandle(Handle, NIL, 0, Flags);   { the size needed, terminating null included }
@@ -2799,20 +2804,23 @@ end;
   RemoveDirectory removes a junction "regardless of whether the target directory is empty or not":
   https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-removedirectoryw
   DeleteFile on a symbolic link deletes the link, not the target:
-  https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew }
+  https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew
+  A path that passes MAX_PATH is handed to Windows in the \\?\ form (ExtendedLengthPath), so it is deleted too.
+  The plain form left those files, and every folder that held them, in place (T155). Folder must be absolute. }
 {$WARN SYMBOL_PLATFORM OFF}   { W1002: TSearchRec.FindData is marked 'platform'; this code is inside IFDEF MSWINDOWS }
-procedure deleteTreeNoLinks(CONST Folder: string);
+procedure deleteTreeNoLinks(CONST aFolder: string);
 VAR
   SearchRec: TSearchRec;
-  Entry: string;
+  Folder, Entry: string;
   IsDir, IsLink: Boolean;
 begin
+  Folder:= ExtendedLengthPath(aFolder);   { a short path stays plain, as before; once prefixed, every entry below keeps the prefix }
   if FindFirst(IncludeTrailingPathDelimiter(Folder) + '*', faAnyFile, SearchRec) = 0 then
   TRY
     REPEAT
       if (SearchRec.Name = '.') OR (SearchRec.Name = '..') then Continue;
-      Entry := IncludeTrailingPathDelimiter(Folder) + SearchRec.Name;
-      IsDir := (Cardinal(SearchRec.Attr) AND FILE_ATTRIBUTE_DIRECTORY) <> 0;       { On Windows, Attr is FindData.dwFileAttributes (FindMatchingFile, System.SysUtils.pas) }
+      Entry := ExtendedLengthPath(IncludeTrailingPathDelimiter(Folder) + SearchRec.Name);   { a short folder can hold a name that takes the path past MAX_PATH }
+      IsDir :=(Cardinal(SearchRec.Attr) AND FILE_ATTRIBUTE_DIRECTORY) <> 0;       { On Windows, Attr is FindData.dwFileAttributes (FindMatchingFile, System.SysUtils.pas) }
       IsLink:= ((Cardinal(SearchRec.Attr) AND FILE_ATTRIBUTE_REPARSE_POINT) <> 0)
            AND IsReparseTagNameSurrogate(SearchRec.FindData.dwReserved0);
 
@@ -2944,16 +2952,18 @@ procedure EmptyDirectory(const Path: string);
 CONST
   MaxWaitTime = 6000;  { Maximum time to wait for directory deletion (ms) }
 VAR
-  Folder: string;
+  Folder, Ext: string;
   Stopwatch: TStopwatch;
+  Recreated: Boolean;
 begin
   CheckFolderDeletable(Path);
   Folder:= ExcludeTrailingPathDelimiter(ExpandFileName(Path));   { the same path the guard tested }
+  Ext:= ExtendedLengthPath(Folder);   { a folder whose own path passes MAX_PATH is found only in the \\?\ form. Not Windows: Folder unchanged }
 
-  if System.SysUtils.DirectoryExists(Folder) then
+  if System.SysUtils.DirectoryExists(Ext) then
   begin
     {$IFDEF MSWINDOWS}
-    if isLinkFolder(Folder)
+    if isLinkFolder(Ext)
     then RAISE EProtectedFolder.Create('EmptyDirectory refused "'+ Path+ '": the folder is a junction or a symbolic link, so its content belongs to another folder. Nothing was deleted.');
     deleteTreeNoLinks(Folder);
     {$ELSE}
@@ -2961,13 +2971,17 @@ begin
     {$ENDIF}
 
     Stopwatch := TStopwatch.StartNew;
-    while System.SysUtils.DirectoryExists(Folder) do
+    while System.SysUtils.DirectoryExists(Ext) do
     begin
       Sleep(10);   // Time to wait between checks (in milliseconds)
       if Stopwatch.ElapsedMilliseconds >= MaxWaitTime then
         RAISE Exception.Create('EmptyDirectory - Directory deletion timed out after '+ IntToStr(MaxWaitTime)+ ' ms');
     end;
-    if NOT ForceDirectoriesB(Folder)
+
+    if Ext = Folder
+    then Recreated:= ForceDirectoriesB(Folder)
+    else Recreated:= System.SysUtils.CreateDir(Ext);   { only the folder itself was deleted, so its parent still exists }
+    if NOT Recreated
     then RAISE Exception.Create('EmptyDirectory - Cannot reconstruct directory!');
   end;
 end;
@@ -2982,17 +2996,18 @@ end;
   When the folder is itself a junction or a symbolic link, only the link is removed. On Windows also when the target of the link is gone.
   A junction or symbolic link inside the folder is removed as a link; the files of its target survive (see deleteTreeNoLinks). }
 procedure DeleteFolder(CONST Path: string);
-VAR Folder: string;
+VAR Folder {$IFDEF MSWINDOWS}, Ext {$ENDIF}: string;
 begin
   CheckFolderDeletable(Path);
   Folder:= ExcludeTrailingPathDelimiter(ExpandFileName(Path));   { the same path the guard tested }
 
   {$IFDEF MSWINDOWS}
+  Ext:= ExtendedLengthPath(Folder);   { a folder whose own path passes MAX_PATH is found only in the \\?\ form }
   { FollowLink FALSE: a junction whose target is gone still counts as a folder, so the link is removed.
     With TRUE, System.SysUtils.DirectoryExists opens the target of the link, fails, and answers FALSE. }
-  if NOT DirectoryExists(Folder, FALSE) then EXIT;
-  if isLinkFolder(Folder)
-  then RemoveDirectory(PChar(Folder))
+  if NOT DirectoryExists(Ext, FALSE) then EXIT;
+  if isLinkFolder(Ext)
+  then RemoveDirectory(PChar(Ext))
   else deleteTreeNoLinks(Folder);
   {$ELSE}
   if NOT DirectoryExists(Folder) then EXIT;
