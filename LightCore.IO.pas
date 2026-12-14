@@ -687,6 +687,9 @@ begin
 end;
 
 
+function addExtendedPrefix(CONST Path: string): string; forward;
+
+
 { Returns Path in the extended-length form - \\?\C:\... or \\?\UNC\server\share\... - when it is long enough to hit
   the Win32 MAX_PATH limit, so that CreateFileW, GetFileAttributesExW, FindFirstFileW and the rest accept it.
   Pass the result straight to TFileStream or to a SysUtils routine (FileOpen, FileAge, FileGetDateTimeInfo, FindFirst,
@@ -711,8 +714,18 @@ end;
   Not Windows: Path unchanged, there is no MAX_PATH limit to work around. }
 function ExtendedLengthPath(CONST Path: string): string;
 begin
+  if Length(Path) < MAXPATH
+  then Result:= Path
+  else Result:= addExtendedPrefix(Path);
+end;
+
+
+{ The \\?\ form of an absolute path, whatever its length. The rules: ExtendedLengthPath above.
+  ListFilesOf walks a folder tree in this form, because a subfolder deep inside can pass MAX_PATH. }
+function addExtendedPrefix(CONST Path: string): string;
+begin
   {$IFDEF MSWINDOWS}
-  if (Length(Path) < MAXPATH)
+  if (Length(Path) < 3)
   OR TPath.IsExtendedPrefixed(Path)
   then EXIT(Path);
 
@@ -2348,8 +2361,9 @@ begin
         else RelPath:= ExtractFileName(s);                              { fallback — shouldn't happen in normal use }
 
         DestFile:= Dst + RelPath;
-        ForceDirectoriesE(ExtractFilePath(DestFile));                   { ensure the target subfolder exists. A raise here is caught below and counted as one failed file }
-        TFile.Copy(s, DestFile, Overwrite);
+        { ExtendedLengthPath: a file that ListFilesOf found below a subfolder over MAX_PATH, and its copy, need the \\?\ form }
+        ForceDirectoriesE(ExtendedLengthPath(ExtractFilePath(DestFile)));    { ensure the target subfolder exists. A raise here is caught below and counted as one failed file }
+        TFile.Copy(ExtendedLengthPath(s), ExtendedLengthPath(DestFile), Overwrite);
       EXCEPT
         Inc(Result);  { Count failed copies }
       END;
@@ -2464,13 +2478,14 @@ VAR
   end;
 
 begin
-  Assert(FileExists(MasterFile) , 'MasterFile does not exist: ' + MasterFile);
-  Assert(FileExists(SegmentFile), 'SegmentFile does not exist: '+ SegmentFile);
+  { ExtendedLengthPath: MergeFiles gets the segment files from ListFilesOf, and their paths can pass MAX_PATH }
+  Assert(FileExists(ExtendedLengthPath(MasterFile)) , 'MasterFile does not exist: ' + MasterFile);
+  Assert(FileExists(ExtendedLengthPath(SegmentFile)), 'SegmentFile does not exist: '+ SegmentFile);
   Assert(NOT SameFileName(SegmentFile, MasterFile), 'SegmentFile = MasterFile!');
 
-  MasterStream := TFileStream.Create(MasterFile, fmOpenWrite or fmShareExclusive);
+  MasterStream := TFileStream.Create(ExtendedLengthPath(MasterFile), fmOpenWrite or fmShareExclusive);
   TRY
-    SegmentStream:= TFileStream.Create(SegmentFile, fmOpenRead or fmShareDenyWrite);
+    SegmentStream:= TFileStream.Create(ExtendedLengthPath(SegmentFile), fmOpenRead or fmShareDenyWrite);
     TRY
       MasterStream.Position:= MasterStream.Size;   { Move cursor at the end of the file }
       if SeparatorFirst                            { Add separator before Segment }
@@ -3386,18 +3401,17 @@ end;
 function ListFilesOf(CONST aFolder, FileType: string; CONST ReturnFullPath, DigSubdirectories: Boolean; ExcludeFolders: TStrings= nil): TStringList;
 VAR
   i: Integer;
-  s: string;
+  s, Sub, Root, RootX: string;
   SubFolders, FileList: TStringDynArray;
   MaskArray: TStringDynArray;
   Predicate: TDirectory.TFilterPredicate;
 
-   { A folder longer than MAXPATH is listed in its \\?\ form (ExtendedLengthPath): a plain path over MAX_PATH is
+   { Lists the folder through Folder, its \\?\ form (or the plain form, for the root): a plain path over MAX_PATH is
      refused by FindFirstFileW, and by TDirectory.GetFiles on Windows before 10.0.14393 (TPath.CheckPathLength).
-     The names come back in the plain form, so the caller never sees the prefix. }
-   procedure ListFiles(CONST aFolder: string);
-   VAR strFile, Folder: string;
+     The names come back in the plain form, aFolder, so the caller never sees the prefix. }
+   procedure ListFiles(CONST aFolder, Folder: string);
+   VAR strFile: string;
    begin
-    Folder:= ExtendedLengthPath(aFolder);
     Predicate:=
           function(const Path: string; const SearchRec: TSearchRec): Boolean
           VAR Mask: string;
@@ -3444,18 +3458,24 @@ begin
    MaskArray:= System.StrUtils.SplitString(FileType, ';');
 
    { Search the parent folder }
-   ListFiles(aFolder);
+   ListFiles(aFolder, ExtendedLengthPath(aFolder));
 
-   { Search in all subfolders }
+   { Search in all subfolders.
+     The walk runs in the \\?\ form of the full path: below a subfolder over MAX_PATH, FindFirst refuses the plain form,
+     so TDirectory.GetDirectories would stop there in silence, and so would DirectoryExists.
+     Each subfolder goes back to the caller's own spelling of aFolder (relative, '..', '/'), as before. }
    if DigSubdirectories then
     begin
-     SubFolders:= TDirectory.GetDirectories(aFolder, TSearchOption.soAllDirectories, NIL);
+     Root := IncludeTrailingPathDelimiter(aFolder);
+     RootX:= IncludeTrailingPathDelimiter(addExtendedPrefix(ExpandFileName(aFolder)));
+     SubFolders:= TDirectory.GetDirectories(RootX, TSearchOption.soAllDirectories, NIL);
      for s in SubFolders DO
-       if IsExcluded(s)
-       then
-       else
-         if LightCore.IO.DirectoryExists(s)  { This solves the problem caused by broken 'Symbolic Link' folders }
-         then ListFiles(s);                   { A folder longer than MAXPATH too: see ListFiles }
+       begin
+         Sub:= Root+ Copy(s, Length(RootX)+ 1, MaxInt);
+         if NOT IsExcluded(Sub)
+         AND LightCore.IO.DirectoryExists(s)  { This solves the problem caused by broken 'Symbolic Link' folders }
+         then ListFiles(Sub, s);
+       end;
     end;
 
    { Remove full path }
