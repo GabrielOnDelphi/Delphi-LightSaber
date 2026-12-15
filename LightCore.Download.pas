@@ -290,7 +290,7 @@ VAR
 begin
  DownloadedSize:= -1;
 
- DownloadToFile(URL, LocalPath, ErrorMsg);     { NOTE! If the url is not valid, this will probably download the 404 HTML file}
+ DownloadToFile(URL, LocalPath, ErrorMsg);     { A 404 is rejected here. A "soft 404" (an HTML page sent with status 200) is not: the check below catches it }
  Result:= ErrorMsg = '';
 
  { Check if the program actually downloaded an image or just a '404 file not found' HTML file }
