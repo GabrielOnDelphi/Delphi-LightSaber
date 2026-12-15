@@ -292,85 +292,19 @@ end;
 
 {--------------------------------------------------------------------------------------------------
    DELETE FILE/FOLDER TO RECYCLE BIN
-   Deletes a file or folder to the Recycle Bin using Windows Shell API (SHFileOperation).
-
-   Parameters:
-     ItemName        - The file or folder to delete, or several of them separated by #0. Cannot be empty.
-                       A relative path is expanded to a full path first.
-     DeleteToRecycle - If True, moves to Recycle Bin (FOF_ALLOWUNDO). If False, permanently deletes.
-     ShowConfirm     - If True, shows Windows confirmation dialog before deletion.
-     TotalSilence    - If True, suppresses all UI (FOF_NO_UI) including progress dialogs and errors.
-                       Takes precedence over ShowConfirm.
-
-   Returns: True if deletion succeeded, False otherwise.
-
-   Deletes nothing, logs the reason and returns False when RecycleItemRefusal (LightCore.IO) refuses ItemName:
-   a protected folder (FolderDeleteRefusal), a folder that is a junction, a wildcard over a protected folder.
-   One refused path refuses the whole list. To show the user why, call RecycleItemRefusal first.
-   On a drive with no Recycle Bin (DriveHasRecycleBin is False: a network path, a removable drive, a subst drive)
-   SHFileOperation deletes for good and still reports success. RecycleItem deletes there too, and logs a warning.
-   A caller that must ask the user first calls DriveHasRecycleBin before RecycleItem.
-   Not checked: a Recycle Bin that the user switched off, and an item larger than the Recycle Bin can hold.
+   RecycleItemShell (LightCore.IO) with the main window of the program as the owner of the Shell's dialogs.
+   Parameters, refusals and the drive with no Recycle Bin: see RecycleItemShell.
+   Library and console code that must never show a dialog: RecycleItemSilent (LightCore.IO).
 --------------------------------------------------------------------------------------------------}
 function RecycleItem(CONST ItemName: string; CONST DeleteToRecycle: Boolean= TRUE; CONST ShowConfirm: Boolean= TRUE; CONST TotalSilence: Boolean= FALSE): Boolean;
-VAR
-   SHFileOpStruct: TSHFileOpStruct;
-   WndHandle: HWND;
-   PathList, Refusal, Path, NoBin: string;
-   i, Start: Integer;
+VAR WndHandle: HWND;
 begin
- if ItemName = ''
- then raise Exception.Create('RecycleItem: ItemName parameter cannot be empty');
-
- Refusal:= RecycleItemRefusal(ItemName, PathList);
- if Refusal <> '' then
-  begin
-   AppDataCore.LogWarn('RecycleItem refused '+ Refusal+ '. Nothing was deleted.');
-   EXIT(FALSE);
-  end;
-
- { # A path on a drive with no Recycle Bin is deleted for good: the log says so }
- if DeleteToRecycle then
-  begin
-   Start:= 1;
-   for i:= 1 to Length(PathList) do
-    if PathList[i] = #0 then
-     begin
-      Path:= Copy(PathList, Start, i - Start);
-      Start:= i + 1;
-      if Path = '' then Continue;    { The second #0 that ends the list }
-      NoBin:= NoRecycleBinReason(Path);
-      if NoBin <> ''
-      then AppDataCore.LogWarn('RecycleItem: "'+ Path+ '" will be deleted for good, not recycled: '+ NoBin);
-     end;
-  end;
-
- FillChar(SHFileOpStruct, SizeOf(SHFileOpStruct), #0);
-
  { Get a valid window handle - use MainForm if available, otherwise use Application.Handle or 0 }
  if Assigned(Application.MainForm)
  then WndHandle := Application.MainForm.Handle
  else WndHandle := Application.Handle;  { Fallback to avoid nil access if MainForm not yet created }
 
- SHFileOpStruct.wnd              := WndHandle;
- SHFileOpStruct.wFunc            := FO_DELETE;
- { pFrom requires double-null termination: each path ends with #0, and a second #0 ends the list. RecycleItemRefusal built PathList in that form. }
- SHFileOpStruct.pFrom            := PChar(PathList);
- SHFileOpStruct.pTo              := NIL;
- SHFileOpStruct.hNameMappings    := NIL;
-
- if DeleteToRecycle
- then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_ALLOWUNDO;
-
- if TotalSilence
- then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_NO_UI
- else
-   if NOT ShowConfirm
-   then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_NOCONFIRMATION;
-
- { SHFileOperation returns 0 (success) even when the user pressed 'No' in the confirmation dialog.
-   The abort is reported separately in fAnyOperationsAborted. See learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shfileoperationa }
- Result:= (SHFileOperation(SHFileOpStruct) = 0) AND NOT SHFileOpStruct.fAnyOperationsAborted;
+ Result:= RecycleItemShell(ItemName, WndHandle, DeleteToRecycle, ShowConfirm, TotalSilence);
 end;
 
 
