@@ -81,7 +81,7 @@ TYPE
     { Outputs }
     NewsRec        : RNews;                   { Temporary record }
     HasNews        : Boolean;                 { Returns true if news were found }
-    LastUpdate     : TDateTime;               { We signal with -1 that we don't know yet the value. We need to read it from disk, in this case (only once) }
+    LastUpdate     : TDateTime;               { The time of the last SUCCESSFUL check (set only on success, saved in the INI). 0 = no check worked yet, so IsTimeToCheckAgain is TRUE }
     ConnectionError: Boolean;
 
     constructor Create(CONST aURLNewsFile: string);
@@ -192,7 +192,7 @@ begin
   HasNews         := FALSE;
   ConnectionError := FALSE;
   LocalNewsID     := 0;
-  LastUpdate      := 0;               { We signal with -1 that we don't know yet the value. We need to read it from disk, in this case (only once) }
+  LastUpdate      := 0;               { No check worked yet. Load reads the saved value from the INI }
 
   { Parameters }
   CheckEvery      := 12;          { Hours. Default interval for checking updates. }
