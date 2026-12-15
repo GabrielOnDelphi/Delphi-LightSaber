@@ -84,6 +84,10 @@ TYPE
     [Test]
     procedure TestDownloadToFile_InvalidUrl;
 
+    { A 404 answer with an HTML body must not be saved: the ciUpdater news download depends on it }
+    [Test]
+    procedure TestDownloadToFile_Http404_NoFileCreated;
+
     [Test]
     procedure TestDownloadToStream_ValidUrl;
 
@@ -482,6 +486,24 @@ begin
   { Should fail with an error }
   Assert.IsNotEmpty(ErrorMsg);
   Assert.IsFalse(FileExists(FilePath), 'File should not be created on error');
+end;
+
+procedure TTestDownload.TestDownloadToFile_Http404_NoFileCreated;
+var
+  Server: TLocalHttpServer;
+  FilePath, ErrorMsg: string;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'OnlineNews.ini');
+  Server:= TLocalHttpServer.Create(TEncoding.ASCII.GetBytes('<!DOCTYPE html><html><body>Not Found</body></html>'), 'HTTP/1.1 404 Not Found');
+  try
+    DownloadToFile(Server.Url('/NewsMissing.ini'), FilePath, ErrorMsg);
+    Server.Stop;
+  finally
+    FreeAndNil(Server);
+  end;
+
+  Assert.AreEqual('HTTP error 404: Not Found', ErrorMsg);
+  Assert.IsFalse(FileExists(FilePath), 'The 404 page must not be saved as the file');
 end;
 
 procedure TTestDownload.TestDownloadToStream_ValidUrl;
