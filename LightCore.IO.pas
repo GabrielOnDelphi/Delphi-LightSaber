@@ -397,16 +397,18 @@ TYPE
 
  function  FolderDeleteRefusal(CONST Path: string): string;                                                  { Why DeleteFolder and EmptyDirectory refuse Path, or '' when they accept it. Deletes nothing }
  procedure CheckFolderDeletable(CONST Path: string);                                                         { Raises EProtectedFolder when FolderDeleteRefusal gives a reason }
- procedure EmptyDirectory     (CONST Path: string);                                                          { Delete all files in the specified folder, but don't delete the folder itself. It will search also in subfolders. Deletes for good: for the user's files use RecycleItem (LightVcl.Common.IO), which deletes for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
- procedure DeleteFolder       (CONST Path: string);                                                          { Deletes for good: for the user's files use RecycleItem (LightVcl.Common.IO), which deletes for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
+ procedure EmptyDirectory     (CONST Path: string);                                                          { Delete all files in the specified folder, but don't delete the folder itself. It will search also in subfolders. Deletes for good: for the user's files use RecycleItemSilent / RecycleItemShell (LightCore.IO), which delete for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
+ procedure DeleteFolder       (CONST Path: string);                                                          { Deletes for good: for the user's files use RecycleItemSilent / RecycleItemShell (LightCore.IO), which delete for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
  procedure RemoveEmptyFolders (CONST RootFolder: string);                                                    { Not tested! Delete all empty folders / sub-folders (any sub level) under the provided "rootFolder" }
  function  TryDeleteFile      (CONST FileName: string): Boolean;
 
  {$IFDEF MSWINDOWS}
  function  NoRecycleBinReason (CONST Path: string): string;                                                  { Why a delete of Path would not reach a Recycle Bin, or '' when it would. Only a drive letter of a fixed disk, not made by subst, passes. Deletes nothing }
  function  DriveHasRecycleBin (CONST Path: string): Boolean;                                                 { TRUE when NoRecycleBinReason gives no reason. Deletes nothing }
- function  RecycleItemRefusal (CONST ItemName: string): string; overload;                                     { Why RecycleItem (LightVcl.Common.IO) refuses ItemName, or '' when it accepts it. The drive is not checked: see DriveHasRecycleBin. Deletes nothing }
+ function  RecycleItemRefusal (CONST ItemName: string): string; overload;                                     { Why RecycleItemShell / RecycleItemSilent refuse ItemName, or '' when they accept it. The drive is not checked: see DriveHasRecycleBin. Deletes nothing }
  function  RecycleItemRefusal (CONST ItemName: string; OUT PathList: string): string; overload;                { The same, and PathList receives the full paths in the form SHFileOperation.pFrom needs }
+ function  RecycleItemShell   (CONST ItemName: string; OwnerWnd: HWND; CONST DeleteToRecycle, ShowConfirm, TotalSilence: Boolean): Boolean;   { Deletes ItemName to the Recycle Bin through SHFileOperation. OwnerWnd owns the Shell's dialogs and may be 0. The VCL form with the main window: RecycleItem (LightVcl.Common.IO) }
+ function  RecycleItemSilent  (CONST ItemName: string; CONST DeleteToRecycle: Boolean= TRUE): Boolean;      { RecycleItemShell with no dialog ever (FOF_NO_UI). The form for library and console code }
  function  IsReparseTagNameSurrogate(Tag: Cardinal): Boolean;                                                { TRUE for the tag of a junction, a symbolic link, a mounted folder (they stand for another entry); FALSE for a OneDrive placeholder. DeleteFolder and EmptyDirectory never enter such a link }
  {$ENDIF}
 
@@ -457,6 +459,7 @@ TYPE
 IMPLEMENTATION
 
 USES
+  {$IFDEF MSWINDOWS} Winapi.ShellAPI, {$ENDIF}
   LightCore, LightCore.AppData;
 
 
@@ -2936,8 +2939,8 @@ end;
 { Empties a directory by deleting everything inside and recreating the empty folder.
   Deletes all files AND subfolders, then recreates the empty root folder.
   Deletes for good: nothing goes to the Recycle Bin. Use it only for a folder the program made itself (temp, cache, test).
-  For the user's own files use RecycleItem in FrameVCL\LightVcl.Common.IO.pas, which sends them to the Recycle Bin.
-  On a drive that has none (DriveHasRecycleBin) RecycleItem deletes for good too.
+  For the user's own files use RecycleItemSilent or RecycleItemShell (this unit), which send them to the Recycle Bin.
+  On a drive that has none (DriveHasRecycleBin) they delete for good too.
   Works with UNC paths.
   Raises EProtectedFolder, before any file call, on a path that FolderDeleteRefusal refuses, and on a folder that is itself
   a junction or a symbolic link (its content belongs to another folder).
@@ -2989,8 +2992,8 @@ end;
 
 { DeleteFolder should be silent if folder not found.
   Deletes for good: nothing goes to the Recycle Bin. Use it only for a folder the program made itself (temp, cache, test).
-  For the user's own files use RecycleItem in FrameVCL\LightVcl.Common.IO.pas, which sends them to the Recycle Bin.
-  On a drive that has none (DriveHasRecycleBin) RecycleItem deletes for good too.
+  For the user's own files use RecycleItemSilent or RecycleItemShell (this unit), which send them to the Recycle Bin.
+  On a drive that has none (DriveHasRecycleBin) they delete for good too.
   Works with UNC paths.
   Raises EProtectedFolder, before any file call, on a path that FolderDeleteRefusal refuses - also when that path does not exist.
   When the folder is itself a junction or a symbolic link, only the link is removed. On Windows also when the target of the link is gone.
@@ -3132,7 +3135,7 @@ end;
 {$IFDEF MSWINDOWS}
 {--------------------------------------------------------------------------------------------------
    RECYCLE BIN CHECKS
-   What RecycleItem (FrameVCL\LightVcl.Common.IO.pas) checks before it calls SHFileOperation. They delete nothing.
+   What RecycleItemShell (below) checks before it calls SHFileOperation. They delete nothing.
    The drive check is ported from C:\Projects\Projects System\RecycleBin.exe\RecycleBin.dpr (noRecycleBinReason, isSubstDrive).
 --------------------------------------------------------------------------------------------------}
 
@@ -3204,7 +3207,7 @@ begin
 end;
 
 
-{ Why RecycleItem (FrameVCL\LightVcl.Common.IO.pas) refuses ItemName, or '' when it accepts it. Deletes nothing.
+{ Why RecycleItemShell (below) refuses ItemName, or '' when it accepts it. Deletes nothing.
   ItemName is one path, or several paths separated by #0 (the list form of SHFileOperation.pFrom). Empty pieces are skipped.
   One refused path refuses the whole list.
   Refused:
@@ -3216,9 +3219,9 @@ end;
       (EmptyDirectory refuses such a folder too; what the Shell recycles then is not tested);
     - a wildcard (* or ?) outside the file name ("unpredictable results", Microsoft), and a wildcard whose folder
       FolderDeleteRefusal refuses (C:\Users\Name\*) or is itself a junction or a symbolic link (D:\Work\Link\*).
-  The drive is not checked: on a drive with no Recycle Bin (NoRecycleBinReason) the caller decides; RecycleItem then deletes for good.
+  The drive is not checked: on a drive with no Recycle Bin (NoRecycleBinReason) the caller decides; RecycleItemShell then deletes for good.
   A FILE is not given to FolderDeleteRefusal, which would refuse a file directly under a drive root.
-  A path that does not exist is not refused: SHFileOperation then fails, and RecycleItem returns FALSE.
+  A path that does not exist is not refused: SHFileOperation then fails, and RecycleItemShell returns FALSE.
   PathList receives the accepted paths, each one expanded to a full path, without a trailing backslash, and ended with #0,
   plus the second #0 that ends the list. Microsoft: "If pFrom is set to a file name without a full path, deleting the file
   with FO_DELETE does not move it to the Recycle Bin, even if the FOF_ALLOWUNDO flag is set."
@@ -3304,6 +3307,96 @@ function RecycleItemRefusal(CONST ItemName: string): string;
 VAR PathList: string;
 begin
   Result:= RecycleItemRefusal(ItemName, PathList);
+end;
+
+
+
+{--------------------------------------------------------------------------------------------------
+   DELETE FILE/FOLDER TO RECYCLE BIN
+   Deletes a file or folder to the Recycle Bin using Windows Shell API (SHFileOperation).
+
+   Parameters:
+     ItemName        - The file or folder to delete, or several of them separated by #0. Cannot be empty.
+                       A relative path is expanded to a full path first.
+     OwnerWnd        - The window that owns the Shell's dialogs (confirmation, progress, errors). May be 0.
+                       A VCL program passes its main window: RecycleItem (LightVcl.Common.IO) does that.
+     DeleteToRecycle - If True, moves to Recycle Bin (FOF_ALLOWUNDO). If False, permanently deletes.
+     ShowConfirm     - If True, shows Windows confirmation dialog before deletion.
+     TotalSilence    - If True, suppresses all UI (FOF_NO_UI) including progress dialogs and errors.
+                       Takes precedence over ShowConfirm.
+
+   Returns: True if deletion succeeded, False otherwise.
+
+   Deletes nothing, logs the reason and returns False when RecycleItemRefusal (LightCore.IO) refuses ItemName:
+   a protected folder (FolderDeleteRefusal), a folder that is a junction, a wildcard over a protected folder.
+   One refused path refuses the whole list. To show the user why, call RecycleItemRefusal first.
+   On a drive with no Recycle Bin (DriveHasRecycleBin is False: a network path, a removable drive, a subst drive)
+   SHFileOperation deletes for good and still reports success. RecycleItemShell deletes there too, and logs a warning.
+   A caller that must ask the user first calls DriveHasRecycleBin before RecycleItemShell.
+   Not checked: a Recycle Bin that the user switched off, and an item larger than the Recycle Bin can hold.
+--------------------------------------------------------------------------------------------------}
+function RecycleItemShell(CONST ItemName: string; OwnerWnd: HWND; CONST DeleteToRecycle, ShowConfirm, TotalSilence: Boolean): Boolean;
+VAR
+   SHFileOpStruct: TSHFileOpStruct;
+   PathList, Refusal, Path, NoBin: string;
+   i, Start: Integer;
+begin
+ if ItemName = ''
+ then raise Exception.Create('RecycleItem: ItemName parameter cannot be empty');
+
+ Refusal:= RecycleItemRefusal(ItemName, PathList);
+ if Refusal <> '' then
+  begin
+   AppDataCore.LogWarn('RecycleItem refused '+ Refusal+ '. Nothing was deleted.');
+   EXIT(FALSE);
+  end;
+
+ { # A path on a drive with no Recycle Bin is deleted for good: the log says so }
+ if DeleteToRecycle then
+  begin
+   Start:= 1;
+   for i:= 1 to Length(PathList) do
+    if PathList[i] = #0 then
+     begin
+      Path:= Copy(PathList, Start, i - Start);
+      Start:= i + 1;
+      if Path = '' then Continue;    { The second #0 that ends the list }
+      NoBin:= NoRecycleBinReason(Path);
+      if NoBin <> ''
+      then AppDataCore.LogWarn('RecycleItem: "'+ Path+ '" will be deleted for good, not recycled: '+ NoBin);
+     end;
+  end;
+
+ FillChar(SHFileOpStruct, SizeOf(SHFileOpStruct), #0);
+
+ SHFileOpStruct.wnd              := OwnerWnd;
+ SHFileOpStruct.wFunc            := FO_DELETE;
+ { pFrom requires double-null termination: each path ends with #0, and a second #0 ends the list. RecycleItemRefusal built PathList in that form. }
+ SHFileOpStruct.pFrom            := PChar(PathList);
+ SHFileOpStruct.pTo              := NIL;
+ SHFileOpStruct.hNameMappings    := NIL;
+
+ if DeleteToRecycle
+ then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_ALLOWUNDO;
+
+ if TotalSilence
+ then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_NO_UI
+ else
+   if NOT ShowConfirm
+   then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_NOCONFIRMATION;
+
+ { SHFileOperation returns 0 (success) even when the user pressed 'No' in the confirmation dialog.
+   The abort is reported separately in fAnyOperationsAborted. See learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shfileoperationa }
+ Result:= (SHFileOperation(SHFileOpStruct) = 0) AND NOT SHFileOpStruct.fAnyOperationsAborted;
+end;
+
+
+{ RecycleItemShell with no owner window and no dialog ever (FOF_NO_UI): no confirmation, no progress, no error box.
+  The form for library and console code, which cannot know whether a user sits in front of the screen.
+  DeleteToRecycle FALSE deletes for good. Raises on an empty ItemName; returns FALSE on a refused ItemName (see RecycleItemShell). }
+function RecycleItemSilent(CONST ItemName: string; CONST DeleteToRecycle: Boolean= TRUE): Boolean;
+begin
+  Result:= RecycleItemShell(ItemName, 0, DeleteToRecycle, FALSE, TRUE);
 end;
 {$ENDIF}
 
