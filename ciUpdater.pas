@@ -278,7 +278,7 @@ begin
  then FUpdaterStart(Self);
 
  { Download the news file }
- LightCore.Download.DownloadToFile(URLNewsFile, UpdaterFileLocation, ErrorMsg);    { Returns false if the Internet connection failed. If the URL is invalid, probably it will return the content of the 404 page (if the server automatically returns a 404 page). }
+ LightCore.Download.DownloadToFile(URLNewsFile, UpdaterFileLocation, ErrorMsg);    { ErrorMsg is not empty on a connection failure or on any HTTP status other than 200. Then no file is written. }
  Result:= ErrorMsg = '';
 
  { Parse the news file }
