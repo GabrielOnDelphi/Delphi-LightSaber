@@ -443,6 +443,13 @@ type
     [Test]
     procedure TestMergeFiles_Over260Subfolder;
     { DeleteFolder, EmptyDirectory and MoveFolder over MAX_PATH: Test.LightCore.IO.DeleteGuard, which works under C:\test delete\ }
+
+    { RecycleItemSilent. Its refusals are tested without any delete in Test.LightCore.IO.RecycleCheck }
+    [Test]
+    procedure TestRecycleItemSilent_File_GoneAndTrue;
+
+    [Test]
+    procedure TestRecycleItemSilent_EmptyName_Raises;
     {$ENDIF}
   end;
 
@@ -457,6 +464,7 @@ uses
 
 CONST
   MoveReplacePrefix = 'FileMoveReplace';   { FileMoveReplace deletes files (its renamed-aside old target), so its tests work under C:\test delete\ }
+  RecycleSilentPrefix = 'RecycleSilent';   { RecycleItemSilent deletes files (to the Recycle Bin), so its tests work under C:\test delete\ }
 
 
 procedure TTestLightCoreIO.Setup;
@@ -1933,6 +1941,41 @@ begin
   finally
     if Mid <> '' then deleteTreeExtended('\\?\'+ Mid, FTestDir);
   end;
+end;
+
+
+{ RecycleItemSilent sends a throwaway file to the Recycle Bin, with no dialog.
+  The file lies in a folder this run made under C:\test delete\ (Test.RunFolder), never in %TEMP%.
+  Each run of this test leaves one small file in the Recycle Bin. }
+procedure TTestLightCoreIO.TestRecycleItemSilent_File_GoneAndTrue;
+var
+  Folder, F: string;
+begin
+  Folder:= NewDeleteTestFolder(RecycleSilentPrefix);
+  try
+    F:= Folder + 'recycle.txt';
+    TFile.WriteAllText(F, 'throwaway file of '+ Folder);
+    Assert.IsTrue(FileExists(F), 'Precondition: cannot create '+ F);
+    Assert.IsTrue(IsInsideFolder(F, Folder), 'A test gives RecycleItemSilent only a path inside its own folder '+ Folder+ ', not '+ F);
+    Assert.IsTrue(DriveHasRecycleBin(F), 'Precondition: '+ DeleteTestRoot+ ' must be on a drive with a Recycle Bin: '+ F);
+
+    Assert.IsTrue(RecycleItemSilent(F), 'RecycleItemSilent must succeed on a throwaway file');
+    Assert.IsFalse(FileExists(F), 'The file must be gone from its folder: '+ F);
+  finally
+    DeleteDeleteTestFolder(Folder, RecycleSilentPrefix);
+  end;
+end;
+
+
+{ An empty name raises before any check or delete }
+procedure TTestLightCoreIO.TestRecycleItemSilent_EmptyName_Raises;
+begin
+  Assert.WillRaise(
+    procedure
+    begin
+      RecycleItemSilent('');
+    end,
+    Exception, 'RecycleItemSilent must raise on an empty name');
 end;
 
 
