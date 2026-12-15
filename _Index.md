@@ -553,7 +553,7 @@ procedure OpenURL(const URL: string); { Opens URL in the default browser. Cross-
 Procedure CreateUrl (CONST FullFileName, sFullURL: string); { Creates an .URL file }
 ```
 
-## LightCore.IO (144)
+## LightCore.IO (146)
 
 ```pascal
 function TrailLinuxPathEx (CONST Path: string): string; { Adds / in front and at the end of the path }
@@ -673,14 +673,16 @@ function BackupFileDate (CONST FileName: string; TimeStamp: Boolean= TRUE; Overw
 function BackupFileDate (CONST FileName, DestFolder: string; TimeStamp: Boolean= TRUE; Overwrite: Boolean = TRUE): Boolean; overload;
 function FolderDeleteRefusal(CONST Path: string): string; { Why DeleteFolder and EmptyDirectory refuse Path, or '' when they accept it. Deletes nothing }
 procedure CheckFolderDeletable(CONST Path: string); { Raises EProtectedFolder when FolderDeleteRefusal gives a reason }
-procedure EmptyDirectory (CONST Path: string); { Delete all files in the specified folder, but don't delete the folder itself. It will search also in subfolders. Deletes for good: for the user's files use RecycleItem (LightVcl.Common.IO), which deletes for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
-procedure DeleteFolder (CONST Path: string); { Deletes for good: for the user's files use RecycleItem (LightVcl.Common.IO), which deletes for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
+procedure EmptyDirectory (CONST Path: string); { Delete all files in the specified folder, but don't delete the folder itself. It will search also in subfolders. Deletes for good: for the user's files use RecycleItemSilent / RecycleItemShell (LightCore.IO), which delete for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
+procedure DeleteFolder (CONST Path: string); { Deletes for good: for the user's files use RecycleItemSilent / RecycleItemShell (LightCore.IO), which delete for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
 procedure RemoveEmptyFolders (CONST RootFolder: string); { Not tested! Delete all empty folders / sub-folders (any sub level) under the provided "rootFolder" }
 function TryDeleteFile (CONST FileName: string): Boolean;
 function NoRecycleBinReason (CONST Path: string): string; { Why a delete of Path would not reach a Recycle Bin, or '' when it would. Only a drive letter of a fixed disk, not made by subst, passes. Deletes nothing }
 function DriveHasRecycleBin (CONST Path: string): Boolean; { TRUE when NoRecycleBinReason gives no reason. Deletes nothing }
-function RecycleItemRefusal (CONST ItemName: string): string; overload; { Why RecycleItem (LightVcl.Common.IO) refuses ItemName, or '' when it accepts it. The drive is not checked: see DriveHasRecycleBin. Deletes nothing }
+function RecycleItemRefusal (CONST ItemName: string): string; overload; { Why RecycleItemShell / RecycleItemSilent refuse ItemName, or '' when they accept it. The drive is not checked: see DriveHasRecycleBin. Deletes nothing }
 function RecycleItemRefusal (CONST ItemName: string; OUT PathList: string): string; overload; { The same, and PathList receives the full paths in the form SHFileOperation.pFrom needs }
+function RecycleItemShell (CONST ItemName: string; OwnerWnd: HWND; CONST DeleteToRecycle, ShowConfirm, TotalSilence: Boolean): Boolean; { Deletes ItemName to the Recycle Bin through SHFileOperation. OwnerWnd owns the Shell's dialogs and may be 0. The VCL form with the main window: RecycleItem (LightVcl.Common.IO) }
+function RecycleItemSilent (CONST ItemName: string; CONST DeleteToRecycle: Boolean= TRUE): Boolean; { RecycleItemShell with no dialog ever (FOF_NO_UI). The form for library and console code }
 function IsReparseTagNameSurrogate(Tag: Cardinal): Boolean; { TRUE for the tag of a junction, a symbolic link, a mounted folder (they stand for another entry); FALSE for a OneDrive placeholder. DeleteFolder and EmptyDirectory never enter such a link }
 function GetFileSize (CONST FileName: string): Int64;
 function GetFileSizeFormat(CONST FileName: string): string; { Same as GetFileSize but returns the size in b/kb/mb/etc }
@@ -2647,7 +2649,7 @@ function CalculatePasswordStrength(const Password: string): Integer;
 procedure DelayEx(CONST ms : cardinal);
 ```
 
-## LightVcl.Common.Translate (17)
+## LightVcl.Common.Translate (18)
 
 ```pascal
 procedure WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
@@ -2659,6 +2661,7 @@ function getCurLanguage: string;
 procedure saveFormTranslation (Form: TForm; Ini: TMemIniFile);
 function ReadString(CONST Identifier, DefaultVal: string): string;
 procedure WriteString(const Identifier, s: string);
+procedure logUnreadable(CONST FileName: string; E: Exception);
 procedure LoadDefaultTranslation;
 procedure LoadLastTranslation;
 procedure LoadTranslation (Form: TForm; ForceLoad: Boolean= FALSE); overload;
@@ -3485,13 +3488,15 @@ procedure Register;
 function CreateThumbnail(Owner, Parent: TWinControl; CONST FileName: string): TLightCaptionThumbnail;
 ```
 
-## LightVcl.Visual.CheckBox (6)
+## LightVcl.Visual.CheckBox (8)
 
 ```pascal
 procedure AdjustBounds;
 procedure setAutoSize(b: Boolean); reintroduce; // Don't overload. We want to hide original method. http://docwiki.embarcadero.com/RADStudio/Sydney/en/Methods_(Delphi)
 procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
 procedure CMTextChanged(var Message: TMessage); message CM_TEXTCHANGED;
+procedure CMStyleChanged(var Message: TMessage); message CM_STYLECHANGED;
+procedure CreateWnd; override;
 procedure Loaded; override;
 procedure Register;
 ```
@@ -3958,13 +3963,15 @@ procedure CleanList;
 procedure Register;
 ```
 
-## LightVcl.Visual.RadioButton (6)
+## LightVcl.Visual.RadioButton (8)
 
 ```pascal
 procedure AdjustBounds;
 procedure setAutoSize(b: Boolean); reintroduce;
 procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
 procedure CMTextChanged(var Message: TMessage); message CM_TEXTCHANGED;
+procedure CMStyleChanged(var Message: TMessage); message CM_STYLECHANGED;
+procedure CreateWnd; override;
 procedure Loaded; override;
 procedure Register;
 ```
@@ -4111,7 +4118,7 @@ function LastControl: TControl;
 procedure Register;
 ```
 
-## LightVcl.Visual.SpinEdit (13)
+## LightVcl.Visual.SpinEdit (14)
 
 ```pascal
 procedure Change; override;
@@ -4122,6 +4129,7 @@ procedure setCaption2(const Value: string);
 function getCaption1: string;
 function getCaption2: string;
 procedure SetWidth;
+procedure AlignControls(AControl: TControl; var Rect: TRect); override;
 procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
 procedure CreateWnd; override;
 procedure CreateWindowHandle(const Params: TCreateParams); override;
@@ -4426,4 +4434,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3207 public routines across 242 units._
+_3215 public routines across 242 units._
