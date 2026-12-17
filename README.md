@@ -30,7 +30,6 @@ begin
   AppData.CreateMainForm(TfrmMain, asFull);
   AppData.Run; 
 end.  
-// see `Template App 1 Micro` demo
 ```
 
 You get: 
@@ -48,22 +47,30 @@ With a few extra lines of code:
 | Feature | What it does | Code you write |
 |---------|--------------|----------------|
 | File association | Your application starts when the user double-clicks a file of your type in Explorer. | 1 line |
-| Shortcuts | Creates a shortcut to your application on the desktop and in the Start menu. | 1 line each |
-| Splash screen, EULA | Shows a splash screen at start, and the license agreement at the first run. | 1 line each |
+| Shortcuts | Creates a shortcut to your application on the desktop and in the Start menu. | 1 line |
+| Splash screen, EULA, About box | Shows a splash screen at start, and the license agreement at the first run. | 1 line |
 | Skins | The user picks a skin (VCL style). The app loads it again at the next start. | 2 lines |
-| Single instance | Prevents your program from running as multiple instances. Passes the command line parameters to the instance that already runs. | 3 lines (a few more to pass the command line) |
+| Single instance | Prevents your program from running as multiple instances. Passes the command line parameters to the instance that already runs. | 3 lines |
 | Auto-updater and news | Checks your website for a new version or for news, and shows it to the user. | 4 lines |
 
-More:
- - AppData - A dramatically improved TApplication object.
-   Lots of goodies such as `RunningHome`, `RunningFirstTime`, `BetaTesterMode`, `UserPath`, `LastUsedFolder`.
- - App control: `Restore`, `Restart`, `SelfDelete` (used by the uninstaller), `RunSelfAtStartUp`, `HideFromTaskbar`...
- - Customizable About box.
- - ...and much more.
-
-The line counts are for a VCL application.
 All the boilerplate code that you need to deliver your application to your customers is gone.
-But this is only about 3% from what the library can do for you!
+But this is only about 3% from what the library can do for you! 
+
+The library expends existing Delphi classes and VCL components 
+ - TAppData - A dramatically improved TApplication object. Implements lots of goodies such as `RunningHome`, `RunningFirstTime`, `BetaTesterMode`, `UserPath`, `LastUsedFolder`, `Restore`, `Restart`, `SelfDelete` (used by the uninstaller), `RunSelfAtStartUp`, `HideFromTaskbar`...
+ - Memory strams - Write binary files to disk like a pro.
+ - TIniFile - extent TIniFile to support more data formats. Plus the application get an INI file of its own. No more boiler plate to write your own settings to INI files.
+ 
+What else can you do with a single line of code?
+ - Download file/webpages
+ - Open/resize/rotate/etc popular image formats
+ - Shadows
+ - Support for Jpeg 2000
+ - Extract frames from GIF files
+ - Calendar components 
+ - High precision timers
+ - Report PC/hardware details
+ - Email support
 
 ## Quick start
 
