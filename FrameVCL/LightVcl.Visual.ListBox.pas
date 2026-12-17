@@ -37,6 +37,8 @@ TYPE
     FHintPrefix: string;
     FHintItemAu: Boolean;
     FHintDef   : string;
+    FOwnHint   : string;                                                                        { The Hint the control had (DFM or code) before MouseMove put an item text into it }
+    FItemHint  : Boolean;                                                                       { TRUE while Hint holds the text of an item }
    protected
     procedure Resize; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -321,12 +323,26 @@ begin
     itm:= ItemAtPos(Point(X,Y), TRUE);
     if (itm< 0) then
      begin
-      Hint:= HintDefault;
-      if HintDefault<> ''
-      then Application.CancelHint;
+      if HintDefault<> '' then
+       begin
+        Hint:= HintDefault;
+        Application.CancelHint;
+       end
+      else
+       if FItemHint then
+        begin
+         Hint:= FOwnHint;                                                                          { No HintDefault: the area below the items shows the control's own hint again }
+         Application.CancelHint;
+        end;
+      FItemHint:= FALSE;
      end
     else
      begin
+      if NOT FItemHint then
+       begin
+        FOwnHint:= Hint;
+        FItemHint:= TRUE;
+       end;
       sTextUnderCursor:= Items[itm];                                                               { Get text under cursor }
       if Hint<> sTextUnderCursor
       then
