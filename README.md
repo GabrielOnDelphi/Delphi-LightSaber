@@ -32,22 +32,26 @@ begin
 end.
 ```
 
-With these 3 lines, your main form remembers its position and the state of every control, errors pop up in a log window, and the GUI translator is ready.
-
-With a few extra lines of code, your application gets great features:
+With these 3 lines you get: 
 
 | Feature | What it does | Code you write |
 |---------|--------------|----------------|
+| GUI status | Forms remember their position & the state of every control | 0 lines |
 | Live translation | Translates your GUI, live, to multiple languages via DeepL. | 0 lines |
-| GUI state | Saves your GUI state (form position, checkboxes, radio buttons, edit boxes, etc.) and restores it when the app restarts. | 0 lines |
-| Auto-updater and news | Checks your website for a new version or for news, and shows it to the user. | 4 lines |
-| Logging | Sends color-coded messages to a log. The log pops up automatically on errors. | 0 lines |
-| Skins | The user picks a skin (VCL style). The app loads it again at the next start. | 2 lines |
-| Single instance | Prevents your program from running as multiple instances. Passes the command line parameters to the instance that already runs. | 3 lines (a few more to pass the command line) |
 | Uninstaller | The application writes itself into the Windows "Add or remove programs" list, so the user can uninstall it. | 0 lines |
+| GUI state | Saves your GUI state (form position, checkboxes, radio buttons, edit boxes, etc.) and restores it when the app restarts. | 0 lines |
+| Logging | Sends color-coded messages to a log. The log pops up automatically on errors. | 0 lines |
+
+With a few extra lines of code, your application gets even more great features:
+
+| Feature | What it does | Code you write |
+|---------|--------------|----------------|
 | File association | Your application starts when the user double-clicks a file of your type in Explorer. | 1 line |
 | Shortcuts | Creates a shortcut to your application on the desktop and in the Start menu. | 1 line each |
 | Splash screen, EULA | Shows a splash screen at start, and the license agreement at the first run. | 1 line each |
+| Skins | The user picks a skin (VCL style). The app loads it again at the next start. | 2 lines |
+| Single instance | Prevents your program from running as multiple instances. Passes the command line parameters to the instance that already runs. | 3 lines (a few more to pass the command line) |
+| Auto-updater and news | Checks your website for a new version or for news, and shows it to the user. | 4 lines |
 
 More:
  - AppData - A dramatically improved TApplication object.
