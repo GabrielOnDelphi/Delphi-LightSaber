@@ -3,7 +3,7 @@
 
 ![Delphi Library](https://raw.githubusercontent.com/GabrielOnDelphi/Delphi-LightSaber/main/Docs/Lightsaber%20logo.png)
 
-**A free Delphi library for VCL and FMX that writes the boring part of your application for you.**
+**A free Delphi library for VCL/FMX that writes the boring part of your application for you.**
 
 Every application you ship needs the same things: save the settings, log the errors, translate the GUI, update itself, uninstall cleanly.
 LightSaber gives you all of them, so you write only the code that makes your program special.
@@ -20,19 +20,20 @@ LightSaber gives you all of them, so you write only the code that makes your pro
 
 _________________
 
-## A complete application in 3 lines
+## Buil a complete commercial application with only 3 lines
 
-This is the whole DPR of the `Demo\VCL\Template App 1 Micro\` demo:
+With these 3 lines:
 
 ```pascal
 begin
   AppData:= TAppData.Create('My App');
   AppData.CreateMainForm(TfrmMain, asFull);
-  AppData.Run;
-end.
+  AppData.Run; 
+end.  
+// see `Template App 1 Micro` demo
 ```
 
-With these 3 lines you get: 
+You get: 
 
 | Feature | What it does | Code you write |
 |---------|--------------|----------------|
@@ -42,7 +43,7 @@ With these 3 lines you get:
 | GUI state | Saves your GUI state (form position, checkboxes, radio buttons, edit boxes, etc.) and restores it when the app restarts. | 0 lines |
 | Logging | Sends color-coded messages to a log. The log pops up automatically on errors. | 0 lines |
 
-With a few extra lines of code, your application gets even more great features:
+With a few extra lines of code:
 
 | Feature | What it does | Code you write |
 |---------|--------------|----------------|
