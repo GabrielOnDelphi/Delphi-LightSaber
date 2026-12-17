@@ -63,6 +63,7 @@ More:
 
 The line counts are for a VCL application.
 All the boilerplate code that you need to deliver your application to your customers is gone.
+But this is only about 3% from what the library can do for you!
 
 ## Quick start
 
