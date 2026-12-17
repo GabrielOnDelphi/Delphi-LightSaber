@@ -34,9 +34,7 @@ end.
 
 With these 3 lines, your main form remembers its position and the state of every control, errors pop up in a log window, and the GUI translator is ready.
 
-## What you can do with this library 
-
-With only a few lines of code, your application gets these features (the greatest first):
+With a few extra lines of code, your application gets great features:
 
 | Feature | What it does | Code you write |
 |---------|--------------|----------------|
