@@ -3,7 +3,7 @@
 
 ![Delphi Library](https://raw.githubusercontent.com/GabrielOnDelphi/Delphi-LightSaber/main/Docs/Lightsaber%20logo.png)
 
-**A free Delphi library for VCL/FMX that writes the boring part of your application for you.**
+**A free library that writes the boring part of your application for you.**
 
 Every application you ship needs the same things: save the settings, log the errors, translate the GUI, update itself, uninstall cleanly.
 LightSaber gives you all of them, so you write only the code that makes your program special.
@@ -12,7 +12,7 @@ LightSaber gives you all of them, so you write only the code that makes your pro
 
 * **Mature.** Started about 15 years before the AI era, so its foundation was established long before AI slop.
 * **Production-ready.** Used in complex commercial apps. Over 2,700 unit tests.
-* **Light.** A lightweight replacement for the mammoth Jedi library. Low bloat. The VCL part builds in under 5 seconds.
+* **Light.** A lightweight replacement for the mammoth Jedi library. Low bloat. The VCL part builds in under 4 seconds.
 * **Readable.** Simple, crystal clear, non-obfuscated, fully commented and curated code. Clean architecture.
 * **Easy to install.** No (direct) external dependencies. Modern packages (DPK).
 * **VCL and FMX.**
@@ -64,12 +64,32 @@ More:
 The line counts are for a VCL application.
 All the boilerplate code that you need to deliver your application to your customers is gone.
 
-## How to start
+## Quick start
 
-1. Download or clone this repository.
-2. Open `LightSaberVCL.groupproj` (or `LightSaberFMX.groupproj`) in Delphi, and choose "Build all". Details: section "Installation" below.
-3. Run the 3-line demo: `Demo\VCL\Template App 1 Micro\VCL_TemplateMicro.dpr`.
-4. For a real product, copy the full template, which shows most of the features above: `Demo\VCL\Template App 3 Full\`.
+1. Open LightSaberAll.groupproj in IDE, and choose "Build all", then right click the packages and press "Install".
+2. Run the demos in: `Demo\` folder (see list of demo applications below).
+
+Alternativelly ask the AI to help you get started. Ask the AI: "what this library can do for me?"
+
+_________________
+
+## Installation (details)
+
+**VCL projects:** Double-click `LightSaberVCL.groupproj` to load it in Delphi.  
+**FMX projects:** Double-click `LightSaberFMX.groupproj` to load it in Delphi.  
+**Core only:** Open `LightCore.dpk` if you only need the RTL part of the library.  
+
+In Project Manager, right-click on the group (top) and select "Build all" in the popup menu. 
+If you also want to install the visual components, right-click them and choose "Install".
+That's it.
+
+**Minimum Delphi version:** 12.3+ (requires the `$(Auto)` compiler directive)
+By the grace of the `$(Auto)` compiler directive, the madness of "one package per Delphi version" is gone now.
+(If you use an older Delphi edition that does not support the `$(Auto)` directive, just delete it and recompile.)
+
+The packages need no 3rd party library outside this repository.
+Graphics32 (GR32) is optional: it is switched on by conditional defines in your own project (see External Dependencies below).
+
 
 Like it?
 Click the 'Star' button (top-right corner), and the 'Watch' button to get notified about updates.
@@ -145,25 +165,6 @@ Group project files:
  - `LightSaberVCL.groupproj` - All VCL packages
  - `LightSaberFMX.groupproj` - LightCore, all FMX packages and 2 FMX demos
  - `LightSaberAll.groupproj` - All 9 packages in build order, plus 2 VCL template apps
-
-_________________
-
-## Installation 
-
-**VCL projects:** Double-click `LightSaberVCL.groupproj` to load it in Delphi.  
-**FMX projects:** Double-click `LightSaberFMX.groupproj` to load it in Delphi.  
-**Core only:** Open `LightCore.dpk` if you only need the RTL part of the library.  
-
-In Project Manager, right-click on the group (top) and select "Build all" in the popup menu. 
-If you also want to install the visual components, right-click them and choose "Install".
-That's it.
-
-**Minimum Delphi version:** 12.3+ (requires the `$(Auto)` compiler directive)
-By the grace of the `$(Auto)` compiler directive, the madness of "one package per Delphi version" is gone now.
-(If you use an older Delphi edition that does not support the `$(Auto)` directive, just delete it and recompile.)
-
-The packages need no 3rd party library outside this repository.
-Graphics32 (GR32) is optional: it is switched on by conditional defines in your own project (see External Dependencies below).
 
 _________________
 
