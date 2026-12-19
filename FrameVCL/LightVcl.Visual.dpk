@@ -77,6 +77,7 @@ contains
   LightVcl.Visual.SpinEditDelayed in 'LightVcl.Visual.SpinEditDelayed.pas',
   LightVcl.Visual.Splitter in 'LightVcl.Visual.Splitter.pas',
   LightVcl.Visual.StatusBar in 'LightVcl.Visual.StatusBar.pas',
+  LightVcl.Visual.StatusBarSlide in 'LightVcl.Visual.StatusBarSlide.pas',
   LightVcl.Visual.StringGrid in 'LightVcl.Visual.StringGrid.pas',
   LightVcl.Visual.StringGridBase in 'LightVcl.Visual.StringGridBase.pas',
   LightVcl.Visual.StringGridScrollFix in 'LightVcl.Visual.StringGridScrollFix.pas',
