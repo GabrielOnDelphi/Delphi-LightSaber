@@ -2069,6 +2069,8 @@ end;
 -----------------------------------------------------------------------------------------------------------------------}
 
 { Writes binary data in "Data" to disk file.
+  Overwrite = FALSE and an existing file: Data is appended at its end.
+  Empty Data is valid: the file is created (or emptied, with Overwrite = TRUE) and the result is TRUE.
   Returns TRUE if everything is OK. }
 function BytesToFile(CONST FileName: string; CONST Data: TBytes; CONST Overwrite: Boolean= TRUE): Boolean;
 VAR
@@ -2076,6 +2078,7 @@ VAR
   AccessType: Word;
   BytesWritten: Integer;
 begin
+  BytesWritten:= 0;
   if Overwrite
   then AccessType:= fmCreate
   else
@@ -2086,7 +2089,8 @@ begin
   StreamFile:= TFileStream.Create(FileName, AccessType);
   TRY
     StreamFile.Position:= StreamFile.Size;  { Jump at the end of the file }
-    BytesWritten:= StreamFile.Write(Data[0], Length(Data));
+    if Length(Data) > 0                     { Data[0] of an empty array is a range error }
+    then BytesWritten:= StreamFile.Write(Data[0], Length(Data));
     Result:= (BytesWritten = Length(Data));
   FINALLY
     FreeAndNil(StreamFile);
