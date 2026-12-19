@@ -112,7 +112,8 @@ contains
   LightCore.Shell in 'LightCore.Shell.pas',
   LightCore.SystemTime in 'LightCore.SystemTime.pas',
   LightCore.SvgShapes in 'LightCore.SvgShapes.pas',
-  LightCore.FramePacer in 'LightCore.FramePacer.pas';
+  LightCore.FramePacer in 'LightCore.FramePacer.pas',
+  LightCore.NoticeQueue in 'LightCore.NoticeQueue.pas';
 
 end.
 
