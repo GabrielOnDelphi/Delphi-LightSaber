@@ -64,6 +64,15 @@ type
     [Test]
     procedure TestWriteReadPadding;
 
+    [Test]
+    procedure TestReadPadding0_PastEnd_RaisesStreamDataError;
+
+    [Test]
+    procedure TestReadPadding_PastEnd_RaisesStreamDataError;
+
+    [Test]
+    procedure TestReadPadding_WrongContent_RaisesStreamDataError;
+
     { String Tests }
     [Test]
     procedure TestWriteReadString;
@@ -448,6 +457,91 @@ begin
   try
     ReadStream.ReadPadding(PaddingSize);  // Should not raise exception
     Assert.AreEqual(Int64(PaddingSize), ReadStream.Position, 'Position should be at end');
+  finally
+    FreeAndNil(ReadStream);
+  end;
+end;
+
+
+{ A cut file: the padding lies past the end of the stream.
+  The read must raise EStreamDataError (a damaged file), in the Release build too, where an Assert is compiled out.
+  The position stays where it was }
+procedure TTestStreamFile.TestReadPadding0_PastEnd_RaisesStreamDataError;
+var
+  WriteStream, ReadStream: TLightFileStream;
+begin
+  WriteStream:= TLightFileStream.CreateWrite(FTestFile);
+  try
+    WriteStream.WriteInteger(100);
+    WriteStream.WritePadding0(10);              { 14 bytes in all; the reader asks for 64 bytes of padding }
+  finally
+    FreeAndNil(WriteStream);
+  end;
+
+  ReadStream:= TLightFileStream.CreateRead(FTestFile);
+  try
+    Assert.AreEqual(100, ReadStream.ReadInteger);
+    Assert.WillRaise(
+      procedure
+      begin
+        ReadStream.ReadPadding0(64);
+      end,
+      EStreamDataError, 'Padding past the end of the stream is damaged data');
+    Assert.AreEqual(Int64(4), ReadStream.Position, 'The failed read must not move the position');
+  finally
+    FreeAndNil(ReadStream);
+  end;
+end;
+
+
+procedure TTestStreamFile.TestReadPadding_PastEnd_RaisesStreamDataError;
+var
+  WriteStream, ReadStream: TLightFileStream;
+begin
+  WriteStream:= TLightFileStream.CreateWrite(FTestFile);
+  try
+    WriteStream.WriteInteger(100);
+    WriteStream.WritePadding(64);
+  finally
+    FreeAndNil(WriteStream);
+  end;
+
+  ReadStream:= TLightFileStream.CreateRead(FTestFile);
+  try
+    Assert.AreEqual(100, ReadStream.ReadInteger);
+    Assert.WillRaise(
+      procedure
+      begin
+        ReadStream.ReadPadding(65);             { One byte more than the file holds }
+      end,
+      EStreamDataError, 'Padding past the end of the stream is damaged data');
+    Assert.AreEqual(Int64(4), ReadStream.Position, 'The failed read must not move the position');
+  finally
+    FreeAndNil(ReadStream);
+  end;
+end;
+
+
+{ Zeros where ReadPadding expects the signature: a damaged file, so EStreamDataError like every other damaged-data check of this unit }
+procedure TTestStreamFile.TestReadPadding_WrongContent_RaisesStreamDataError;
+var
+  WriteStream, ReadStream: TLightFileStream;
+begin
+  WriteStream:= TLightFileStream.CreateWrite(FTestFile);
+  try
+    WriteStream.WritePadding0(64);
+  finally
+    FreeAndNil(WriteStream);
+  end;
+
+  ReadStream:= TLightFileStream.CreateRead(FTestFile);
+  try
+    Assert.WillRaise(
+      procedure
+      begin
+        ReadStream.ReadPadding(64);
+      end,
+      EStreamDataError, 'Padding without the signature is damaged data');
   finally
     FreeAndNil(ReadStream);
   end;

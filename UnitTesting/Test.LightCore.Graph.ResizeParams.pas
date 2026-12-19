@@ -120,12 +120,23 @@ type
     { TResizeOp Enum Tests }
     [Test]
     procedure TestTResizeOp_EnumValues;
+
+    { ReadFromStream - damaged files }
+    [Test]
+    procedure TestReadFromStream_InvalidOpByte_RaisesStreamDataError;
+
+    [Test]
+    procedure TestReadFromStream_MaxZoomValBelowMinus99_RaisesStreamDataError;
+
+    [Test]
+    procedure TestReadFromStream_MaxZoomValMinus99_Accepted;
   end;
 
 implementation
 
 uses
   System.IOUtils,
+  LightCore.Types,
   LightCore.StreamBuff,
   Test.RunFolder;
 
@@ -685,6 +696,100 @@ begin
   Assert.AreEqual(5, Ord(roForceWidth), 'roForceWidth should be 5');
   Assert.AreEqual(6, Ord(roForceHeight), 'roForceHeight should be 6');
   Assert.AreEqual(7, Ord(roStretch), 'roStretch should be 7');
+end;
+
+
+{ ReadFromStream - damaged files.
+  A damaged settings file must raise EStreamDataError, in the Release build too, where an Assert is compiled out. }
+
+{ Writes Params with the real WriteToStream and returns the file name }
+function writeParamsFile(const FileName: string; CONST Params: RResizeParams): string;
+VAR Stream: TLightStream;
+begin
+  Stream:= TLightStream.CreateWrite(FileName);
+  TRY
+    Params.WriteToStream(Stream);
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+  Result:= FileName;
+end;
+
+
+{ Reads the file into a fresh record and frees the stream, also when the read raises }
+procedure readParamsFile(const FileName: string; VAR Params: RResizeParams);
+VAR Stream: TLightStream;
+begin
+  Stream:= TLightStream.CreateRead(FileName);
+  TRY
+    Params.ReadFromStream(Stream);
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+end;
+
+
+{ Byte 0 of the file is the resize mode. 8 is the first value past roStretch (7) }
+procedure TTestResizeParams.TestReadFromStream_InvalidOpByte_RaisesStreamDataError;
+VAR
+  FileName: string;
+  Params: RResizeParams;
+  Bytes: TBytes;
+begin
+  Params.Reset;
+  FileName:= writeParamsFile(FRunFolder + 'BadOp.dat', Params);
+
+  Bytes:= TFile.ReadAllBytes(FileName);
+  Bytes[0]:= 8;
+  TFile.WriteAllBytes(FileName, Bytes);
+
+  Assert.WillRaise(
+    procedure
+    VAR ReadBack: RResizeParams;
+    begin
+      ReadBack.Reset;
+      readParamsFile(FileName, ReadBack);
+    end,
+    EStreamDataError, 'A resize mode byte of 8 is damaged data');
+end;
+
+
+{ MaxZoomVal = -100 means "shrink by 100%": computeAutodetect allows only -99 and up.
+  WriteToStream does not validate, so it writes the damaged value as a damaged file would hold it }
+procedure TTestResizeParams.TestReadFromStream_MaxZoomValBelowMinus99_RaisesStreamDataError;
+VAR
+  FileName: string;
+  Params: RResizeParams;
+begin
+  Params.Reset;
+  Params.MaxZoomVal:= -100;
+  FileName:= writeParamsFile(FRunFolder + 'BadZoom.dat', Params);
+
+  Assert.WillRaise(
+    procedure
+    VAR ReadBack: RResizeParams;
+    begin
+      ReadBack.Reset;
+      readParamsFile(FileName, ReadBack);
+    end,
+    EStreamDataError, 'MaxZoomVal -100 is damaged data');
+end;
+
+
+{ The lowest valid value must still load }
+procedure TTestResizeParams.TestReadFromStream_MaxZoomValMinus99_Accepted;
+VAR
+  FileName: string;
+  Params, ReadBack: RResizeParams;
+begin
+  Params.Reset;
+  Params.MaxZoomVal:= -99;
+  FileName:= writeParamsFile(FRunFolder + 'Zoom99.dat', Params);
+
+  ReadBack.Reset;
+  ReadBack.MaxZoomVal:= 50;
+  readParamsFile(FileName, ReadBack);
+  Assert.AreEqual(-99, ReadBack.MaxZoomVal, 'MaxZoomVal -99 must load');
 end;
 
 

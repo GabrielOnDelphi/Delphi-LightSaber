@@ -273,7 +273,7 @@ begin
     The raise-path is still covered unconditionally by the two tests above.
 
     To run it deliberately, compile the test project with the define:
-      delphi-compiler.exe Tests_LightVcl.Common.dproj --define=INTERACTIVE_TESTS }
+      AgentBuild.exe Tests_LightVcl.Common.dproj --define=INTERACTIVE_TESTS }
   {$IFDEF INTERACTIVE_TESTS}
   TestFile:= TPath.Combine(FTestDir, 'testfile.txt');
   TFile.WriteAllText(TestFile, 'test');

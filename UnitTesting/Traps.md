@@ -12,3 +12,5 @@ How to build and run the suite is in [..\CLAUDE.md](../CLAUDE.md); what makes a 
 - **The topmost tests of `Test.LightCore.Win.Window.pas` probe Windows first**, because Windows cleared `WS_EX_TOPMOST` in 7 of 40 runs (10 runs after the change, 0 failed).
 - **`GetSysFileTime` falls through to `c:\pagefile.sys`** for a normal user, because the hive `C:\Windows\system32\config\software` is invisible to it.
 - **The fake-test job's records** (2026-10-07..08): `..\_Unit testing conclusiosn\Fake-test fixes 2026-10\`.
+- **A call queued with `TThread.Queue` that raises does not fail the test: it hangs it.** The exception goes to `ApplicationHandleException`, which shows a message box, and `CheckSynchronize` raises nothing. The test replaces that handler and counts the errors: `Test.LightVcl.Visual.StatusBarSlide.pas`.
+- **The name of a `.vsf` file is not always the name of the style inside** (`CyanDusk.vsf`). Read the name with `TStyleManager.IsValidStyle(FileName, Info)` before `TrySetStyle`.

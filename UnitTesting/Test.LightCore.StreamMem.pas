@@ -61,6 +61,12 @@ type
     [Test]
     procedure TestWriteReadPadding;
 
+    [Test]
+    procedure TestReadPadding0_PastEnd_RaisesStreamDataError;
+
+    [Test]
+    procedure TestReadPaddingValidation_PastEnd_RaisesStreamDataError;
+
     { Boolean Tests }
     [Test]
     procedure TestWriteReadBoolean_True;
@@ -374,6 +380,39 @@ begin
   FStream.Position:= 0;
   FStream.ReadPaddingValidation(PaddingSize);  // Should not raise exception if signature matches
   Assert.AreEqual(Int64(PaddingSize), FStream.Position, 'Position should be at end');
+end;
+
+{ A cut stream: the padding lies past its end.
+  The read must raise EStreamDataError (damaged data), in the Release build too, where an Assert is compiled out.
+  The position stays where it was }
+procedure TTestStreamMem.TestReadPadding0_PastEnd_RaisesStreamDataError;
+begin
+  FStream.WriteInteger(100);
+  FStream.WritePadding0(10);                    { 14 bytes in all; the reader asks for 64 bytes of padding }
+  FStream.Position:= 0;
+  Assert.AreEqual(100, FStream.ReadInteger);
+  Assert.WillRaise(
+    procedure
+    begin
+      FStream.ReadPadding0(64);
+    end,
+    EStreamDataError, 'Padding past the end of the stream is damaged data');
+  Assert.AreEqual(Int64(4), FStream.Position, 'The failed read must not move the position');
+end;
+
+procedure TTestStreamMem.TestReadPaddingValidation_PastEnd_RaisesStreamDataError;
+begin
+  FStream.WriteInteger(100);
+  FStream.WritePaddingValidation(64);
+  FStream.Position:= 0;
+  Assert.AreEqual(100, FStream.ReadInteger);
+  Assert.WillRaise(
+    procedure
+    begin
+      FStream.ReadPaddingValidation(65);        { One byte more than the stream holds }
+    end,
+    EStreamDataError, 'Padding past the end of the stream is damaged data');
+  Assert.AreEqual(Int64(4), FStream.Position, 'The failed read must not move the position');
 end;
 
 { Boolean Tests }

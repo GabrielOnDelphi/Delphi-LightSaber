@@ -89,6 +89,7 @@ uses
   Test.LightCore.WinVersion in 'Test.LightCore.WinVersion.pas',
   Test.LightCore.SvgShapes in 'Test.LightCore.SvgShapes.pas',
   Test.LightCore.FramePacer in 'Test.LightCore.FramePacer.pas',
+  Test.LightCore.NoticeQueue in 'Test.LightCore.NoticeQueue.pas',
   {$IFDEF MSWINDOWS}
   Test.LightCore.Process in 'Test.LightCore.Process.pas',
   Test.LightCore.MutexSingleInstance in 'Test.LightCore.MutexSingleInstance.pas',
@@ -177,6 +178,7 @@ uses
   LightCore.Shell in '..\LightCore.Shell.pas',
   LightCore.SvgShapes in '..\LightCore.SvgShapes.pas',
   LightCore.FramePacer in '..\LightCore.FramePacer.pas',
+  LightCore.NoticeQueue in '..\LightCore.NoticeQueue.pas',
   {$IFDEF MSWINDOWS}
   LightCore.Win.WinVersionApi in '..\LightCore.Win.WinVersionApi.pas',
   LightCore.Win.Window in '..\LightCore.Win.Window.pas',

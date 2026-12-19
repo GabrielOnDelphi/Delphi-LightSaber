@@ -343,6 +343,9 @@ type
     [Test]
     procedure TestBytesToFile;
 
+    [Test]
+    procedure TestBytesToFile_EmptyData;
+
     { Backup Tests }
     [Test]
     procedure TestBackupFileBak;
@@ -1466,6 +1469,25 @@ begin
   Assert.IsTrue(BytesToFile(TestPath, Data));
   Assert.IsTrue(FileExists(TestPath));
   Assert.AreEqual(Int64(4), GetFileSize(TestPath));
+end;
+
+{ Empty data is a valid file of 0 bytes (an empty .htaccess on a server, for example), not an error }
+procedure TTestLightCoreIO.TestBytesToFile_EmptyData;
+var
+  TestPath: string;
+  Data: TBytes;
+begin
+  TestPath:= TPath.Combine(FTestDir, 'empty.bin');
+  TFile.WriteAllText(TestPath, 'old text');
+  Data:= NIL;
+
+  Assert.IsTrue(BytesToFile(TestPath, Data), 'Writing 0 of 0 bytes succeeds');
+  Assert.IsTrue(FileExists(TestPath));
+  Assert.AreEqual(Int64(0), GetFileSize(TestPath), 'Overwrite = TRUE empties the old file');
+
+  TFile.WriteAllText(TestPath, 'ABC');
+  Assert.IsTrue(BytesToFile(TestPath, Data, FALSE), 'Appending 0 bytes succeeds');
+  Assert.AreEqual(Int64(3), GetFileSize(TestPath), 'Overwrite = FALSE with no data keeps the old file as it is');
 end;
 
 procedure TTestLightCoreIO.TestBackupFileBak;
