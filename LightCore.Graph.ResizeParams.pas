@@ -1,7 +1,7 @@
 UNIT LightCore.Graph.ResizeParams;
 
 {=============================================================================================================
-   2026.09.10
+   2026.12.18
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Parameters for resamplers in LightVcl.Graph.Resize.pas
@@ -95,7 +95,7 @@ TYPE
 IMPLEMENTATION
 
 USES
-  Math, LightCore.Math;
+  Math, LightCore.Math, LightCore.Types;
 
 
 { Initialize all fields to sensible defaults.
@@ -386,19 +386,26 @@ begin
 end;
 
 
+{ Damaged data (a resize mode byte past High(TResizeOp), a MaxZoomVal below -99) raises EStreamDataError, also in a Release build.
+  MaxZoomVal -100 or lower would shrink the image to nothing in computeAutodetect, which only Asserts the range. }
 procedure RResizeParams.ReadFromStream(IOStream: TLightStream);
-VAR OpByte: Byte;
+VAR
+   OpByte: Byte;
+   ZoomVal: Integer;
 begin
    Assert(IOStream <> NIL, 'ReadFromStream: IOStream cannot be nil');
 
-   { Read and validate enum value }
    OpByte:= IOStream.ReadByte;
    if Integer(OpByte) > Ord(High(TResizeOp))
-   then RAISE Exception.Create('ReadFromStream: Invalid ResizeOp value in stream: ' + IntToStr(OpByte));
+   then RAISE EStreamDataError.Create('ReadFromStream: Invalid ResizeOp value in stream: ' + IntToStr(OpByte));
    ResizeOpp:= TResizeOp(OpByte);
 
    MaxZoomUse   := IOStream.ReadBoolean;
-   MaxZoomVal   := IOStream.ReadInteger;
+
+   ZoomVal:= IOStream.ReadInteger;
+   if ZoomVal < -99
+   then RAISE EStreamDataError.Create('ReadFromStream: Invalid MaxZoomVal in stream: ' + IntToStr(ZoomVal) + ' (minimum -99)');
+   MaxZoomVal   := ZoomVal;
    CustomZoom   := IOStream.ReadSingle;
    ForcedWidth  := IOStream.ReadInteger;
    ForcedHeight := IOStream.ReadInteger;
