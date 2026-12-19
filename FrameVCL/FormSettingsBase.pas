@@ -11,7 +11,7 @@ UNIT FormSettingsBase;
    A fix made here reaches every application at its next build.
 
    The three generic tabs live here. Every control on them reads or writes a property of AppData:
-     System    - start at Windows start-up, start minimized, minimize to tray, show log on error, desktop shortcut, data folder, "Generate crash" (beta testers only)
+     System    - start at Windows start-up (the close writes or removes the Run entry in the registry), start minimized, minimize to tray, show log on error, desktop shortcut, data folder, "Generate crash" (beta testers only)
      Help      - hints off / as tooltips / in status bar, hide the hint after N ms
      Interface - skins, font, opacity
 
@@ -119,7 +119,7 @@ TYPE
 IMPLEMENTATION {$R *.dfm}
 
 USES
-   LightCore.INIFile, LightCore.Debugger, LightVcl.Common.Debugger, LightVcl.Common.Translate, FormSkinsDisk, LightCore.Win.Shell;
+   LightCore.INIFile, LightCore.Debugger, LightVcl.Common.Debugger, LightVcl.Common.Translate, LightVcl.Common.Dialogs, FormSkinsDisk, LightCore.Win.Shell;
 
 
 
@@ -199,7 +199,6 @@ procedure TfrmSettingsBase.ObjectFromGUI;
 begin
  AppData.UserPath      := Path.Path;
  AppData.Opacity       := spnOpacity    .Value;
- AppData.autoStartUp   := chkAutoStartUp.Checked;
  AppData.StartMinim    := chkStartMinim .Checked;
  AppData.Minimize2Tray := chkTrayIcon   .Checked;
  AppData.HideHint      := spnHideHint   .Value;
@@ -209,6 +208,12 @@ begin
  if radHintsTooltips.Checked then AppData.HintType := htTooltips else
  if radHintsStatBar .Checked then AppData.HintType := htStatBar
    else RAISE Exception.Create('Undefined HintType!');
+
+ { AppData.AutoStartUp is only the stored Boolean. The Run entry in the registry is written or removed here, and only when the user changed the box }
+ if chkAutoStartUp.Checked <> AppData.AutoStartUp then
+   if AppData.RunSelfAtStartUp(chkAutoStartUp.Checked)     { HKCU\Software\Microsoft\Windows\CurrentVersion\Run }
+   then AppData.AutoStartUp:= chkAutoStartUp.Checked
+   else MessageWarning('Windows did not let the program change its start-up entry.');
 end;
 
 
