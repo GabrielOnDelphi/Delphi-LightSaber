@@ -244,6 +244,7 @@
         <DCCReference Include="LightCore.SystemTime.pas"/>
         <DCCReference Include="LightCore.SvgShapes.pas"/>
         <DCCReference Include="LightCore.FramePacer.pas"/>
+        <DCCReference Include="LightCore.NoticeQueue.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
