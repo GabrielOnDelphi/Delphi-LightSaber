@@ -131,6 +131,9 @@ function BestContrastColorOn(CONST Backgrounds: array of TColor): TColor;
 { BestContrastColor of the colour a TPanel is filled with under the VCL style of Control (the active style when NIL) }
 function StyleGlyphColor(Control: TControl = NIL): TColor;
 
+{ The colour a TPanel is filled with under Style. clBtnFace with no style. For a control that paints its own background. }
+function StylePanelColor(Style: TCustomStyleServices): TColor;
+
 { The colour the VCL style of Control paints a selected (hot) menu item with, read from the centre of the drawn
   style element. clHighlight with no style. }
 function StyleMenuHighlightColor(Control: TControl = NIL): TColor;
