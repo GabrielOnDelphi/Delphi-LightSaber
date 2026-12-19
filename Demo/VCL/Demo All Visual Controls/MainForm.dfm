@@ -19,7 +19,7 @@ object frmMain: TfrmMain
     Left = 3
     Top = 3
     Width = 889
-    Height = 530
+    Height = 507
     ActivePage = TabSheet1
     Align = alClient
     TabOrder = 0
@@ -805,6 +805,160 @@ object frmMain: TfrmMain
         Button.TabOrder = 0
       end
     end
+    object tabStatusBar: TTabSheet
+      Caption = 'StatusBarSlide'
+      ImageIndex = 8
+      object btnNotice: TButton
+        Left = 16
+        Top = 16
+        Width = 160
+        Height = 27
+        Hint =
+          'Shows one notice. It stays 30 seconds: 3 turns of 10 secon' +
+          'ds.'
+        Caption = 'One notice'
+        TabOrder = 0
+        OnClick = btnNoticeClick
+      end
+      object btnNotices3: TButton
+        Left = 16
+        Top = 50
+        Width = 160
+        Height = 27
+        Hint =
+          'Sends 3 notices at the same moment. Each one is open for 1' +
+          '0 seconds, the last one for 30.'
+        Caption = '3 at once'
+        TabOrder = 1
+        OnClick = btnNotices3Click
+      end
+      object btnNotices20: TButton
+        Left = 16
+        Top = 84
+        Width = 160
+        Height = 27
+        Hint =
+          'Sends 20 notices at the same moment. The first one opens, ' +
+          'number 2 to 10 are skipped, the last 10 get short turns.'
+        Caption = '20 at once'
+        TabOrder = 2
+        OnClick = btnNotices20Click
+      end
+      object btnKinds: TButton
+        Left = 16
+        Top = 118
+        Width = 160
+        Height = 27
+        Hint =
+          'Sends an info, a warning and an error, each in its own col' +
+          'our.'
+        Caption = 'Warning and error'
+        TabOrder = 3
+        OnClick = btnKindsClick
+      end
+      object btnLongText: TButton
+        Left = 16
+        Top = 152
+        Width = 160
+        Height = 27
+        Hint =
+          'Sends a notice that is too long for the bar, with a line b' +
+          'reak and the sign &. The tooltip of its panel shows all of' +
+          ' it.'
+        Caption = 'Long text'
+        TabOrder = 4
+        OnClick = btnLongTextClick
+      end
+      object btnThread: TButton
+        Left = 16
+        Top = 186
+        Width = 160
+        Height = 27
+        Hint =
+          'Sends a notice from a thread that is not the main thread.'
+        Caption = 'From a thread'
+        TabOrder = 5
+        OnClick = btnThreadClick
+      end
+      object btnBlocked: TButton
+        Left = 192
+        Top = 16
+        Width = 160
+        Height = 27
+        Hint =
+          'Sends 2 notices, then blocks the program for 5 seconds. Up' +
+          'date paints the first one before the block.'
+        Caption = 'Blocked program'
+        TabOrder = 6
+        OnClick = btnBlockedClick
+      end
+      object btnProgress: TButton
+        Left = 192
+        Top = 50
+        Width = 160
+        Height = 27
+        Hint =
+          'Shows a progress line whose number grows with every click.' +
+          ' The area hides itself 60 seconds after the last line.'
+        Caption = 'Progress'
+        TabOrder = 7
+        OnClick = btnProgressClick
+      end
+      object btnPin: TButton
+        Left = 192
+        Top = 84
+        Width = 160
+        Height = 27
+        Hint =
+          'Keeps the progress area on the bar until you click on Hide' +
+          ' the progress.'
+        Caption = 'Pin the progress'
+        TabOrder = 8
+        OnClick = btnPinClick
+      end
+      object btnHideProgress: TButton
+        Left = 192
+        Top = 118
+        Width = 160
+        Height = 27
+        Hint =
+          'Hides the progress area at once, also when it is pinned.'
+        Caption = 'Hide the progress'
+        TabOrder = 9
+        OnClick = btnHideProgressClick
+      end
+      object btnBackground: TButton
+        Left = 192
+        Top = 152
+        Width = 160
+        Height = 27
+        Hint =
+          'Changes the background text. You see it only while no noti' +
+          'ce is on the bar.'
+        Caption = 'Background text'
+        TabOrder = 10
+        OnClick = btnBackgroundClick
+      end
+      object btnSkin: TButton
+        Left = 192
+        Top = 186
+        Width = 160
+        Height = 27
+        Hint =
+          'Loads the skin Windows10Dark from the Delphi 13 styles folder.'
+        Caption = 'Dark skin'
+        TabOrder = 11
+        OnClick = btnSkinClick
+      end
+    end
+  end
+  object StatusBarSlide: TStatusBarSlide
+    Left = 0
+    Top = 513
+    Width = 895
+    Height = 23
+    Hint = 'TStatusBarSlide - unit LightVcl.Visual.StatusBarSlide'
+    SimpleText = 'TStatusBarSlide - test it on the page StatusBarSlide'
   end
   object CountDown: TLightCountDown
     Left = 636
