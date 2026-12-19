@@ -146,6 +146,7 @@
         <DCCReference Include="LightVcl.Visual.SpinEditDelayed.pas"/>
         <DCCReference Include="LightVcl.Visual.Splitter.pas"/>
         <DCCReference Include="LightVcl.Visual.StatusBar.pas"/>
+        <DCCReference Include="LightVcl.Visual.StatusBarSlide.pas"/>
         <DCCReference Include="LightVcl.Visual.StringGrid.pas"/>
         <DCCReference Include="LightVcl.Visual.StringGridBase.pas"/>
         <DCCReference Include="LightVcl.Visual.StringGridScrollFix.pas"/>
