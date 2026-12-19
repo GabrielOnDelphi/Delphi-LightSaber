@@ -62,6 +62,7 @@ TYPE
     FConnectError  : TNotifyMsgEvent;
     FHasNews       : TNotifyEvent;
     FNoNews        : TNotifyEvent;
+    SettingsSaved  : Boolean;                 { TRUE when the INI file held the user settings of the updater (LoadFrom) }
     procedure GetNewsDelay;
     procedure TimerTimer(Sender: TObject);
     procedure Clear;
@@ -89,8 +90,9 @@ TYPE
 
     { One-shot init + first check for the global Updater singleton.
       Assigns the same URL to both URLDownload and URLRelHistory; callers that need them
-      split should construct TUpdater manually. Defaults: Delay=10s, CheckEvery=24h,
-      ShowConnectFail=FALSE, When=cwHours. }
+      split should construct TUpdater manually. Delay=10s.
+      When=cwHours and CheckEvery=24h only when the INI file holds no updater settings yet (the first run):
+      later the user's own choices in the updater settings window stay. ShowConnectFail keeps its value (default TRUE). }
     class procedure InitAndCheck(const aNewsURL, aProductURL: string; aOnConnectError: TNotifyMsgEvent); static;
 
     function  NewVersionFound(CONST AppVersion: string): Boolean;
@@ -175,9 +177,11 @@ begin
   Updater.URLDownload    := aProductURL;
   Updater.URLRelHistory  := aProductURL;
   Updater.Delay          := 10;
-  Updater.When           := cwHours;
-  Updater.CheckEvery     := 24;
-  Updater.ShowConnectFail:= FALSE;
+  if NOT Updater.SettingsSaved then
+   begin
+    Updater.When      := cwHours;
+    Updater.CheckEvery:= 24;
+   end;
   Updater.OnConnectError := aOnConnectError;
   Updater.CheckForNews;
 end;
@@ -191,6 +195,7 @@ begin
   When            := DefaultWhen;
   HasNews         := FALSE;
   ConnectionError := FALSE;
+  SettingsSaved   := FALSE;
   LocalNewsID     := 0;
   LastUpdate      := 0;               { No check worked yet. Load reads the saved value from the INI }
 
@@ -436,6 +441,7 @@ begin
        When:= DefaultWhen;
      end;
 
+   SettingsSaved   := IniFile.ValueExists('Updater', 'CheckEvery');
    CheckEvery      := IniFile.Read('CheckEvery', 12);
    ForceNewsFound  := IniFile.Read('ForceNewsFound',  FALSE);
    ShowConnectFail := IniFile.Read('ShowConnectFail', TRUE);
