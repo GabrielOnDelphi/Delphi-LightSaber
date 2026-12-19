@@ -437,13 +437,15 @@ end;
 
 
 { Reads padding bytes. For backwards compatibility, does NOT validate the content.
-  Use ReadPaddingValidation if you need validation. }
+  Use ReadPaddingValidation if you need validation.
+  Padding past the end of the stream (a cut file) raises EStreamDataError, also in a Release build. }
 procedure TCubicMemStream.ReadPadding0(Bytes: Integer);
 VAR b: TBytes;
 begin
   if Bytes> 0 then
     begin
-      Assert(Bytes + Position <= Size, 'Read beyond stream!');
+      if Bytes > Size - Position
+      then RAISE EStreamDataError.Create('ReadPadding0: '+ IntToStr(Bytes)+ ' bytes of padding, but only '+ IntToStr(Size - Position)+ ' are left in the stream');
       SetLength(b, Bytes);
       ReadBuffer(b[0], Bytes);
     end;
@@ -477,7 +479,7 @@ begin
 end;
 
 
-{ Reads padding bytes WITH validation. Raises an exception if the buffer does not contain the signature. }
+{ Reads padding bytes WITH validation. Raises EStreamDataError if the buffer does not contain the signature, or lies past the end of the stream (a cut file). }
 procedure TCubicMemStream.ReadPaddingValidation(Bytes: Integer);
 VAR
   b: TBytes;
@@ -487,7 +489,8 @@ VAR
 begin
   if Bytes > 0 then
   begin
-    Assert(Bytes + Position <= Size, 'Read beyond stream!');
+    if Bytes > Size - Position
+    then RAISE EStreamDataError.Create('ReadPaddingValidation: '+ IntToStr(Bytes)+ ' bytes of padding, but only '+ IntToStr(Size - Position)+ ' are left in the stream');
 
     SetLength(b, Bytes);
     ReadBuffer(b[0], Bytes);
