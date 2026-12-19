@@ -406,12 +406,15 @@ begin
     end;
 end;
 
-// Reads the padding bytes back and does not check them for validity
+{ Reads the padding bytes back and does not check them for validity.
+  Padding past the end of the stream (a cut file) raises EStreamDataError, also in a Release build. }
 procedure TLightFileStream.ReadPadding0(Bytes: Integer);
 VAR b: TBytes;
 begin
   if Bytes> 0 then
     begin
+      if Bytes > Size - Position
+      then RAISE EStreamDataError.Create('ReadPadding0: '+ IntToStr(Bytes)+ ' bytes of padding, but only '+ IntToStr(Size - Position)+ ' are left in the stream');
       SetLength(b, Bytes);
       ReadBuffer(b[0], Bytes);
     end;
@@ -454,7 +457,8 @@ VAR
 begin
   if Bytes > 0 then
   begin
-    Assert(Bytes + Position <= Size, 'Read beyond stream!');
+    if Bytes > Size - Position
+    then RAISE EStreamDataError.Create('ReadPadding: '+ IntToStr(Bytes)+ ' bytes of padding, but only '+ IntToStr(Size - Position)+ ' are left in the stream');
 
     SetLength(b, Bytes);
     ReadBuffer(b[0], Bytes);
@@ -464,7 +468,7 @@ begin
     MinSize:= Min(CheckPointSize, Bytes);
     for i := 0 to MinSize- 1 do
         if b[i] <> Byte(SafetyPaddingStr[i + 1])
-        then RAISE Exception.Create('Invalid checkpoint!!');
+        then RAISE EStreamDataError.Create('Invalid checkpoint!!');
   end;
 end;
 
