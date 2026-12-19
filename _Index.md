@@ -919,6 +919,41 @@ procedure FreeMutex;
 function IsSingleInstance(CONST MutexName: string): Boolean;
 ```
 
+## LightCore.NoticeQueue (30)
+
+```pascal
+function getCount: Integer;
+function getItem(Index: Integer): TNotice;
+function newId: Cardinal;
+function shortestTurn: Integer;
+function firstWaiting: TNotice;
+function clockRuns: Boolean;
+function msToEvent: Double;
+procedure openIt(Notice: TNotice);
+procedure closeOpen;
+procedure passTime(Ms: Double);
+procedure settle;
+procedure skipOldest;
+procedure calcTurn;
+procedure setShowTime(Value: Integer);
+procedure setMinShowTime(Value: Integer);
+procedure setMaxLag(Value: Integer);
+procedure setReadTurns(Value: Integer);
+procedure setLastTurns(Value: Integer);
+procedure Add(CONST Text: string; Kind: TNoticeKind; NowMs: Int64); { An empty text is ignored }
+procedure Update(NowMs: Int64); { Brings the queue to NowMs. Call it at least when NextEventMs is over }
+function MarkShown(NowMs: Int64): Boolean; { The bar has painted the open notice: its turn starts. FALSE when it had started already }
+function OpenNotice(Id: Cardinal; NowMs: Int64): Boolean; { The user clicked a narrow panel. FALSE when there is nothing to open }
+procedure SetPaused(Value: Boolean; NowMs: Int64); { Stops the turns (the mouse is over the bar). MaxLag still counts, so the turns after a pause are shorter }
+function NextEventMs: Integer; { Time from the last call that passed NowMs to the next change. -1 = nothing will change by itself }
+procedure setHideTime(Value: Integer);
+procedure Show(CONST Text: string; NowMs: Int64); { Replaces the line before }
+procedure Pin; { The area stays until Hide. Before the first line: an empty area }
+procedure Hide; { Also removes the pin }
+procedure Update(NowMs: Int64);
+function NextEventMs(NowMs: Int64): Integer; { -1 = it will not hide by itself }
+```
+
 ## LightCore (132)
 
 ```pascal
@@ -4176,6 +4211,50 @@ procedure Register;
 procedure Register;
 ```
 
+## LightVcl.Visual.StatusBarSlide (39)
+
+```pascal
+function Bar: TStatusBarSlide; { NIL after the bar was freed }
+procedure Cut;
+procedure JumpTo(Value: Double);
+procedure SlideTo(Value: Double; NowMs: Int64; Duration: Integer);
+function At(NowMs: Int64; Duration: Integer): Double;
+function Moving(NowMs: Int64; Duration: Integer): Boolean;
+procedure inMainThread(CONST Call: TSlideBarCall);
+function mouseIsOver: Boolean;
+procedure timerTick(Sender: TObject);
+procedure refresh;
+procedure syncPanels(NowMs: Int64);
+procedure placePanels(NowMs: Int64);
+procedure endSlides;
+function isSliding(NowMs: Int64): Boolean;
+procedure startTimer(NowMs: Int64);
+function progressEdge(NowMs: Int64): Integer;
+function panelAt(X: Integer; NowMs: Int64): TSlidePanel;
+function background: TColor;
+function kindColor(Kind: TNoticeKind): TColor;
+procedure drawText(CONST Text: string; R: TRect; TextColor: TColor; Dots: Boolean);
+procedure drawPanel(Panel: TSlidePanel; NowMs: Int64; Bkg: TColor; Last: Boolean);
+procedure setSimpleText(CONST Value: string);
+function getNumber(Index: Integer): Integer;
+procedure setNumber(Index, Value: Integer);
+function getColor(Index: Integer): TColor;
+procedure setColor(Index: Integer; Value: TColor);
+procedure CMMouseEnter (var Message: TMessage); message CM_MOUSEENTER;
+procedure CMMouseLeave (var Message: TMessage); message CM_MOUSELEAVE;
+procedure CMHintShow (var Message: TCMHintShow); message CM_HINTSHOW;
+procedure CMStyleChanged(var Message: TMessage); message CM_STYLECHANGED;
+procedure Paint; override;
+procedure Resize; override;
+procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+procedure Update; override; { Paints the bar now, at the end of every slide }
+procedure ShowNotice(CONST Msg: string; Kind: TNoticeKind = nkInfo); { From any thread }
+procedure ShowProgress(CONST Msg: string); { From any thread }
+procedure PinProgressBar; { From any thread. The area stays until HideProgress }
+procedure HideProgress; { From any thread. Also removes the pin }
+procedure Register;
+```
+
 ## LightVcl.Visual.StringGrid (36)
 
 ```pascal
@@ -4303,7 +4382,7 @@ procedure Change; override;
 procedure Register;
 ```
 
-## LightVcl.Visual.SvgSpeedButton (29)
+## LightVcl.Visual.SvgSpeedButton (30)
 
 ```pascal
 procedure SetSvgText(CONST Value: string);
@@ -4324,6 +4403,7 @@ function ContrastRatio(C1, C2: TColor): Double; { WCAG 2 contrast ratio, 1 to 21
 function BestContrastColor(Background: TColor): TColor; { White or #202020, whichever has the higher ContrastRatio on Background }
 function BestContrastColorOn(CONST Backgrounds: array of TColor): TColor;
 function StyleGlyphColor(Control: TControl = NIL): TColor;
+function StylePanelColor(Style: TCustomStyleServices): TColor;
 function StyleMenuHighlightColor(Control: TControl = NIL): TColor;
 function StyleMenuColor(Control: TControl = NIL): TColor;
 function StyleMenuBarColor(Control: TControl = NIL): TColor;
@@ -4434,4 +4514,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3215 public routines across 242 units._
+_3285 public routines across 244 units._
