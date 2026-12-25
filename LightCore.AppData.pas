@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.AppData;
 
 {=============================================================================================================
-   2026.11.25
+   2026.12.23
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    FEATURES
@@ -15,6 +15,9 @@
        - Application self-restart
        - Application self-delete
        - Unattended: When TRUE, nothing is put on screen and no modal call blocks. Set it in a unit test, a console tool, a Windows service or a scheduled job.
+                     A script sets it from outside with the command line switch --unattended (MyApp.exe "c:\My file.txt" --unattended). Create reads the switch.
+                     Put the switch last: a program that reads ParamStr(1) itself, instead of CommandLinePath, takes a switch in the first place for a file name.
+                     A program that parses its command line with TCmdLineParser (LightCore.CmdLine.pas) refuses the switch, unless it registers it with AddFlag(SwitchUnattended, ...).
 
     Cross-platform ready: stamped 2025.10
  ____________________________________________________________________________________________________________
@@ -44,7 +47,7 @@ USES
    LightCore, LightCore.Types, LightCore.INIFile, LightCore.LogRam, LightCore.LogTypes;
 
 CONST
-  OpacityMin = 50;     // Lowest TAppDataCore.Opacity. Lower makes the windows hard to see, and 0 makes them invisible. Same as Spin.MinValue of spnOpacity in Demo\VCL\Template App 3 Full\FormSettings.dfm
+  OpacityMin = 50;     // Lowest TAppDataCore.Opacity. Lower makes the windows hard to see, and 0 makes them invisible. The box spnOpacity in FrameVCL\FormSettingsBase.dfm counts in percent: its Spin.MinValue is 20 %, which gives Opacity 51
 
 TYPE
   THintType = (htOff,                      // Turn off the embedded help system
@@ -91,6 +94,8 @@ TYPE
     procedure doLogVerb  (CONST Msg: string);
     procedure doLogWarn  (CONST Msg: string; PopUp: TLogAutoPop= laAuto);
     procedure doLogClear;
+
+    class procedure applyCmdLine(CONST Params: array of string); static;    // Protected, not private: a unit test passes a command line of its own
 
     procedure setHideHint(const Value: Integer); virtual;
     procedure setOpacity(const Value: Integer);  virtual;
@@ -206,7 +211,11 @@ TYPE
 {-------------------------------------------------------------------------------------------------
    Command line
 --------------------------------------------------------------------------------------------------}
-function  CommandLinePath: string;
+CONST
+  SwitchUnattended = '--unattended';     // Sets TAppDataCore.Unattended when the program starts
+
+function  CommandLinePath: string;                                 overload;
+function  CommandLinePath(CONST Params: array of string): string;  overload;    // For unit tests
 procedure ExtractPathFromCmdLine(MixedInput: string; OUT Path, Parameters: string);
 function  FindCmdLineSwitch(const Switch: string; IgnoreCase: Boolean): Boolean; deprecated 'Use System.SysUtils.FindCmdLineSwitch';
 function ExeName: string;
@@ -220,6 +229,28 @@ IMPLEMENTATION
 
 USES
   System.Math, LightCore.IO, LightCore.TextFile, LightCore.Platform;
+
+
+{ The parameters of this program, without the EXE path (ParamStr(0)) }
+function cmdLineParams: TArray<string>;
+VAR i: Integer;
+begin
+  SetLength(Result, ParamCount);
+  for i:= 1 to ParamCount DO
+    Result[i-1]:= ParamStr(i);
+end;
+
+
+{ Only sets Unattended, never clears it: without the switch, the value that the program itself has set stays.
+  Not System.SysUtils.FindCmdLineSwitch: it strips one switch character only, so it does not find a switch that starts with two. }
+class procedure TAppDataCore.applyCmdLine(CONST Params: array of string);
+VAR Param: string;
+begin
+  for Param in Params DO
+    if SameText(Param, SwitchUnattended)
+    then Unattended:= TRUE;
+end;
+
 
 {-------------------------------------------------------------------------------------------------------------
  Parameters
@@ -243,6 +274,8 @@ begin
   if FCreated
   then RAISE Exception.Create('Error! AppDataCore already constructed!')
   else FCreated:= TRUE;
+
+  applyCmdLine(cmdLineParams);                     // First, so that nothing below can put a message box on screen when the program was started with --unattended
 
   FInitializing:= TRUE;                            // Set to FALSE by EndInitialization, which the post-init step of TLightForm calls just BEFORE FormPostInitialize.
 
@@ -552,9 +585,19 @@ end;
 { Returns the path sent as command line param. }
 function CommandLinePath: string;
 begin
- if ParamCount > 0
- then Result:= Trim(ParamStr(1))
- else Result := '';
+  Result:= CommandLinePath(cmdLineParams);
+end;
+
+
+{ The switch --unattended is skipped, or the program would try to open a file with that name }
+function CommandLinePath(CONST Params: array of string): string;
+VAR Param: string;
+begin
+  for Param in Params DO
+    if NOT SameText(Param, SwitchUnattended)
+    then EXIT(Trim(Param));
+
+  Result:= '';
 end;
 
 
