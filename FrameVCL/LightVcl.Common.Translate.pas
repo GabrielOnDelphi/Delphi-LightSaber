@@ -218,7 +218,7 @@ TYPE
     procedure clearAllButTexts(Ini: TMemIniFile);
     function  toEnglish(CONST OldText: string): string;
     procedure translateTexts(Component: TComponent);
-    procedure translateTextProp(Instance: TObject; CONST PropName: string);
+    procedure translateProperty(Instance: TObject; CONST PropName: string);
     procedure translateItems(Combo: TComboBox);
     procedure WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
     procedure ReadComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
@@ -273,7 +273,7 @@ function OpenLangFile(CONST FileName: string): TMemIniFile;
 IMPLEMENTATION
 
 USES
-   LightCore, LightCore.IO, LightCore.LogTypes,
+   LightCore, LightCore.IO, LightCore.LogTypes, LightCore.TextFile,
    LightVcl.Common.IniFile, LightVcl.Common.VclUtils;
 
 CONST
@@ -322,33 +322,13 @@ end;
 --------------------------------------------------------------------------------}
 
 { Opens a language file. TMemIniFile reads a file without a BOM as ANSI, so a UTF-8 file that an editor saved without a BOM would show broken accents.
-  A file without a BOM is read as UTF-8 when all its bytes are valid UTF-8. Any other file (UTF-8 or UTF-16 with a BOM, ANSI) is left to TMemIniFile.
+  A file is read as UTF-8 when all its bytes are valid UTF-8. Any other file (UTF-16 with a BOM, ANSI) is left to TMemIniFile.
   Raises EFOpenError on a locked file and EEncodingError on invalid UTF-8 after a UTF-8 BOM. A missing file gives an empty object, as in TMemIniFile. }
 function OpenLangFile(CONST FileName: string): TMemIniFile;
-VAR
-  Stream: TFileStream;
-  Bytes: TBytes;
-  Encoding: TEncoding;
 begin
-  Encoding:= NIL;
-  if FileExists(FileName) then
-   begin
-    Stream:= TFileStream.Create(FileName, fmOpenRead OR fmShareDenyWrite);
-    TRY
-      SetLength(Bytes, Stream.Size);
-      Stream.ReadBuffer(Bytes, 0, Length(Bytes));
-    FINALLY
-      FreeAndNil(Stream);
-    END;
-
-    if (Length(Bytes) > 0)
-    AND (TEncoding.GetBufferEncoding(Bytes, Encoding) = 0)     { No BOM. Encoding is now the default of the system }
-    AND (TEncoding.UTF8.GetCharCount(Bytes) > 0)               { 0 = at least one byte is not valid UTF-8 }
-    then Encoding:= TEncoding.UTF8
-    else Encoding:= NIL;
-   end;
-
-  Result:= TMemIniFile.Create(FileName, Encoding);
+  if FileExists(FileName) AND IsValidUtf8File(FileName)
+  then Result:= TMemIniFile.Create(FileName, TEncoding.UTF8)
+  else Result:= TMemIniFile.Create(FileName);
 end;
 
 
@@ -706,7 +686,7 @@ end;
 
 
 { Translates one text property. A text of the previous language goes back to English first. }
-procedure TTranslator.translateTextProp(Instance: TObject; CONST PropName: string);
+procedure TTranslator.translateProperty(Instance: TObject; CONST PropName: string);
 VAR OldText, Bare, NewText: string;
 begin
   if NOT IsPublishedProp(Instance, PropName) then EXIT;
@@ -763,9 +743,9 @@ begin
   if ParseCtrlsWithAction
   OR NOT LightVcl.Common.VclUtils.HasAction(Component) then
    begin
-    translateTextProp(Component, 'Caption');
-    translateTextProp(Component, 'Hint');
-    translateTextProp(Component, 'TextHint');
+    translateProperty(Component, 'Caption');
+    translateProperty(Component, 'Hint');
+    translateProperty(Component, 'TextHint');
    end;
 
   if Component is TComboBox
@@ -774,8 +754,8 @@ begin
   if IsPublishedProp(Component, 'StateCaptions') then      { TToggleSwitch, found by property name, so this unit does not name the class }
    begin
     States:= GetObjectProp(Component, 'StateCaptions');
-    translateTextProp(States, 'CaptionOn');
-    translateTextProp(States, 'CaptionOff');
+    translateProperty(States, 'CaptionOn');
+    translateProperty(States, 'CaptionOff');
    end;
 
   for i:= 0 to Component.ComponentCount-1 DO
