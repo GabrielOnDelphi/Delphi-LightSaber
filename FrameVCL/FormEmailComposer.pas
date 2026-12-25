@@ -1,13 +1,13 @@
 UNIT FormEmailComposer;
 
 {=============================================================================================================
-   2026.04.21
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    EMAIL COMPOSER FORM
 
    A form for composing and sending emails via SMTP. Supports:
-   - Internal SMTP server (configured via settings form)
+   - The user's own SMTP server (configured via settings form)
    - HTML or plain text emails
    - File attachments
    - Auto-save of email body text
@@ -68,7 +68,6 @@ TYPE
     btnSendMail      : TBitBtn;
     chkSendAsHtml    : TLightCheckBox;
     edtAttachment    : TlightPathEdit;
-    chkInternalSMTP  : TLightCheckBox;
     lblInfoAttachment: TLabel;
     procedure FormDestroy           (Sender: TObject);
     procedure SMTPConnected         (Sender: TObject);
@@ -84,7 +83,6 @@ TYPE
     procedure btnSaveIniClick       (Sender: TObject);
     procedure btnServSettClick      (Sender: TObject);
     procedure btnSendMailClick      (Sender: TObject);
-    procedure chkInternalSMTPClick  (Sender: TObject);
   private
     frmSmtpSettings: TfrmSmtpSettings;
     procedure SaveSettings;
@@ -144,10 +142,6 @@ begin
       on E: Exception do
         AppData.LogWarn('Could not load email body: ' + E.Message);
     end;
-
-  // The box is hidden: the program holds no login for the internal server. A settings file of an older version can still switch it on
-  chkInternalSMTP.Checked:= FALSE;
-  chkInternalSMTPClick(Self);
 end;
 
 
@@ -242,20 +236,13 @@ begin
   // Ensure settings form is initialized
   Assert(frmSmtpSettings <> NIL, 'Initialize must be called before SendEmail');
 
-  // Configure SMTP based on internal/external setting
-  if chkInternalSMTP.Checked
-  then frmSmtpSettings.UseInternalMailer(SMTP)
-  else
+  // Configure SMTP
+  frmSmtpSettings.UseExternalMailer(SMTP);
+  if NOT frmSmtpSettings.IsValid(SMTP) then
     begin
-      frmSmtpSettings.UseExternalMailer(SMTP);
-
-      // Validate external SMTP server settings
-      if NOT frmSmtpSettings.IsValid(SMTP) then
-        begin
-          MessageWarning('Please check the email server settings.');
-          frmSmtpSettings.Show;
-          EXIT;
-        end;
+      MessageWarning('Please check the email server settings.');
+      frmSmtpSettings.Show;
+      EXIT;
     end;
 
   LightVcl.Common.System.CursorBusy;
@@ -297,8 +284,8 @@ var
 begin
   Assert(frmSmtpSettings <> NIL, 'Initialize must be called before sending emails');
 
-  // If using external SMTP but no host configured, show settings
-  if (NOT chkInternalSMTP.Checked) and (frmSmtpSettings.ledHost.Text = '') then
+  // No host configured: show settings
+  if frmSmtpSettings.ledHost.Text = '' then
     begin
       btnServSettClick(Sender);
       EXIT;
@@ -324,13 +311,6 @@ procedure TfrmComposer.btnServSettClick(Sender: TObject);
 begin
   Assert(frmSmtpSettings <> NIL, 'Initialize must be called first');
   frmSmtpSettings.Show;
-end;
-
-
-{ Toggles visibility of the server settings button based on internal SMTP checkbox }
-procedure TfrmComposer.chkInternalSMTPClick(Sender: TObject);
-begin
-  btnServSett.Visible:= NOT chkInternalSMTP.Checked;
 end;
 
 
