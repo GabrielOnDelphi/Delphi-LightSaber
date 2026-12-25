@@ -251,7 +251,7 @@ Selector-only consumers (they show `TFormStyleDisk.ShowAsModal` but do not call 
 ## 7. Rules for new code
 
 1. New VCL app with disk skins → call `FormSkinsDisk.LoadLastStyle` in the **DPR**, between `TAppData.Create` and `AppData.CreateMainForm`. Nowhere else.
-2. Never call `TStyleManager.SetStyle` after the main form exists. If the user picks a skin at runtime, write the INI and ask for a restart.
+2. Never call `TStyleManager.SetStyle` yourself after the main form exists. If the user picks a skin at runtime, write the INI and hand the skin to `TSkinApplier` (`FrameVCL\FormSkinsDisk.pas`). It calls `SetStyle` from `OnIdle` when `Application.ModalLevel = 0`, so no restart is needed. Why: BUG 5.
 3. Never add `FormSkinsDisk`'s guard to `FormSkinsRes`.
 4. `Vcl.Themes` and `Vcl.Styles` must be in the DPR USES list **before** `Vcl.Forms`.
 5. Neither unit may go into a package — both enforce it with `{$DENYPACKAGEUNIT ON}`.
