@@ -160,7 +160,9 @@ end;
   BMP must be pf24bit format. ScaleX/ScaleY must be > 0.
   Example: ScaleX=2.0, ScaleY=2.0 doubles the image size. }
 procedure TGr32Stretch.StretchImage(BMP: TBitmap);
-VAR H, W: Integer;
+VAR
+   H, W: Integer;
+   RealScaleX, RealScaleY: Extended;
 begin
   Assert(BMP <> NIL, 'StretchImage: BMP parameter cannot be nil');
 
@@ -175,18 +177,34 @@ begin
 
   { Convert VCL bitmap to GR32 bitmap }
   Src.Assign(BMP);
-  Dst.SetSize(RoundEx(BMP.Width * ScaleX), RoundEx(BMP.Height * ScaleY));
+
+  RealScaleX:= ScaleX;
+  RealScaleY:= ScaleY;
+  W:= RoundEx(BMP.Width  * ScaleX);
+  H:= RoundEx(BMP.Height * ScaleY);
+
+  { A side of a few pixels can round to 0 (4 pixels at 0.1 = 0.4), and the picture would be lost. Make it 1 pixel.
+    The scale of that side must match, else the center of that pixel falls outside of the source picture. }
+  if (W = 0) AND (BMP.Width > 0) then
+   begin
+    W:= 1;
+    RealScaleX:= 1 / BMP.Width;
+   end;
+  if (H = 0) AND (BMP.Height > 0) then
+   begin
+    H:= 1;
+    RealScaleY:= 1 / BMP.Height;
+   end;
+  Dst.SetSize(W, H);
 
   { Configure transformation }
   AffineTransformation.Clear;
-  { Full-edge convention (GR32's FullEdge=TRUE default): SrcRect is (0,0,W,H).
-    The old (W-1,H-1) made GetTransformedBounds return (W-1)*Scale, so the final BMP.SetSize below
-    CROPPED the result: a 100px image at 2x came out 198px instead of 200px (and 1x lost 1px). }
+  { Full-edge convention (GR32's FullEdge=TRUE default): SrcRect is (0, 0, Width, Height), not (0, 0, Width-1, Height-1) }
   AffineTransformation.SrcRect:= FloatRect(0, 0, Src.Width, Src.Height);
 
   { Apply scaling if needed }
-  if (ScaleX <> 1) OR (ScaleY <> 1)
-  then AffineTransformation.Scale(ScaleX, ScaleY);
+  if (RealScaleX <> 1) OR (RealScaleY <> 1)
+  then AffineTransformation.Scale(RealScaleX, RealScaleY);
 
   { Perform the transformation }
   Dst.BeginUpdate;
@@ -194,11 +212,9 @@ begin
   Transform(Dst, Src, Transformation);
   Dst.EndUpdate;
 
-  { Get the actual transformed bounds }
-  W:= RoundEx(AffineTransformation.GetTransformedBounds.Right);
-  H:= RoundEx(AffineTransformation.GetTransformedBounds.Bottom);
-
-  { Copy result back to input bitmap }
+  { Copy result back to input bitmap.
+    W and H are the size of Dst, not GetTransformedBounds: that one is computed in Single and can round to 1 pixel more
+    (1005 pixels x 0.3), so the last column would be copied from outside of Dst. }
   BMP.SetSize(W, H);
   BMP.Canvas.CopyMode:= cmSrcCopy;
   BMP.Canvas.CopyRect(Rect(0, 0, W, H), Dst.Canvas, Rect(0, 0, W, H));

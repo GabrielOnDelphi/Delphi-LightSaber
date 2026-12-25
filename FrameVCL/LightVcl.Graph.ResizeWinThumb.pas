@@ -197,12 +197,14 @@ begin
 
   if (SHGetMalloc(MemAlloc) <> S_OK) or not Assigned(MemAlloc) or (SHGetDesktopFolder(DesktopISF) <> S_OK) then Exit;
 
+  Attrib := 0;   { In/out parameter: which attributes to query. 0 = none }
   if DesktopISF.ParseDisplayName(0, nil, PWideChar(Path), Eaten, PItemIDL, Attrib) <> S_OK then Exit;
 
   GLResult := DesktopISF.BindToObject(PItemIDL, nil, IShellFolder, FolderISF);
   MemAlloc.Free(PItemIDL);
   if (GLResult <> S_OK) or not Assigned(FolderISF) then Exit;   { Folder vanished (unplugged drive/share)? Calling ParseDisplayName on a nil interface would AV }
 
+  Attrib := 0;
   if FolderISF.ParseDisplayName(0, nil, PWideChar(Name), Eaten, PItemIDL, Attrib) <> S_OK then Exit;
 
   FolderISF.GetUIObjectOf(0, 1, PItemIDL, IExtractImage, nil, Pointer(IExtractImg));

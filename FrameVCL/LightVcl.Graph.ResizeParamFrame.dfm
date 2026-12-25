@@ -169,7 +169,7 @@ object ResizeParameters: TResizeParameters
     Top = 12
     Width = 43
     Height = 27
-    Hint = 'Default value: 30%'
+    Hint = 'Default value: 50%. 0% = the image is never enlarged.'
     AutoSize = False
     Increment = 2
     MaxLength = 3

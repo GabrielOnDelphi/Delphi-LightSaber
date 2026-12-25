@@ -30,7 +30,7 @@ USES
   WinApi.Windows, System.SysUtils, System.Classes,
   Vcl.Graphics;
 
-{ Draws text with shadow at specified X, Y coordinates.
+{ Draws text with shadow at specified X, Y coordinates. Every character is drawn as it is, also '&'.
   TextColor/ShadowColor: Accepts both RGB colors and system colors (clBtnFace, etc.).
   ShadowDist: Shadow offset in pixels (applied to both X and Y). }
 function DrawShadowText(Canvas: TCanvas; const Text: string; X, Y: Integer; TextColor, ShadowColor: TColor; ShadowDist: Integer = 2): Integer; overload;
@@ -143,12 +143,12 @@ begin
         PWideChar(Text),
         Length(Text),
         @TextRect,
-        0,
+        DT_NOPREFIX,               { Without it Windows eats the '&' and underlines the next character: 'Tom & Jerry.jpg' }
         ColorToRGB(TextColor),     { Convert system colors (clBtnFace, etc.) to RGB }
         ColorToRGB(ShadowColor),
         ShadowDist, ShadowDist)
   else
-    Result:= DrawShadowTextFallback(Canvas, Text, TextRect, TextColor, ShadowColor, ShadowDist, ShadowDist, 0);
+    Result:= DrawShadowTextFallback(Canvas, Text, TextRect, TextColor, ShadowColor, ShadowDist, ShadowDist, DT_NOPREFIX);
 end;
 
 

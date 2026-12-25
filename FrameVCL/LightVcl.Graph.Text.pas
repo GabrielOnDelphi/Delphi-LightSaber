@@ -89,7 +89,7 @@ end;
 
 procedure DrawTextCentered(Canvas: TCanvas; CONST Text: string; Rect: TRect);
 CONST
-   uFormat: Cardinal = DT_CENTER OR DT_VCENTER OR {DT_TOP OR } DT_SINGLELINE OR DT_NOCLIP;
+   uFormat: Cardinal = DT_CENTER OR DT_VCENTER OR {DT_TOP OR } DT_SINGLELINE OR DT_NOCLIP OR DT_NOPREFIX;   { DT_NOPREFIX: draw '&' as it is }
 begin
  Assert(Canvas <> NIL, 'DrawTextCentered: Canvas is NIL');
  DrawText(Canvas.Handle, Text, Length(Text), Rect, uFormat);

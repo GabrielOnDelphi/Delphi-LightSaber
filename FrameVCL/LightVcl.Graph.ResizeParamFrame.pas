@@ -66,6 +66,9 @@ procedure Register;
 
 IMPLEMENTATION {$R *.dfm}
 
+USES
+  System.Math;
+
 
 
 { Reads values from GUI controls into the ResizeParams record.
@@ -94,10 +97,13 @@ begin
   else RAISE Exception.Create('TResizeParameters - Unknown GUI parameter!');             { here was a fefault fallback introduced by you! this prevented us to find the bug easily never do this. raise instead }
 
   ResizeParams.MaxZoomUse  := chkZoomMax.Checked;
-  ResizeParams.MaxZoomVal  := spnZoomMax.Value;
-  ResizeParams.ForcedWidth := numForceWidth.ValueInt;
-  ResizeParams.ForcedHeight:= numForceHeight.ValueInt;
-  ResizeParams.CustomZoom  := spnZoomCustom.Value;
+
+  { These controls apply MinValue/MaxValue only when they lose the focus (TSpinEdit.CMExit, TCustomNumberBox.CMExit).
+    The Enter key can save the settings while the user is still in the box, and an emptied TNumberBox reads as 0. }
+  ResizeParams.MaxZoomVal  := EnsureRange(spnZoomMax.Value, spnZoomMax.MinValue, spnZoomMax.MaxValue);
+  ResizeParams.ForcedWidth := Round(EnsureRange(numForceWidth.Value,  numForceWidth.MinValue,  numForceWidth.MaxValue));
+  ResizeParams.ForcedHeight:= Round(EnsureRange(numForceHeight.Value, numForceHeight.MinValue, numForceHeight.MaxValue));
+  ResizeParams.CustomZoom  := EnsureRange(spnZoomCustom.Value, spnZoomCustom.MinValue, spnZoomCustom.MaxValue);
 end;
 
 

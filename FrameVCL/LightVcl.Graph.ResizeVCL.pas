@@ -90,6 +90,11 @@ begin
 
   VAR TempBMP:= TBitmap.Create;
   TRY
+    { Without a pixel format TempBMP is device dependent (pfDevice), and BMP.Assign would pass that on to the caller's bitmap.
+      A paletted bitmap becomes 24 bit: a fresh pf8bit bitmap has the halftone palette, not the palette of BMP. }
+    if BMP.PixelFormat in [pf15bit, pf16bit, pf24bit, pf32bit]
+    then TempBMP.PixelFormat:= BMP.PixelFormat
+    else TempBMP.PixelFormat:= pf24bit;
     TempBMP.SetSize(OutWidth, OutHeight);
     TempBMP.Canvas.StretchDraw(Rect(0, 0, TempBMP.Width, TempBMP.Height), BMP);
     BMP.Assign(TempBMP);
@@ -112,6 +117,7 @@ begin
 
   Ratio:= BMP.Width / BMP.Height;
   OutHeight:= Round(OutWidth / Ratio);
+  if OutHeight = 0 then OutHeight:= 1;   { A very wide picture: 2000x5 at a width of 100 is 0.25 pixels high }
 
   CanvasStretch(BMP, OutWidth, OutHeight);
 end;
