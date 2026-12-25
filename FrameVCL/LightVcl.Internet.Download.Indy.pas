@@ -1,8 +1,20 @@
 UNIT LightVcl.Internet.Download.Indy;
 
+{=============================================================================================================
+   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   !!!
+   !!!   THIS WHOLE UNIT IS TO BE DELETED - use LightCore.Download.pas
+   !!!
+   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   No program calls it. LightCore.Download.pas does the same job and is safer:
+     - This unit accepts a false HTTPS certificate. LightCore.Download.pas refuses it.
+     - This unit waits for ever when the server stops sending.
+   Do not use this unit in new code.
+=============================================================================================================}
+
 {-------------------------------------------------------------------------------------------------------------
    Gabriel Moraru
-   2026.06.11
+   2026.12.24
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 
@@ -17,6 +29,7 @@ UNIT LightVcl.Internet.Download.Indy;
 
   Issues:
     - For HTTPS connections it needs 2 external DLLs: libeay32.dll & ssleay32.dll
+    - DownloadFile does not check the HTTPS certificate of the server (SSLOptions.VerifyMode is empty), so it accepts the file from an impostor too. LightCore.Download.pas refuses a bad certificate.
     - Size: DON'T ADD IT TO CUBIC-PACKAGE because it will add Indy to all projects and the compilation will be slow !!!!!
 
   Alternatives:
@@ -59,13 +72,82 @@ IMPLEMENTATION
 
 USES
      IdGlobal,
+     IdAntiFreezeBase,
      IdSSLOpenSSL,
      IdIOHandler,
      IdIOHandlerSocket,
-     IdIOHandlerStack;
+     IdIOHandlerStack,
+     LightCore.IO;
+
+
+{ Call it after Indy.Get. Raises when Get returned normally but the file did not arrive. Indy is silent in two such cases (IdHTTP.pas):
+    - The server closed the connection before it sent all Content-Length bytes: TIdCustomHTTP.ReadResult swallows EIdConnClosedGracefully.
+      A chunked answer is not checked here: Indy ignores its Content-Length and raises when the last chunk is missing.
+    - The server redirects RedirectMaximum times (a redirect loop): TIdHTTPProtocol.ProcessResponse gives up and discards the body. }
+procedure checkResponse(Indy: TIdHTTP; ReceivedBytes: Int64);
+begin
+  if (Indy.ResponseCode div 100) <> 2
+  then raise EReadError.Create('Download failed: '+ Indy.ResponseText);
+
+  if Indy.Response.HasContentLength
+  AND (Pos('chunked', LowerCase(Indy.Response.TransferEncoding)) = 0)
+  AND (ReceivedBytes < Indy.Response.ContentLength)
+  then raise EReadError.Create('Download incomplete: '+ IntToStr(ReceivedBytes)+ ' of '+ IntToStr(Indy.Response.ContentLength)+ ' bytes received');
+end;
+
+
+{ Streams URL to DestFile.
+  The bytes go to a temporary file in the same folder, which replaces DestFile only after the whole file arrived: a failed download leaves an older DestFile untouched and no partial file behind.
+  The temporary file has a random name (3F2504E0.part), because <DestFile>.part can be a file of the user (an unfinished download of another program) or of a second download to the same DestFile.
+  Never raises for a failed download or a file that cannot be written: returns FALSE and the reason in ErrorMsg. }
+function getToFile(Indy: TIdHTTP; CONST URL, DestFile: string; OUT ErrorMsg: string): Boolean;
+VAR
+  Stream: TFileStream;
+  FullName, PartFile: string;
+begin
+  Result:= FALSE;
+  ErrorMsg:= '';
+  FullName:= ExpandFileName(DestFile);      { Now, because the current folder can change during the download (a file dialog, for example) }
+  PartFile:= '';
+
+  TRY
+    { The RTL version: ExtractFilePath of LightCore.IO returns '' for a file name with an invalid character, which would put the temporary file in the current folder }
+    PartFile:= System.SysUtils.ExtractFilePath(FullName) + Copy(TGUID.NewGuid.ToString, 2, 8) + '.part';      { ToString starts with a brace, then 8 hexadecimal digits }
+    Stream:= TFileStream.Create(PartFile, fmCreate);
+    TRY
+      TRY
+        Indy.Get(URL, Stream);  // To return a string instead, use: Result := Indy.Get(URL);
+        checkResponse(Indy, Stream.Size);
+        Result:= TRUE;
+      EXCEPT
+        on E: Exception
+         DO ErrorMsg:= E.Message + ' (' + IntToStr(Indy.ResponseCode) + ')';
+      END;
+    FINALLY
+      FreeAndNil(Stream);
+    END;
+  EXCEPT
+    on E: Exception DO
+      begin
+        Result:= FALSE;
+        ErrorMsg:= 'Failed to create file: ' + E.Message;
+      end;
+  END;
+
+  { The stream is closed here: Windows cannot move an open file }
+  if Result AND NOT AtomicReplaceFile(PartFile, FullName) then
+    begin
+      Result:= FALSE;
+      ErrorMsg:= 'Cannot write file: ' + FullName;
+    end;
+
+  if NOT Result
+  then TryDeleteFile(PartFile);
+end;
+
 
 { Downloads a file from the internet using Indy with HTTPS/SSL support.
-  Streams directly to disk, suitable for files of any size.
+  Streams directly to disk (see getToFile), suitable for files of any size.
 
   Parameters:
     URL             - The URL to download from (supports HTTP and HTTPS)
@@ -86,7 +168,6 @@ USES
 function DownloadFile(CONST URL, Referer, DestinationFile: string; OUT ErrorMsg: String): Boolean;
 VAR
   Indy: TIDHTTP;
-  Stream: TFileStream;
   IDAntiFreeze: TIDAntiFreeze;
   IOHandler: TIdSSLIOHandlerSocketOpenSSL;
 begin
@@ -94,18 +175,18 @@ begin
   Assert(DestinationFile <> '', 'DownloadFile: DestinationFile is empty');
 
   ErrorMsg:= '';
-  { NIL-init + create inside TRY: TFileStream.Create (locked file/bad path) and TIdAntiFreeze.Create
-    (raises EIdException if the app already has an antifreeze - e.g. on reentrant call) would otherwise
-    leak the objects created before them. }
+  { NIL-init + create inside TRY: a constructor that raises would otherwise leak the objects created before it. }
   Indy:= NIL;
   IOHandler:= NIL;
   IDAntiFreeze:= NIL;
-  Stream:= NIL;
   TRY
     Indy:= TIDHTTP.Create(NIL);
     IOHandler:= TIdSSLIOHandlerSocketOpenSSL.Create(NIL);
-    IDAntiFreeze:= TIDAntiFreeze.Create(NIL);
-    Stream:= TFileStream.Create(DestinationFile, fmCreate);
+
+    { An application may have only one antifreeze: TIdAntiFreeze.Create raises EIdException if one exists already (on a form, or in an outer DownloadFile
+      when the user starts a second download). Indy then uses that one. In a worker thread Indy ignores the antifreeze (TIdAntiFreezeBase.ShouldUse). }
+    if InMainThread AND (GAntiFreeze = NIL)
+    then IDAntiFreeze:= TIDAntiFreeze.Create(NIL);
 
     IOHandler.MaxLineAction := maException;
     IOHandler.SSLOptions.SSLVersions := [sslvTLSv1, sslvTLSv1_1, sslvTLSv1_2];
@@ -123,18 +204,8 @@ begin
     then Indy.Request.Referer    := Referer;
     /// Indy.OnWork:= HttpWork;
 
-    TRY
-      Indy.Get(URL, Stream);
-      Result:= TRUE;
-    EXCEPT
-      On E: Exception DO
-        begin
-          Result:= FALSE;
-          ErrorMsg:= E.Message + ' (' + IntToStr(Indy.ResponseCode) + ')';
-        end;
-    END;
+    Result:= getToFile(Indy, URL, DestinationFile, ErrorMsg);
   FINALLY
-    FreeAndNil(Stream);
     FreeAndNil(IDAntiFreeze);
     FreeAndNil(IOHandler);
     FreeAndNil(Indy);
@@ -187,6 +258,7 @@ begin
     Stream:= TMemoryStream.Create;
     TRY
       Indy.Get(URL, Stream);
+      checkResponse(Indy, Stream.Size);
       Stream.SaveToFile(DestinationFile);
       Result:= TRUE;
     EXCEPT
@@ -282,26 +354,8 @@ end;
 
 
 procedure TSendThread.Execute;
-VAR
-  Stream: TFileStream;
 begin
-  ErrorMsg:= '';
-  TRY
-    Stream:= TFileStream.Create(DestFile, fmCreate);
-    TRY
-      TRY
-        Indy.Get(URL, Stream);  // To return a string instead, use: Result := Indy.Get(URL);
-      EXCEPT
-        on E: Exception
-         DO ErrorMsg:= E.Message + ' (' + IntToStr(Indy.ResponseCode) + ')';
-      END;
-    FINALLY
-      FreeAndNil(Stream);
-    END;
-  EXCEPT
-    on E: Exception
-     DO ErrorMsg:= 'Failed to create file: ' + E.Message;
-  END;
+  getToFile(Indy, URL, DestFile, ErrorMsg);
 end;
 
 
