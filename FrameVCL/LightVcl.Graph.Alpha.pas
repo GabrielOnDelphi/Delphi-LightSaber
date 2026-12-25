@@ -94,7 +94,7 @@ TYPE
     G: Byte;
     R: Byte;
   end;
-  TBGRArray = array[0..32767] of TBGR;
+  TBGRArray = array[0..MaxInt div SizeOf(TBGR)-1] of TBGR;   { The largest array the compiler accepts, so that range checking never refuses a column of a wide bitmap }
   pBGRArray = ^TBGRArray;
 
 
@@ -185,7 +185,7 @@ VAR
    Row, Col, DestCol, MaxWidth, MaxHeight, MaxCol: Integer;
    ScanLine2: pBGRArray;
    ScanlinesOut: array of pBGRArray;
-   PixelColor: TColor;
+   PixelColor, KeyColor: TColor;
 begin
  if MainBitmap = NIL
  then raise Exception.Create('TransparencyBlend: MainBitmap parameter cannot be nil');
@@ -201,6 +201,11 @@ begin
 
  if (x < 0) OR (y < 0)
  then raise Exception.Create('TransparencyBlend: x and y must be non-negative');
+
+ { A pixel is a plain $00BBGGRR. A system color (clBtnFace) is negative, and TBitmap.TransparentColor returns its color with $02 in the top byte }
+ if (TransparentColor = clNone) OR (TransparentColor = clDefault)
+ then KeyColor:= clNone   { These two are not colors (cut to 24 bits they become white and black). No pixel can have the value clNone, so nothing is transparent }
+ else KeyColor:= ColorToRGB(TransparentColor) AND $FFFFFF;
 
  MaxWidth := MainBitmap.Width;
  MaxHeight:= MainBitmap.Height;
@@ -233,7 +238,7 @@ begin
        { Build TColor from BGR scanline data - note: RGB() expects R,G,B order }
        PixelColor:= RGB(Scanline2[Col].R, Scanline2[Col].G, Scanline2[Col].B);
 
-       if PixelColor <> TransparentColor then
+       if PixelColor <> KeyColor then
         begin
          DestCol:= Col + x;
          ScanlinesOut[Row][DestCol]:= Scanline2[Col];
