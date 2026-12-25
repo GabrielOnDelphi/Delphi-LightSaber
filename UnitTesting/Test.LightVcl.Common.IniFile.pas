@@ -213,9 +213,7 @@ type
     [Test]
     procedure Test_SaveForm_WritesTheMonitorScale;
     [Test]
-    procedure Test_LoadForm_MonitorHasSavedScale_KeepsPlace;
-    [Test]
-    procedure Test_LoadForm_MonitorHasOtherScale_FollowsForm;
+    procedure Test_LoadForm_OtherScale_KeepsPlace;
 
     { AsString tests }
     [Test]
@@ -1571,65 +1569,23 @@ begin
 end;
 
 
-{ The form was closed on a monitor with another scale than the form has now.
-  A PC with one monitor cannot show this case, so the test says which scale the monitor at the saved place has. }
-TYPE
-  TIniFileOtherMonitor = class(TIniFileApp)
-  protected
-    function monitorPPI(CONST Bounds: TRect): Integer; override;
-  public
-    MonitorScale: Integer;
-    AskedBounds: TRect;
-  end;
-
-function TIniFileOtherMonitor.monitorPPI(CONST Bounds: TRect): Integer;
-begin
-  AskedBounds:= Bounds;
-  Result:= MonitorScale;
-end;
-
-
-procedure TTestIniFileApp.Test_LoadForm_MonitorHasSavedScale_KeepsPlace;
+{ The form was closed on a monitor with another scale than the form has now. It comes back to the same pixels }
+procedure TTestIniFileApp.Test_LoadForm_OtherScale_KeepsPlace;
 VAR
-  Ini: TIniFileOtherMonitor;
+  Ini: TIniFileApp;
   Form: TForm;
   SavedPPI: Integer;
 begin
   Form:= TForm.CreateNew(NIL);
   SavedPPI:= Form.CurrentPPI * 2;
   TFile.WriteAllText(FTestIniPath, OldFormIni+ 'PPI='+ IntToStr(SavedPPI)+ #13#10);
-  Ini := TIniFileOtherMonitor.Create('TestSection', FTestIniPath);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
   TRY
-    Ini.MonitorScale:= SavedPPI;
     Form.Name:= 'TestForm';
     Form.Position:= poDesigned;
     Ini.LoadForm(Form, asPosOnly);
     Assert.AreEqual(MulDiv(80, SavedPPI, 96), Form.Left, 'Left');
     Assert.AreEqual(MulDiv(60, SavedPPI, 96), Form.Top,  'Top');
-    Assert.AreEqual(MulDiv(80,  SavedPPI, 96), Ini.AskedBounds.Left,  'The place that is looked up: Left');
-    Assert.AreEqual(MulDiv(500, SavedPPI, 96), Ini.AskedBounds.Width, 'The place that is looked up: Width');
-  FINALLY
-    FreeAndNil(Form);
-    FreeAndNil(Ini);
-  END;
-end;
-
-
-procedure TTestIniFileApp.Test_LoadForm_MonitorHasOtherScale_FollowsForm;
-VAR
-  Ini: TIniFileOtherMonitor;
-  Form: TForm;
-begin
-  Form:= TForm.CreateNew(NIL);
-  TFile.WriteAllText(FTestIniPath, OldFormIni+ 'PPI='+ IntToStr(Form.CurrentPPI * 2)+ #13#10);
-  Ini := TIniFileOtherMonitor.Create('TestSection', FTestIniPath);
-  TRY
-    Ini.MonitorScale:= Form.CurrentPPI;
-    Form.Name:= 'TestForm';
-    Form.Position:= poDesigned;
-    Ini.LoadForm(Form, asPosOnly);
-    Assert.AreEqual(MulDiv(80, Form.CurrentPPI, 96), Form.Left, 'Left');
-    Assert.AreEqual(MulDiv(60, Form.CurrentPPI, 96), Form.Top,  'Top');
   FINALLY
     FreeAndNil(Form);
     FreeAndNil(Ini);

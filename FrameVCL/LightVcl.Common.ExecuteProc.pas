@@ -360,7 +360,7 @@ end;
      CmdLine    - Command to execute
      Output     - Callback procedure receiving output text as it becomes available.
                   May be called multiple times with chunks of output.
-                  A chunk never ends in the middle of a character. The text may be UTF-16 or OEM: see TConsoleDecoder in LightCore.SystemConsole.pas.
+                  The text must be in the OEM code page.
      AntiFreeze - If True, calls Application.ProcessMessages during wait loops.
                   WARNING: Use with caution as this can cause reentrancy issues.
      Hide       - If True, hides console window
@@ -397,14 +397,6 @@ VAR
   hReadStdout, hWriteStdout: THandle;
   WritableCmd: string;
   Bytes: TBytes;
-  Decoder: TConsoleDecoder;
-
-  procedure sendOutput(CONST Text: string);
-  begin
-    if Assigned(Output) AND (Text <> '')
-    then Output(Text);
-  end;
-
 begin
   if CmdLine = ''
   then raise Exception.Create('ExecuteAndGetOutDyn: CmdLine parameter cannot be empty');
@@ -418,7 +410,6 @@ begin
   UniqueString(WritableCmd);
 
   Win32Check(CreatePipe(hReadStdout, hWriteStdout, @InheritHandleSecurityAttributes, 0));
-  Decoder:= TConsoleDecoder.Create;
   TRY
     SI:= Default(TStartupInfo);
     SI.cb:= SizeOf(TStartupInfo);
@@ -452,18 +443,16 @@ begin
               if BytesRead = 0 then Break;
 
               SetLength(Bytes, BytesRead);
-              sendOutput(Decoder.Add(Bytes));
+              if Assigned(Output) then Output(OemToStr(Bytes));
             end;
 
           if WaitRes = WAIT_OBJECT_0 then Break;
         end;
-      sendOutput(Decoder.Finish);
     FINALLY
       CloseHandle(PI.hProcess);
       CloseHandle(PI.hThread);
     END;
   FINALLY
-    FreeAndNil(Decoder);
     CloseHandle(hReadStdout);
     CloseHandle(hWriteStdout);
   END;

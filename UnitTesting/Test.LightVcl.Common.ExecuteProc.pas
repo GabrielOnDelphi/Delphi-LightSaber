@@ -78,8 +78,6 @@ type
 
     [Test]
     procedure Test_ExecuteAndGetOutDyn_CallbackReceivesOutput;
-    [Test]
-    procedure Test_ExecuteAndGetOutDyn_Utf16Program;
   end;
 
 implementation
@@ -326,21 +324,6 @@ begin
 
   Assert.IsTrue(ReceivedOutput.Contains('TestOutput'),
     'Callback should receive echo output');
-end;
-
-
-{ cmd.exe /U writes UTF-16 without a byte order mark. The first command waits, so the text comes in more than one piece }
-procedure TTestExecuteProc.Test_ExecuteAndGetOutDyn_Utf16Program;
-VAR Received: string;
-begin
-  Received:= '';
-  ExecuteAndGetOutDyn('cmd.exe /U /C "echo Gr'#$00F6#$00DF'e&ping -n 2 127.0.0.1 >nul&echo '#$4E2D#$6587'"',
-    procedure(Text: string)
-    begin
-      Received:= Received + Text;
-    end,
-    FALSE, TRUE, 100);
-  Assert.AreEqual('Gr'#$00F6#$00DF'e'#13#10#$4E2D#$6587#13#10, Received, FALSE);
 end;
 
 
