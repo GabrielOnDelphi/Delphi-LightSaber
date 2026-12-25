@@ -39,9 +39,7 @@ requires
   vclie;
 
 contains
-  vcl.IdAntiFreeze,
   LightVcl.Internet.Common in 'LightVcl.Internet.Common.pas',
-  LightVcl.Internet.Download.Indy in 'LightVcl.Internet.Download.Indy.pas',
   LightVcl.Internet.Email in 'LightVcl.Internet.Email.pas',
   LightVcl.Internet.HTML in 'LightVcl.Internet.HTML.pas',
   ciUpdater in '..\ciUpdater.pas',

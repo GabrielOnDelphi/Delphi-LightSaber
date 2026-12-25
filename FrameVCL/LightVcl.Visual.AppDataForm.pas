@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.AppDataForm;
 
 {=============================================================================================================
-   2026.12.09
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Motivation - Where to initialize own code?
@@ -55,7 +55,7 @@
          Using SaveForm/LoadForm, a form can save its status (including checkboxes/radio buttons/etc on it) to disk on shutdown and resume exactly from where it left on application startup.
 
          LoadForm is automatically called by TAppData.CreateForm(). Therefore, you must create all your forms with this method.
-         The TLightForm.SaveForm is called automatically when the form closes.
+         The TLightForm.SaveForm is called automatically every time the form closes. A form that is only hidden on close can be shown and closed again: SaveForm then runs again, FormPreRelease does not.
 
          Override SaveForm/LoadForm if you want to do your own loading/saving (in this case, don't call inherited)!
 
@@ -91,6 +91,8 @@ TYPE
     FBorrowed: array of TBorrowedControl;   { Filled by BorrowControl, emptied by returnBorrowedControls. Notification drops an entry whose control or home is freed. }
     FCloseOnEscape: Boolean;
     FAutoSaveForm: TAutoState;
+    FPreReleaseRuns: Boolean;    { TRUE while FormPreRelease runs, until saveAtShutdown saves the form in the middle of it }
+    FPreReleaseDone: Boolean;    { TRUE once FormPreRelease and the SaveForm after it have worked. FFormSaved becomes FALSE again when the form is shown or closed again, this one never: a descendant counts on "once" }
     FPostInitDone: Boolean;      { RunPostInitialize must execute exactly once, no matter which of the two triggers arrives (the queued entry, or a legacy WM_POSTINIT posted by an application). }
     class VAR FQueryEndSessionDepth: Integer;   { Above 0 while a TLightForm answers WM_QUERYENDSESSION. One counter for all forms: an MDI main form calls the CloseQuery of each child from inside its own answer. }
     procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
@@ -98,15 +100,16 @@ TYPE
     procedure RunPostInitialize;
     procedure returnBorrowedControls;
   protected
-    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception) — prevents double-save on shutdown. FFormSaved is always FALSE while FormPreRelease runs, so it cannot gate one-time cleanup there: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. So an override of FormPreRelease only saves; it frees its objects in Destroy. }
+    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception). The next show or close of the form sets it back to FALSE, so the form is saved again; FormPreRelease does not run again then (FPreReleaseDone). FFormSaved is always FALSE while FormPreRelease runs, so it cannot gate one-time cleanup there: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. So an override of FormPreRelease only saves; it frees its objects in Destroy. }
     FSavingInProgress: Boolean; { TRUE while saveBeforeExit works — separate reentrancy guard so a second Close arriving while FormPreRelease/SaveForm pump messages (e.g. a confirmation dialog) cannot re-enter and run FormPreRelease twice. Cannot reuse FFormSaved for this: it must stay FALSE until FormPreRelease returns (see above). }
     FSaveFailed: Boolean;       { TRUE after FormPreRelease or SaveForm raised. The automatic calls (SaveAllForms, DoDestroy) then do not try again, so a save that keeps failing cannot raise inside a destructor. A close of the user (CloseQuery) clears it and tries again. }
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 
+    procedure DoShow; override;
+
     {$IFDEF AUTOPILOT}
     procedure CreateParams(VAR Params: TCreateParams); override;   // Autopilot builds only: bring the startup window up WITHOUT taking the keyboard focus. See the implementation.
-    procedure DoShow; override;
     procedure SetZOrder(TopMost: Boolean); override;   // Autopilot builds only: BringToFront must not activate while the startup gate is up
     procedure WMAutopilotUnGate(VAR Msg: TMessage); message WM_AUTOPILOT_UNGATE;
     {$ENDIF}
@@ -123,6 +126,7 @@ TYPE
     procedure SchedulePostInitialize;        // Queue FormPostInitialize to run once the message loop is pumping. Called by TAppData.CreateMainForm. See the implementation for why this is NOT a posted window message.
     procedure FormPostInitialize; virtual;   // Takes place after the form was fully created
     procedure FormPreRelease; virtual;       // Takes place before the form is destroyed. Called once, unless it or SaveForm raises: then the next close of the user calls it again. So an override only saves here and frees its objects in Destroy.
+    procedure saveAtShutdown;                // As saveBeforeExit, but also saves a form whose FormPreRelease still runs, for example while it shows a question. Called by TAppData.SaveAllForms.
     procedure saveBeforeExit;                // Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization (in Vcl.Forms' finalization).
 
     procedure LoadForm; virtual;
@@ -351,7 +355,14 @@ begin
 end;
 
 
-{ Safety net for a window still carrying the gate after startup is over - a form whose handle was made during startup but which is first shown much later.
+{$ENDIF}
+
+
+{ Two jobs.
+
+  A form that is only hidden on close (caHide) was saved by that close. Shown again, it can be moved and changed, so it must be saved once more.
+
+  AUTOPILOT builds only: safety net for a window still carrying the gate after startup is over - a form whose handle was made during startup but which is first shown much later.
   TfrmRamLog is exactly that: created by getGlobalLog, shown only when someone asks for the log.
 
   Silent while the gate is up: during startup the flag must stay, and UnGateStartupWindows is what lifts it.
@@ -360,13 +371,18 @@ procedure TLightForm.DoShow;
 begin
   inherited DoShow;
 
+  FFormSaved:= FALSE;
+
+  {$IFDEF AUTOPILOT}
   if HandleAllocated
   AND ((GetWindowLong(Handle, GWL_EXSTYLE) AND WS_EX_NOACTIVATE) <> 0)
   AND NOT StartupGateActive
   then PostMessage(Handle, WM_AUTOPILOT_UNGATE, 0, 0);
+  {$ENDIF}
 end;
 
 
+{$IFDEF AUTOPILOT}
 procedure TLightForm.WMAutopilotUnGate(var Msg: TMessage);
 begin
   { Clears the WHOLE gate, not just this window's own flag.
@@ -454,20 +470,28 @@ end;
   returns CloseQuery (TCustomForm.WMQueryEndSession in c:\Delphi\Delphi 13\source\vcl\Vcl.Forms.pas).
   The user, or another program, can still cancel the logoff after this question. So CloseQuery must not save while
   the counter is above 0: the form lives on after a canceled logoff, and FormPreRelease would have freed its objects.
-  The save comes with WM_ENDSESSION (WMEndSession below, and TAppData.mainWindowHook). }
+  The save comes with WM_ENDSESSION (WMEndSession below, and TAppData.mainWindowHook).
+  AppData.SessionEnding is set before OnCloseQuery runs, so the form can skip its question there. When this form refuses, the session does not end. }
 procedure TLightForm.WMQueryEndSession(var Msg: TWMQueryEndSession);
 begin
   Inc(FQueryEndSessionDepth);
+  if AppData <> NIL
+  then AppData.SessionEnding:= TRUE;
   TRY
     inherited;
   FINALLY
     Dec(FQueryEndSessionDepth);
+    if (Msg.Result = 0) AND (AppData <> NIL)
+    then AppData.SessionEnding:= FALSE;
   END;
 end;
 
 
 procedure TLightForm.WMEndSession(var Msg: TWMEndSession);
 begin
+  if AppData <> NIL
+  then AppData.SessionEnding:= Msg.EndSession;
+
   if Msg.EndSession then           { Only save when the session is really ending. On a canceled logoff (EndSession=FALSE) saveBeforeExit would set FFormSaved=TRUE and suppress the real save on the later close. }
     if AppData <> NIL
     then AppData.SaveAllForms      { All forms, not only this one: when the application window gets its WM_ENDSESSION, the VCL halts the program, and the forms that were not told yet never get the message }
@@ -577,12 +601,14 @@ begin
   AND (FQueryEndSessionDepth = 0) then  { Not while Windows only asks whether the session may end: see WMQueryEndSession }
    begin
     FSaveFailed:= FALSE;                { The user closes again after a failed save: try once more }
+    FFormSaved := FALSE;                { Closed before, and maybe changed since: save again. Not only in DoShow: a form that is minimized on close is not shown again }
     saveBeforeExit;
    end;
 end;
 
 
-{ This code saves the form ONLY once. A save that raised is tried again only by the next close of the user (FSaveFailed).
+{ Runs FormPreRelease and saves the form, once. Called again it saves only a form that was shown or closed after its last save, without FormPreRelease.
+  A save that raised is tried again only by the next close of the user (FSaveFailed).
 
   Tech details: It is enough to put SaveBeforeExit in these two places only: OnCloseQueryand & OnDestroy.
   Details: https://groups.google.com/forum/#!msg/borland.public.delphi.objectpascal/82AG0_kHonU/ft53lAjxWRMJ }
@@ -596,10 +622,19 @@ begin
     FSavingInProgress:= TRUE;
     try
       try
-        FormPreRelease;
+        if NOT FPreReleaseDone then
+         begin
+          FPreReleaseRuns:= TRUE;
+          try
+            FormPreRelease;
+          finally
+            FPreReleaseRuns:= FALSE;
+          end;
+         end;
 
         if AutoState > asNone  // Give the user the option not to save the form
         then SaveForm;
+        FPreReleaseDone:= TRUE; // Only here: when SaveForm raises, the next close of the user runs FormPreRelease again
         FFormSaved:= TRUE;      // Only here: after an exception the form is not saved, and the next close of the user saves it
       except
         FSaveFailed:= TRUE;
@@ -612,7 +647,23 @@ begin
 end;
 
 
-{ Called once, when FFormSaved = False. Called again, at the next close of the user, only after it or SaveForm raised (see saveBeforeExit) }
+{ Windows can end the session while FormPreRelease shows a question. When the application window is told first, TApplication.WndProc calls Halt,
+  so FormPreRelease never returns and saveBeforeExit never reaches SaveForm.
+  FormPreRelease must not start a second time inside itself, but the form can be saved at once.
+  When FormPreRelease does return, saveBeforeExit saves the form again, with its last values. }
+procedure TLightForm.saveAtShutdown;
+begin
+  if FPreReleaseRuns then
+    begin
+      FPreReleaseRuns:= FALSE;     { Every form that gets WM_ENDSESSION calls SaveAllForms: save here only once }
+      if AutoState > asNone
+      then SaveForm;
+    end
+  else saveBeforeExit;
+end;
+
+
+{ Called once, when FPreReleaseDone = False. Called again, at the next close of the user, only after it or SaveForm raised (see saveBeforeExit) }
 procedure TLightForm.FormPreRelease;
 begin
   // A descendant saves its own data here. Not guaranteed once: after a failed SaveForm the next close runs it again, so free objects in Destroy, not here.

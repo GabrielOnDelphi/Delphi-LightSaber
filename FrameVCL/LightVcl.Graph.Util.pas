@@ -2,7 +2,7 @@
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.06.10
+   2026.12.25
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
@@ -753,114 +753,6 @@ function GetAverageColorPf8(Bmp: TBitmap): Byte;
 begin
  Result:= LightVcl.Graph.UtilGray.GetAverageColorPf8(Bmp);
 end;
-
-
-
-{$IFDEF CPUx86}
-{ Optimized x86 assembly version of GetAverageColor.
-  Processes 4 pixels per loop iteration for better performance.
-  WARNING: This function has limited testing - use GetAverageColor for production.
-  Source: http://www.delphigroups.info/2/fd/205241.html }
-function GetAverageColor_asm(Bmp: TBitmap): TColor;
-var
-  Y, W: Integer;
-  P: PRGBTriple;
-  r, g, b: Integer;
-  PixelCount: Integer;
-begin
- Assert(Bmp <> NIL, 'GetAverageColor_asm: Bitmap cannot be nil');
- bmp.pixelformat := pf24bit;
-
- { Handle empty bitmap }
- if (Bmp.Width = 0) OR (Bmp.Height = 0)
- then EXIT(0);
-
- r := 0;
- g := 0;
- b := 0;
- W := Bmp.Width;
- for y := 0 to Bmp.Height-1 do
-  begin
-   P := Bmp.ScanLine[y];
-   asm
-     mov     ecx, W
-     and     ecx, ecx
-     jz      @end
-     push    ebx
-     push    esi
-     push    edi
-
-     mov     edi, ecx
-
-     mov     ebx, b
-     mov     ecx, g
-     mov     edx, r
-
-     mov     esi, P
-
-   @Next:
-     movzx   eax, BYTE PTR [esi]
-     add     ebx, eax
-     movzx   eax, BYTE PTR [esi]+1
-     add     ecx, eax
-     movzx   eax, BYTE PTR [esi]+2
-     add     edx, eax
-
-     dec     edi
-     jz      @finis
-
-     movzx   eax, BYTE PTR [esi]+3
-     add     ebx, eax
-     movzx   eax, BYTE PTR [esi]+4
-     add     ecx, eax
-     movzx   eax, BYTE PTR [esi]+5
-     add     edx, eax
-
-     dec     edi
-     jz      @finis
-
-     movzx   eax, BYTE PTR [esi]+6
-     add     ebx, eax
-     movzx   eax, BYTE PTR [esi]+7
-     add     ecx, eax
-     movzx   eax, BYTE PTR [esi]+8
-     add     edx, eax
-
-     dec     edi
-     jz      @finis
-
-     movzx   eax, BYTE PTR [esi]+9
-     add     ebx, eax
-     movzx   eax, BYTE PTR [esi]+10
-     add     ecx, eax
-     movzx   eax, BYTE PTR [esi]+11
-     add     edx, eax
-
-     add     esi, TYPE TRGBTriple * 4
-     dec     edi
-     jnz     @Next
-
-   @finis:
-     mov     b, ebx
-     mov     g, ecx
-     mov     r, edx
-
-     pop     edi
-     pop     esi
-     pop     ebx
-   @end:
-  end;
- end;
-
- { Calculate the average and return the result }
- PixelCount:= Bmp.Height * Bmp.Width;
- r := r div PixelCount;
- g := g div PixelCount;
- b := b div PixelCount;
- Result:= WinApi.Windows.RGB(r, g, b);
-end;
-{$ENDIF}
-
 
 
 

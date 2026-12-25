@@ -1,7 +1,7 @@
 UNIT LightVcl.Graph.FX.Rotate;
 
 {=============================================================================================================
-   2026.12.24
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Rotate an image at a specified angle.
@@ -166,7 +166,6 @@ begin
  TRY
    Turned.PixelFormat:= BMP.PixelFormat;                           { Before SetSize: a bitmap without a format is not a DIB }
    Turned.SetSize(H, W);
-   Turned.AlphaFormat:= BMP.AlphaFormat;                           { Before the copy: TBitmap.SetAlphaFormat multiplies the pixels with their alpha }
 
    { TBitmap always stores the last row first (TBitmap.GetScanLine), so the next row is at a lower address }
    SrcTop:= BMP.ScanLine[0];
@@ -213,12 +212,7 @@ begin
      Inc(TileY, TileSize);
     end;
 
-   { Assign takes these from Turned too, and BMP must keep its own.
-     With tmAuto, TransparentColor is read from the canvas, and a new bitmap has tmAuto already }
-   if BMP.TransparentMode = tmFixed
-   then Turned.TransparentColor:= BMP.TransparentColor AND $FFFFFF; { TBitmap.GetTransparentColor adds $02000000 }
-   Turned.Transparent:= BMP.Transparent;
-   BMP.Assign(Turned);                                            { No copy: both share one picture, and Turned is freed now }
+   BMP.Handle:= Turned.ReleaseHandle;                              { Not Assign: it also overwrites Transparent, TransparentColor and AlphaFormat of BMP }
  FINALLY
    FreeAndNil(Turned);
  END;

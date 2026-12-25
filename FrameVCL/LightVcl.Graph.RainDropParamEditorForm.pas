@@ -1,7 +1,7 @@
 UNIT LightVcl.Graph.RainDropParamEditorForm;
 
 {=============================================================================================================
-   2026.11.22
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Editor dialog for RainDrop animation parameters.
@@ -84,7 +84,7 @@ TYPE
 IMPLEMENTATION {$R *.dfm}
 
 USES
-  LightVcl.Common.Translate, LightVcl.Graph.ResizeWinBlt;
+  LightVcl.Common.Translate, LightVcl.Common.VclUtils, LightVcl.Graph.ResizeWinBlt;
 
 
 
@@ -215,23 +215,16 @@ begin
 end;
 
 
-{ TSpinEdit applies MinValue and MaxValue only when it loses the focus. A typed number arrives here before that: on each key press, and when Enter closes the form }
-function limitedValue(Spin: TSpinEdit): Integer;
-begin
-  Result:= EnsureRange(Spin.Value, Spin.MinValue, Spin.MaxValue);
-end;
-
-
 procedure TfrmRainEditor.ObjectFromGUI;
 begin
   Params.AdvancedMode    := grpAdvanced.Visible;
-  Params.TargetFPS       := limitedValue(spnTargetFPS);
+  Params.TargetFPS       := ValueInLimits(spnTargetFPS);
   Params.WaveAplitude    := trkWaveAmp.Position;
   Params.WaveTravelDist  := trkTravelDist.Position;
   Params.DropInterval    := trkDropInterv.Position;
   Params.Damping         := trkDamping.Position;
   Params.MouseDrops      := chkMouseDrops.Checked;
-  Params.MouseDropInterv := limitedValue(spnMouseInterv);
+  Params.MouseDropInterv := ValueInLimits(spnMouseInterv);
 end;
 
 

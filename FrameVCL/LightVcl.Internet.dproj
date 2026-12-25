@@ -101,7 +101,6 @@
         <DCCReference Include="IndyProtocols.dcp"/>
         <DCCReference Include="vclie.dcp"/>
         <DCCReference Include="LightVcl.Internet.Common.pas"/>
-        <DCCReference Include="LightVcl.Internet.Download.Indy.pas"/>
         <DCCReference Include="LightVcl.Internet.Email.pas"/>
         <DCCReference Include="LightVcl.Internet.HTML.pas"/>
         <DCCReference Include="..\ciUpdater.pas"/>

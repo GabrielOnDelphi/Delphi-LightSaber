@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.AppData;
 
 {=============================================================================================================
-   2026.12.03
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    FEATURES
@@ -126,7 +126,7 @@ INTERFACE
 USES
   Winapi.Windows, Winapi.Messages, Winapi.ShellAPI,
   System.Win.Registry, System.SysUtils, System.Classes, System.IOUtils, System.UITypes, System.Types,
-  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.Consts,
+  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs,
   LightCore.AppData, LightVcl.Visual.LogForm, LightVcl.Common.Translate;
 
 
@@ -250,7 +250,7 @@ VAR
 IMPLEMENTATION
 
 USES
-  LightCore.IO,
+  LightVcl.Common.IO, LightCore.IO,
   LightCore.WinVersion, LightCore.ExeVersion, LightVcl.Common.CenterControl, LightVcl.Visual.AppDataForm, LightCore.Win.Registry;
 
 
@@ -1136,7 +1136,7 @@ end;
    Example: PromptToSaveFile(s, LightCore.IO.JPGFtl, 'txt');
 
    Note:
-      These functions are also duplicated in LightVcl.Common.IO.pas.
+      LightVcl.Common.IO.pas has functions with the same names.
       The difference is that there, those functions cannot read/write the LastUsedFolder var so the app cannot remmeber last use folder.
 
    Note:
@@ -1167,10 +1167,9 @@ end;
 
 
 { Shows a file open/save dialog and returns the selected filename.
-  Based on Vcl.Dialogs.PromptForFileName with these enhancements:
+  The same as PromptForFileName in LightVcl.Common.IO.pas, but:
   - Remembers last used folder in LastUsedFolder property
   - Opens in LastUsedFolder when no InitialDir is specified
-  - Always enables sizing and hidden files
 
   Parameters:
     FileName   - Input: initial filename; Output: selected filename
@@ -1182,52 +1181,16 @@ end;
 
   Returns TRUE if user selected a file, FALSE if cancelled. }
 Function TAppData.PromptForFileName(VAR FileName: string; SaveDialog: Boolean; CONST Filter: string = ''; CONST DefaultExt: string= ''; CONST Title: string= ''; CONST InitialDir: string = ''): Boolean;
-VAR
-  Dialog: TOpenDialog;
-  IsFolderName: Boolean;
+VAR StartDir: string;
 begin
-  if SaveDialog
-  then Dialog := TSaveDialog.Create(NIL)
-  else Dialog := TOpenDialog.Create(NIL);
-  TRY
-    { Options }
-    Dialog.Options := Dialog.Options + [ofEnableSizing, ofForceShowHidden];
-    if SaveDialog
-    then Dialog.Options := Dialog.Options + [ofOverwritePrompt]
-    else Dialog.Options := Dialog.Options + [ofFileMustExist];
+  StartDir:= InitialDir;
+  if (StartDir = '')
+  AND ((FileName = '') OR (NOT IsFolder(FileName) AND (ExtractFileName(FileName) <> '')))   { When FileName is a folder, the dialog starts in that folder }
+  then StartDir:= LastUsedFolder;                                                           { My Documents when never set (getLastUsedFolder) }
 
-    Dialog.Title := Title;
-    Dialog.DefaultExt := DefaultExt;
-
-    if Filter = ''
-    then Dialog.Filter := Vcl.Consts.sDefaultFilter
-    else Dialog.Filter := Filter;
-
-    { A folder goes into InitialDir, never into Dialog.FileName: the classic dialog refuses a file name that ends in a backslash and shows nothing, which looks like Cancel.
-      Details: PromptForFileName in LightVcl.Common.IO.pas }
-    IsFolderName:= (FileName <> '') AND (IsFolder(FileName) OR (ExtractFileName(FileName) = ''));
-
-    if InitialDir <> ''
-    then Dialog.InitialDir:= InitialDir
-    else
-      if IsFolderName
-      then Dialog.InitialDir:= FileName
-      else Dialog.InitialDir:= Self.LastUsedFolder;  // Falls back to My Documents when never set (getLastUsedFolder)
-
-    if NOT IsFolderName
-    then Dialog.FileName := FileName;
-
-    Result := Dialog.Execute;
-
-    if Result then
-      begin
-        FileName:= Dialog.FileName;
-        // Remember last used folder
-        Self.LastUsedFolder:= ExtractFilePath(FileName);
-      end;
-  FINALLY
-    FreeAndNil(Dialog);
-  END;
+  Result:= LightVcl.Common.IO.PromptForFileName(FileName, SaveDialog, Filter, DefaultExt, Title, StartDir);
+  if Result
+  then LastUsedFolder:= ExtractFilePath(FileName);
 end;
 
 

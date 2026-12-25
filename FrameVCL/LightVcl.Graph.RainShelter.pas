@@ -1,7 +1,7 @@
 UNIT LightVcl.Graph.RainShelter;
 
 {=============================================================================================================
-   2026.12.22
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Reads/writes files in RainDrop format (own binary format).
@@ -9,7 +9,7 @@ UNIT LightVcl.Graph.RainShelter;
     * The original image as a JPG stream
     * A 2D array of bits (TPixelMap) - True bits correspond to pink pixels where water drops appear.
 
-  LoadFromFile also reads the older formats, which have the signature 'Shelter' (see loadOldFormat and loadLisaShelter).
+  LoadFromFile also reads the older formats, which have the signature 'Shelter' (see loadShelterFormat).
   SaveToFile always writes the current one.
 
   The animation is done by pluginRainDrop.pas
@@ -37,9 +37,7 @@ TYPE
      CONST ClassSignature = 'TRainShelter';
      procedure Clear;
      procedure loadPicture(Stream: TLightStream; w, h: Integer);
-     function  loadOldFormat(Stream: TLightStream): Boolean;
-     function  loadLisaShelter(Stream: TLightStream): Boolean;
-     procedure useOldParams(CONST OldParams: array of Integer);
+     function  loadShelterFormat(Stream: TLightStream): Boolean;
    public
      OrigImage : TBitmap;
      FileName  : string;
@@ -216,81 +214,36 @@ begin
 end;
 
 
-{ The five parameters of the older formats: Damping, TargetFPS, WaveAplitude, WaveTravelDist, DropInterval.
-  The parameters that those formats do not have get their defaults. }
-procedure TRainShelter.useOldParams(CONST OldParams: array of Integer);
-begin
- Params.Reset;
- Params.Damping       := EnsureRange(OldParams[0], 1, 99);     { The same limits as in RRaindropParams.Load }
- Params.TargetFPS     := EnsureRange(OldParams[1], 1, 100);
- Params.WaveAplitude  := OldParams[2];
- Params.WaveTravelDist:= OldParams[3];
- Params.DropInterval  := OldParams[4];
-end;
-
-
-{ The old format: 'Shelter', version (Word), width, height (Cardinal), 1024 bytes, then as in loadPicture. Two variants:
-    * the oldest files begin with 'Shelter' itself, and the 1024 bytes are all zero: no animation parameters, so the defaults count;
-    * later files begin with the length of 'Shelter' (Cardinal), and the 1024 bytes begin with five parameters.
-  Returns FALSE when the file is not in this format; the stream is then back at its start. }
-function TRainShelter.loadOldFormat(Stream: TLightStream): Boolean;
-CONST
-   OldSignature = 'Shelter';
-   OldVersion   = 1;
-   OldPadding   = 1024;
-VAR
-   w, h: Integer;
-   OldParams: array[0..4] of Integer;   { See useOldParams }
-begin
- if Stream.Size < SizeOf(Cardinal)+ Length(OldSignature)+ SizeOf(Word) then EXIT(FALSE);
-
- if Stream.ReadInteger <> Length(OldSignature)
- then Stream.Position:= 0;
- Result:= (Stream.ReadCharsA(Length(OldSignature)) = OldSignature)
-      AND (Stream.ReadWord = OldVersion);
- if NOT Result then
-  begin
-   Stream.Position:= 0;
-   EXIT;
-  end;
-
- w:= Stream.ReadCardinal;
- h:= Stream.ReadCardinal;
-
- Stream.ReadBuffer(OldParams, SizeOf(OldParams));
- Stream.ReadPadding0(OldPadding- SizeOf(OldParams));
- if OldParams[1] > 0                    { A frame rate of 0 = the file holds no parameters }
- then useOldParams(OldParams)
- else Params.Reset;
-
- loadPicture(Stream, w, h);
-end;
-
-
-{ The format between loadOldFormat and the current one: the header of TLightStream.WriteHeader ('LiSa', the length of 'Shelter' as Cardinal, 'Shelter',
-  version as Word), width, height (Cardinal), five parameters, 64 bytes of validated padding, another 64 bytes of it, then as in loadPicture.
-  The programs wrote version 1 first and version 3 later, with the same layout.
+{ The formats before the current one: 'Shelter', version (Word), width, height (Cardinal), five parameters, padding, then as in loadPicture. Three variants:
+    * the oldest files begin with 'Shelter' itself. Their parameters are all zero, so the defaults count;
+    * later files begin with the length of 'Shelter' (Cardinal);
+    * the last ones have 'LiSa' before that length (the header of TLightStream.WriteHeader), version 1 or 3, and validated padding.
   The header is read here by hand, because TLightStream.ReadHeader writes an error into the log for each file that has another signature.
-  Returns FALSE when the file is not in this format; the stream is then back at its start. }
-function TRainShelter.loadLisaShelter(Stream: TLightStream): Boolean;
+  Returns FALSE when the file is in none of these formats; the stream is then back at its start. }
+function TRainShelter.loadShelterFormat(Stream: TLightStream): Boolean;
 CONST
    Magic        = 'LiSa';
    OldSignature = 'Shelter';
    PaddingSize  = 64;
 VAR
    w, h: Integer;
+   HasMagic: Boolean;
    Version: Word;
-   OldParams: array[0..4] of Integer;   { See useOldParams }
+   OldParams: array[0..4] of Integer;   { Damping, TargetFPS, WaveAplitude, WaveTravelDist, DropInterval }
 begin
  if Stream.Size < Length(Magic)+ SizeOf(Cardinal)+ Length(OldSignature)+ SizeOf(Word) then EXIT(FALSE);
 
- Result:= (Stream.ReadCharsA(Length(Magic)) = Magic)
-      AND (Stream.ReadInteger = Length(OldSignature))
-      AND (Stream.ReadCharsA(Length(OldSignature)) = OldSignature);
+ HasMagic:= Stream.ReadCharsA(Length(Magic)) = Magic;
+ if NOT HasMagic
+ then Stream.Position:= 0;
+ if Stream.ReadInteger <> Length(OldSignature)
+ then Stream.Position:= 0;
+
+ Result:= Stream.ReadCharsA(Length(OldSignature)) = OldSignature;
  if Result then
   begin
    Version:= Stream.ReadWord;
-   Result:= (Version = 1) OR (Version = 3);
+   Result:= (Version = 1) OR (HasMagic AND (Version = 3));
   end;
  if NOT Result then
   begin
@@ -302,9 +255,23 @@ begin
  h:= Stream.ReadCardinal;
 
  Stream.ReadBuffer(OldParams, SizeOf(OldParams));
- Stream.ReadPaddingValidation(PaddingSize);
- Stream.ReadPaddingValidation(PaddingSize);
- useOldParams(OldParams);
+ if HasMagic then
+  begin
+   Stream.ReadPaddingValidation(PaddingSize);
+   Stream.ReadPaddingValidation(PaddingSize);
+  end
+ else
+   Stream.ReadPadding0(1024- SizeOf(OldParams));
+
+ Params.Reset;                                                  { For the parameters that these formats do not have }
+ if HasMagic OR (OldParams[1] > 0) then                         { Without 'LiSa', a frame rate of 0 = the file holds no parameters }
+  begin
+   Params.Damping       := EnsureRange(OldParams[0], 1, 99);    { The same limits as in RRaindropParams.Load }
+   Params.TargetFPS     := EnsureRange(OldParams[1], 1, 100);
+   Params.WaveAplitude  := OldParams[2];
+   Params.WaveTravelDist:= OldParams[3];
+   Params.DropInterval  := OldParams[4];
+  end;
 
  loadPicture(Stream, w, h);
 end;
@@ -325,8 +292,7 @@ begin
 
  Stream:= TLightStream.CreateRead(FileName);
  TRY
-   if loadOldFormat(Stream)
-   OR loadLisaShelter(Stream) then EXIT(TRUE);
+   if loadShelterFormat(Stream) then EXIT(TRUE);
 
    if Stream.ReadHeader(ClassSignature, CurrVersion) then
      begin
