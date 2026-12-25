@@ -190,6 +190,7 @@
         <DCCReference Include="FormSystemReport.pas"/>
         <DCCReference Include="LightFmx.Common.SysTray.pas"/>
         <DCCReference Include="LightFmx.Common.DialogsBlocking.pas"/>
+        <DCCReference Include="LightFmx.Visual.CheckBox.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

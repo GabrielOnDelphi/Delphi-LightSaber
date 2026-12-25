@@ -22,15 +22,15 @@ USES
   System.Classes, System.SysUtils, System.Types, System.UITypes, System.Rtti,
   FMX.Grid.Style, FMX.Grid, FMX.Types, FMX.Controls, FMX.Forms, FMX.Layouts, FMX.Menus,
   FMX.ScrollBox, FMX.StdCtrls, FMX.Controls.Presentation, FMX.Presentation.Factory,
-  LightFmx.Common.AppData.Form, LightFMX.Common.LogFilter, LightFMX.Common.LogViewer,
+  LightFmx.Common.AppData.Form, LightFMX.Common.LogFilter, LightFMX.Common.LogViewer, LightFmx.Visual.CheckBox,
   LightCore.AppData, LightCore.LogRam;
 
 TYPE
   TfrmRamLog = class(TLightForm)
     btnClear       : TButton;
-    chkLogOnError  : TCheckBox;
-    chkScrollDown  : TCheckBox;
-    chkShowTime    : TCheckBox;
+    chkLogOnError  : TLightCheckBox;
+    chkScrollDown  : TLightCheckBox;
+    chkShowTime    : TLightCheckBox;
     Container      : TLayout;
     LogViewer      : TLogViewer;
     mnuCopy        : TMenuItem;
@@ -38,7 +38,7 @@ TYPE
     mnuCopyFiltered: TMenuItem;
     mnuCopySelected: TMenuItem;
     pnlBottom      : TPanel;
-    chkShowDate    : TCheckBox;
+    chkShowDate    : TLightCheckBox;
     LogFilter      : TLogVerbFilter;
     btnReport: TButton;
     procedure btnClearClick       (Sender: TObject);

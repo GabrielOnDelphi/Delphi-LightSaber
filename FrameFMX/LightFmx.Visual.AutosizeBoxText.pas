@@ -51,7 +51,7 @@ begin
   FTextLabel.WordWrap:= TRUE;
   FTextLabel.HitTest := FALSE;
   FTextLabel.Stored  := FALSE;  // Prevents Form Designer from serializing this internal component. Without this, loading a form would create duplicate labels (one from FMX, one from constructor).
-  FTextLabel.TextSettings.Font.Size:= 20;
+  FTextLabel.StyledSettings:= FTextLabel.StyledSettings - [TStyledSetting.FontColor];  // The skin colours the text as long as FontColor is in StyledSettings, and our FontColor is ignored
   ApplyTextColor;
 
   // Set initial demo text directly. Do NOT call SetText here to avoid premature UpdateSize.

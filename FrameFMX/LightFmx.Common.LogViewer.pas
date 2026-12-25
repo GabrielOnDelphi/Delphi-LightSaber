@@ -87,6 +87,7 @@ TYPE
     procedure RemoveAllColumns;
    protected
      procedure Resize; override;
+     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
      procedure setUpRows;
      function DefinePresentationName: string; override;
    public
@@ -705,6 +706,18 @@ end;
 procedure TLogViewer.RegisterVerbFilter(TrackBar: TFmxObject);
 begin
   FVerbTrackBar:= TrackBar as TLogVerbFilter;
+  if FVerbTrackBar <> NIL
+  then TComponent(FVerbTrackBar).FreeNotification(Self);   { For a filter that has another owner. See Notification. The cast: the FreeNotification of TFmxObject is another routine }
+end;
+
+
+{ The filter can be freed before the viewer, for example when the programmer deletes it in the form designer }
+procedure TLogViewer.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if (Operation = opRemove)
+  AND (AComponent = FVerbTrackBar)
+  then FVerbTrackBar:= NIL;
 end;
 
 

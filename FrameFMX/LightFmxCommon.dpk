@@ -51,7 +51,8 @@ contains
   LightFmx.Common.LogForm in 'LightFmx.Common.LogForm.pas',
   FormSystemReport in 'FormSystemReport.pas',
   LightFmx.Common.SysTray in 'LightFmx.Common.SysTray.pas',
-  LightFmx.Common.DialogsBlocking in 'LightFmx.Common.DialogsBlocking.pas';
+  LightFmx.Common.DialogsBlocking in 'LightFmx.Common.DialogsBlocking.pas',
+  LightFmx.Visual.CheckBox in 'LightFmx.Visual.CheckBox.pas';
 
 end.
 

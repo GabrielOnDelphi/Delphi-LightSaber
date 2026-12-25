@@ -36,6 +36,8 @@ TYPE
      procedure setVerbosity   (Value: TLogVerbLvl);
      procedure setLog         (Value: TLogViewer);
      procedure setShowDebugMsg(Value: Boolean);
+   protected
+     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
    public
      constructor Create(AOwner: TComponent); override;
      procedure TrackBarChange(Sender: TObject);
@@ -135,6 +137,7 @@ begin
   FLog:= Value;
   if FLog <> NIL then
   begin
+    TComponent(FLog).FreeNotification(Self);   { For a Log that has another owner. See Notification. The cast: the FreeNotification of TFmxObject is another routine }
     Verbosity:= FLog.Verbosity;         { Sync trackbar to current Log verbosity }
     FLog.RegisterVerbFilter(Self);      { Register for bidirectional updates }
 
@@ -143,6 +146,16 @@ begin
       is suppressed by csLoading anyway), leaving the construction-time label text. }
     VerboLabel.Text:= 'Verbosity: ' + Verbosity2String(Verbosity);
   end;
+end;
+
+
+{ The Log can be freed before the filter, for example when the programmer deletes it in the form designer }
+procedure TLogVerbFilter.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if (Operation = opRemove)
+  AND (AComponent = FLog)
+  then FLog:= NIL;
 end;
 
 

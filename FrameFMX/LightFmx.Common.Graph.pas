@@ -112,29 +112,6 @@ begin
 end;
 
 
-{ NOT TESTED! Internal helper - not exported.
-  Loads a thumbnail using hardware-efficient scaling.
-  Returns nil if file doesn't exist or loading fails.
-  Caller is responsible for freeing the returned bitmap. }
-function LoadThumbnail(const FileName: string; TargetWidth, TargetHeight: Single): TBitmap;
-begin
-  Result:= NIL;   // Must init before the TRY: if TBitmap.Create itself raised, the EXCEPT branch would FreeAndNil an uninitialized Result
-  if NOT FileExists(FileName) then EXIT;
-
-  try
-    Result:= TBitmap.Create;
-    { LoadThumbnailFromFile uses nearest power-of-2 downsampling for efficiency }
-    Result.LoadThumbnailFromFile(FileName, TargetWidth, TargetHeight);
-  except
-    on E: Exception do
-    begin
-      TAppDataCore.LogError('LoadThumbnail failed: ' + E.Message);
-      FreeAndNil(Result);
-    end;
-  end;
-end;
-
-
 { Gets image dimensions without fully decoding the image (fast).
   Uses TBitmapCodecManager with fallback to full load if that fails.
   Returns 0,0 if file doesn't exist or cannot be read.

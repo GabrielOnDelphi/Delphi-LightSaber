@@ -25,7 +25,7 @@ object frmRamLog: TfrmRamLog
       Size.Height = 31.000000000000000000
       Size.PlatformDefault = False
       TabOrder = 1
-      object chkLogOnError: TCheckBox
+      object chkLogOnError: TLightCheckBox
         Align = Left
         Hint = 'Show this Log window when it displays error or warning messages.'
         IsChecked = True
@@ -41,6 +41,7 @@ object frmRamLog: TfrmRamLog
         TabOrder = 1
         Text = 'Show log on error'
         OnChange = chkLogOnErrorChange
+        AutoSize = True
       end
       object btnClear: TButton
         Align = Right
@@ -58,7 +59,7 @@ object frmRamLog: TfrmRamLog
         Text = 'Clear'
         OnClick = btnClearClick
       end
-      object chkShowTime: TCheckBox
+      object chkShowTime: TLightCheckBox
         Align = Left
         Margins.Left = 3.000000000000000000
         Margins.Top = 3.000000000000000000
@@ -72,8 +73,9 @@ object frmRamLog: TfrmRamLog
         TabOrder = 4
         Text = 'Show time'
         OnChange = chkShowTimeChange
+        AutoSize = True
       end
-      object chkScrollDown: TCheckBox
+      object chkScrollDown: TLightCheckBox
         Align = Left
         Hint = 'This will take a tiny bit more CPU if you have lots of messages.'
         IsChecked = True
@@ -84,8 +86,9 @@ object frmRamLog: TfrmRamLog
         TabOrder = 6
         Text = 'Scroll down'
         OnChange = chkScrollDownChange
+        AutoSize = True
       end
-      object chkShowDate: TCheckBox
+      object chkShowDate: TLightCheckBox
         Align = Left
         Margins.Left = 3.000000000000000000
         Margins.Top = 3.000000000000000000
@@ -99,6 +102,7 @@ object frmRamLog: TfrmRamLog
         TabOrder = 5
         Text = 'Show date'
         OnChange = chkShowDateChange
+        AutoSize = True
       end
       object LogFilter: TLogVerbFilter
         Align = Right
