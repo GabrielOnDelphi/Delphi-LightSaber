@@ -27,7 +27,6 @@ TYPE
      FLog    : TRichLog;
      VerboLabel: TLabel;
      FTrackBar: TTrackBar;
-     Initialized : Boolean;           { TRUE after the first window: only that window sets the starting position of the slider }
      FVerbChanged: TNotifyEvent;
      function  getVerbosity: TLogVerb;
      procedure setVerbosity(Value: TLogVerb);
@@ -84,29 +83,22 @@ begin
  TrackBar.Parent:= Self;
  TrackBar.Min        := 0;
  TrackBar.Max        := Ord(lvrErrors);                        { About enumerations: http://www.delphipages.com/forum/showthread.php?t=58129 }
+ TrackBar.Position   := Ord(DefaultVerbosity);                { Here, not in CreateWnd: the DFM, LoadForm (INI file) and the program can set the level before the window exists, and CreateWnd would overwrite it }
  TrackBar.Hint       := 'Hide all messages below this level';
  TrackBar.Align      := alRight;
  TrackBar.Name       := 'VerbosityTrackbar';                  { This control MUST have a name so I can save it to INI file }
- TrackBar.OnChange   := TrackBarChange;                       { Last: the Min and Max writes above may move Position, and that fires OnChange }
+ TrackBar.OnChange   := TrackBarChange;                       { Last: the Position write above fires OnChange }
 end;
 
 
 //CreateWnd can be called more than once: http://docs.embarcadero.com/products/rad_studio/delphiAndcpp2009/HelpUpdate2/EN/html/delphivclwin32/Controls_TWinControl_CreateWnd.html
 procedure TRichLogTrckbr.CreateWnd;
-VAR FirstWnd: Boolean;
 begin
  inherited CreateWnd;
-
- FirstWnd:= NOT Initialized;
- Initialized:= TRUE;
-
- { Finally set the verbosity. Only on the first window: a window created again (RecreateWnd) keeps the level the user chose (test: TestRecreateWnd_KeepsLevel) }
- if FirstWnd
- then TrackBar.Position:= Ord(DefaultVerbosity);              { I need this to synchroniz Log's and track's verbosity. Cannot be moved to CreateWnd if I use LoadForm(). Must be after TrackBar.OnChange:= TrackBarChange }
-
  ControlState:= ControlState- [csCreating];
 
- { TrackBarChange skips the log while csCreating is set, and a log attached before the window got the position of the slider without a window (0 = lvrVerbose) }
+ { TrackBarChange does nothing while csCreating is set, so a level set before the window (DFM, LoadForm, code) reaches the label and the log here }
+ VerboLabel.Caption:= 'Log verbosity: '+ Verbosity2String(Verbosity);
  if FLog <> NIL
  then FLog.Verbosity:= Verbosity;
 end;

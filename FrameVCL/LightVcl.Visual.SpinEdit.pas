@@ -35,6 +35,8 @@ TYPE
     FSpin: TCubicSpinEdit;
     FLabelFront: TLabel;
     FLabelEnd: TLabel;
+    FAskedHeight: Integer;     { The height that the DFM or the program asked for. The panel is taller while the font of the spin edit needs more }
+    FGrowing: Boolean;         { AlignControls makes the panel taller now: not a height that somebody asked for }
     function  getValue: Integer;
     procedure setValue   (const Value: Integer);
     procedure setCaption1(const Value: string);
@@ -44,12 +46,14 @@ TYPE
     procedure SetWidth;
   protected
     procedure AlignControls(AControl: TControl; var Rect: TRect); override;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
     procedure CreateWnd; override;
     procedure CreateWindowHandle(const Params: TCreateParams); override;
     procedure SetParent(aParent: TWinControl); override;     { SetParent is called during construction AND also during destruction with aParent=nil }
   public
     constructor Create(aOwner: TComponent); override;
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
   published
     property Spin: TCubicSpinEdit read FSpin;
     property Caption1: string  read getCaption1 write setCaption1;
@@ -68,7 +72,7 @@ procedure Register;
 
 IMPLEMENTATION
 
-USES LightVcl.Graph.Util, LightCore.Colors;
+USES Winapi.Windows, LightVcl.Graph.Util, LightCore.Colors;
 
 
 
@@ -216,8 +220,8 @@ begin
   FSpin.Font.Assign(Self.Font);
   FSpin.ParentFont:= TRUE;
 
-  { Adjust panel height to match the spin edit, which auto-sizes via AdjustHeight }
-  Height:= FSpin.Height;
+  { Back to the asked height: after a larger font the panel is still too tall. AlignControls makes it taller again when this font needs it }
+  Height:= FAskedHeight;
 
   SetWidth;
 end;
@@ -232,7 +236,35 @@ begin
 
   if (FSpin <> NIL)
   AND (FSpin.Top + FSpin.Height > ClientHeight)
-  then Height:= Height + (FSpin.Top + FSpin.Height - ClientHeight);
+  then
+   begin
+    FGrowing:= TRUE;
+    TRY
+      Height:= Height + (FSpin.Top + FSpin.Height - ClientHeight);
+    FINALLY
+      FGrowing:= FALSE;
+    END;
+   end;
+end;
+
+
+procedure TCubicSpinEditSplit.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
+begin
+  if NOT FGrowing
+  AND (AHeight <> Height)
+  then FAskedHeight:= AHeight;
+  inherited;
+end;
+
+
+{ The VCL scales the current height. The panel may be taller than asked, so without this it would grow at each change of the scale }
+procedure TCubicSpinEditSplit.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+VAR Asked: Integer;
+begin
+  Asked:= FAskedHeight;
+  inherited;
+  if M <> D
+  then FAskedHeight:= MulDiv(Asked, M, D);
 end;
 
 
@@ -249,10 +281,8 @@ end;
 
 {------------------------------------------------------------------------------------------------------------
    Input validation: Shows orange background when value is out of range.
-   Note: Validation is active ONLY if both MinValue and MaxValue are non-zero.
-   If MinValue=0 (e.g., range 0..100), validation won't trigger. This follows the standard TSpinEdit convention
-   where MinValue=MaxValue=0 means "no range checking". If you need a range starting at 0, set MinValue to -1
-   or use a different approach.
+   Note: Validation is active when MinValue and MaxValue are different. A range that starts at 0 (0..100) is checked too.
+   MinValue = MaxValue (both are 0 by default) means "no range checking", as in the standard TSpinEdit.
 ------------------------------------------------------------------------------------------------------------}
 procedure TCubicSpinEdit.Change;
 begin

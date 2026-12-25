@@ -1,7 +1,7 @@
 UNIT LightVcl.Visual.RichLog;
 
 {=============================================================================================================
-   2026.11.06
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    TRichLog
@@ -44,6 +44,7 @@ UNIT LightVcl.Visual.RichLog;
      A horizontal scroll of the rich edit moved the child bar sideways (measured: Left 360 to 66 on WM_HSCROLL SB_RIGHT): WndProc puts the bar back.
      The horizontal scroll bar stays, always visible (ES_DISABLENOSCROLL), so the height of the page never changes.
      The page is counted in screen lines: an entry takes one line, plus one per line break inside it.
+     All lines get the same height (setLineSpacing). Without it the rich edit makes a line with Chinese, Japanese or Thai text higher (measured, Tahoma 8: 20 pixels for Chinese, 13 for Latin), and the newest entries lie below the bottom of the page.
      A page may end in the middle of an entry, and an entry taller than the page is cut at the bottom of the page.
      Ctrl+C on a mouse selection copies only what is on screen.
      CopyAll, SaveAsRtf and AppendToFile give the whole log.
@@ -74,7 +75,7 @@ UNIT LightVcl.Visual.RichLog;
      Text that a DFM stores in Lines.Strings becomes the first entry of the own log, unless it is a placeholder (Log, Log:, RichLog).
 
    Files
-     SaveAsRtf saves the whole log as RTF, in the Verb2Color palette.
+     SaveAsRtf saves the whole log as RTF, in the Verb2Color palette. Always the colors of a light screen: the file is read on white paper.
      AppendToFile appends the whole log as plain text.
      LoadFromFile reads a text or RTF file and replaces the log with it: each text line becomes one Info entry.
      RemoveLastEmptyRows does nothing: an entry cannot be removed from a TRamLog.
@@ -116,6 +117,7 @@ TYPE
      FDrawnValid     : Boolean;              { FALSE = the rich edit does not hold the page described by the fields above }
      FLinePitch      : Integer;              { Height of one screen line, in pixels. 0 = not known yet. }
      FPitchMeasured  : Boolean;              { FLinePitch was measured on the drawn text }
+     FLineTwips      : Integer;              { The line height given to the rich edit, in twips. Set together with FLinePitch, from the font metrics; never from the measured pitch. }
      { What the control has read from the log }
      FSeenCount      : Integer;              { Raw lines of the log already read }
      FSeenReset      : Integer;              { Lines.ResetCount of the log at the last read }
@@ -157,6 +159,7 @@ TYPE
      function  canDraw: Boolean;
      function  capacity: Integer;
      function  linePitch: Integer;
+     procedure setLineSpacing;
      function  pitchChanged: Boolean;
      function  isAtEnd: Boolean;
      function  bottomTop(Cap: Integer): Integer;
@@ -250,7 +253,7 @@ IMPLEMENTATION
 USES
    Winapi.RichEdit, System.Math, Vcl.Forms,
    LightCore.AppData, LightCore.TextFile, LightCore.LogLinesS,
-   LightVcl.Common.Clipboard, LightVcl.Common.LogViewer;
+   LightVcl.Common.Clipboard, LightVcl.Common.LogViewer, LightVcl.Common.VclUtils;
 
 
 
@@ -854,26 +857,30 @@ begin
 end;
 
 
-{ The height of a screen line: first the text metrics of the font; pitchChanged replaces it with the distance measured on the drawn text }
+{ The height of a screen line: first the text metrics of the font; pitchChanged replaces it with the distance measured on the drawn text.
+  RichEditLineHeight and not the height of Font.Handle, which can be smaller: setLineSpacing must not press the lines together. }
 function TRichLog.linePitch: Integer;
-VAR
-   DC: HDC;
-   OldFont: HGDIOBJ;
-   Metrics: TTextMetric;
 begin
  if FLinePitch > 0 then EXIT(FLinePitch);
 
- DC:= GetDC(Handle);
- TRY
-   OldFont:= SelectObject(DC, Font.Handle);
-   GetTextMetrics(DC, Metrics);
-   SelectObject(DC, OldFont);
- FINALLY
-   ReleaseDC(Handle, DC);
- END;
-
- FLinePitch:= Max(1, Metrics.tmHeight);
+ FLinePitch:= Max(1, RichEditLineHeight(Font));
+ FLineTwips:= MulDiv(FLinePitch, 1440, Font.PixelsPerInch);   { 1440 twips = 1 inch. The PPI of the font: the VCL converts the text size to points with it too (TFont.GetSize) }
  Result:= FLinePitch;
+end;
+
+
+{ Gives every line the height of the font, whatever characters it holds: the page math needs it.
+  Set on the empty rich edit; each new paragraph takes the format of the one before (measured on RICHEDIT50W, also read-only, after trimming and after deleting all the text).
+  Rule 4 = exactly dyLineSpacing twips, also when that is less than single spacing (https://learn.microsoft.com/en-us/windows/win32/api/richedit/ns-richedit-paraformat2_1). }
+procedure TRichLog.setLineSpacing;
+VAR ParaFormat: TParaFormat2;
+begin
+ FillChar(ParaFormat, SizeOf(ParaFormat), 0);
+ ParaFormat.cbSize:= SizeOf(ParaFormat);
+ ParaFormat.dwMask:= PFM_LINESPACING;
+ ParaFormat.bLineSpacingRule:= 4;
+ ParaFormat.dyLineSpacing:= FLineTwips;
+ SendMessage(Handle, EM_SETPARAFORMAT, 0, LPARAM(@ParaFormat));
 end;
 
 
@@ -993,6 +1000,7 @@ begin
  TRY
    FDrawnValid:= FALSE;
    inherited Clear;           { Never Clear or Lines.Clear here: they empty the log }
+   setLineSpacing;
    FDrawnCount    := 0;
    FDrawnLineTotal:= 0;
    FLastCut       := FALSE;
@@ -1657,10 +1665,11 @@ end;
    LOAD/SAVE
 -------------------------------------------------------------------------------------------------------------}
 
-{ The whole log, also the lines the slider hides, without the time/date prefix }
+{ The whole log, also the lines the slider hides, without the time/date prefix.
+  FALSE = the colors for a light background, also when the program has a dark style: the other palette has white text. }
 procedure TRichLog.SaveAsRtf(CONST FullPath: string);
 begin
- SaveLogAsRtf(FRamLog, FullPath, Level2Color, IsDark, Self);
+ SaveLogAsRtf(FRamLog, FullPath, Level2Color, FALSE, Self);
 end;
 
 
@@ -1672,33 +1681,41 @@ begin
 end;
 
 
-{ Reads a text or RTF file (a temporary TRichEdit reads it, as the old TRichLog did) and replaces the log with it: each text line becomes one Info entry }
+{ Reads a text or RTF file (a temporary TRichEdit reads it, as the old TRichLog did) and replaces the log with it: each text line becomes one Info entry.
+  The lines come from Reader.Text, not from Reader.Lines[i]: Lines holds the screen lines of the word-wrapped Reader, and cuts each at 8192 characters (TRichEditStrings.Get, c:\Delphi\Delphi 13\source\vcl\Vcl.ComCtrls.pas:15131). }
 function TRichLog.LoadFromFile(CONST FullPath: string): Boolean;
 VAR
    Reader: TRichEdit;
-   i: Integer;
+   TSL: TStringList;
+   s: string;
 begin
  Result:= FileExists(FullPath);
  if NOT Result then EXIT;
 
  ensureHandle;
- Reader:= TRichEdit.Create(NIL);
+ TSL:= TStringList.Create;
  TRY
-   Reader.Visible  := FALSE;
-   Reader.MaxLength:= $7FFFFFF0;    { Set before the handle exists: TCustomEdit.CreateWnd passes it to the window }
-   Reader.Parent   := Self;         { A rich edit needs a parent window to get a handle }
-   Reader.Lines.LoadFromFile(FullPath);
+   Reader:= TRichEdit.Create(NIL);
+   TRY
+     Reader.Visible  := FALSE;
+     Reader.MaxLength:= $7FFFFFF0;    { Set before the handle exists: TCustomEdit.CreateWnd passes it to the window }
+     Reader.Parent   := Self;         { A rich edit needs a parent window to get a handle }
+     Reader.Lines.LoadFromFile(FullPath);
+     TSL.Text:= Reader.Text;
+   FINALLY
+     FreeAndNil(Reader);
+   END;
 
    FBatching:= TRUE;
    TRY
      FRamLog.Clear;
-     for i:= 0 to Reader.Lines.Count - 1 do
-       FRamLog.AddMsg(Reader.Lines[i]);
+     for s in TSL do
+       FRamLog.AddMsg(s);
    FINALLY
      FBatching:= FALSE;
    END;
  FINALLY
-   FreeAndNil(Reader);
+   FreeAndNil(TSL);
  END;
 
  Populate;

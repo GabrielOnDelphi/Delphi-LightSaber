@@ -88,6 +88,7 @@ constructor TCubicSpinEditD.Create(AOwner: TComponent);
 begin
  inherited Create(AOwner);  // Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create
  Timer:= TTimer.Create(Self);
+ Timer.Enabled:= FALSE;                                                                            { TTimer starts enabled, so OnChanged would fire once after creation, without a change. Change starts the timer }
  Timer.OnTimer:= TimerTimer;
  FDelay:= 1200;                                                                                    { ms }
  Timer.Interval:= Delay;                                                                           { allow user few seconds to enter a new correct value }
@@ -98,7 +99,8 @@ end;
 procedure TCubicSpinEditD.Change;
 begin
  if (Timer<> NIL)  { Defensive: Timer could be NIL if Change is called during construction before Timer is created }
- AND (Delay> 0) then
+ AND (Delay> 0)
+ AND NOT (csLoading in ComponentState) then   { The Value read from the DFM is not a change made by the user }
   begin
    Timer.Enabled:= FALSE;   { Reset timer on each keystroke }
    Timer.Enabled:= TRUE;
@@ -108,16 +110,20 @@ end;
 
 
 { Clamp value to valid range, then fire OnChanged event.
-  Note: Validation only applies if MinValue/MaxValue are non-zero (standard TSpinEdit convention).
-  A range like [0, 100] won't be validated since MinValue=0. Set MinValue=-1 if needed. }
+  Note: both limits at zero (the default) means no range.
+  A limit of 0 counts only when the two limits make a real range, such as 0..100 or -10..0.
+  With MinValue = 1 and MaxValue = 0 the maximum was never set, so only the minimum is checked. }
 procedure TCubicSpinEditD.TimerTimer(Sender: TObject);
+VAR HasRange: Boolean;
 begin
+ HasRange:= MaxValue > MinValue;
+
  { Clamp to max }
- if (MaxValue<> 0) AND (Value> MaxValue)
+ if (HasRange OR (MaxValue<> 0)) AND (Value> MaxValue)
  then Value:= MaxValue;
 
  { Clamp to min }
- if (MinValue<> 0) AND (Value< MinValue)
+ if (HasRange OR (MinValue<> 0)) AND (Value< MinValue)
  then Value:= MinValue;
 
  { Disable AFTER clamping: assigning Value fires Change which re-arms the timer,

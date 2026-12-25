@@ -283,8 +283,9 @@ begin
   begin
    radGateway.Checked := UseProxy;
    radDirect .Checked := NOT UseProxy;
+   if sProxyAdr <> ''   { Empty when Windows has no proxy: keep the gateway that the user typed }
+   then edtGateway.Text:= sProxyAdr+ ':'+ sProxyPort;
   end;
- edtGateway.Text:= sProxyAdr+ ':'+ sProxyPort;
 end;
 
 

@@ -1,7 +1,7 @@
 UNIT LightVcl.Visual.RichEditResize;
 
 {=============================================================================================================
-   2026.01
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -42,6 +42,9 @@ procedure Register;
 
 IMPLEMENTATION
 
+USES
+  LightVcl.Common.VclUtils;
+
 
 constructor TRichEditResize.Create(AOwner: TComponent);
 begin
@@ -72,34 +75,25 @@ const
   PADDING = 5;
 var
   LineHeight, ContentHeight, ParentHeight: Integer;
-  DC: HDC;
-  OldFont: HFONT;
-  TextMetric: TTextMetric;
-  LineCount: Integer;
+  TextRect: TRect;
+  FirstPos, LastPos: TPoint;
+  LastLine: Integer;
 begin
   if (csDesigning in ComponentState) then EXIT;
   Assert(Parent <> NIL, 'TRichEditResize.ResizeRichEdit: Parent not assigned');
 
-  { Calculate single line height from font metrics.
-    The control's font must be selected into the DC, otherwise GetTextMetrics measures the stock system font and the computed height is wrong for any other font/size. }
-  DC:= GetDC(Handle);
-  try
-    OldFont:= SelectObject(DC, Font.Handle);
-    try
-      GetTextMetrics(DC, TextMetric);
-      LineHeight:= TextMetric.tmHeight - TextMetric.tmInternalLeading;
-    finally
-      SelectObject(DC, OldFont);
-    end;
-  finally
-    ReleaseDC(Handle, DC);
-  end;
+  LineHeight:= RichEditLineHeight(Font);      { The last line }
 
-  { Calculate number of lines using EM_LINEFROMCHAR with MaxInt to get the last line index }
-  LineCount:= Perform(EM_LINEFROMCHAR, WPARAM(MaxInt), 0) + 1;
+  { The lines above the last one: the distance the rich edit reports, because lines can differ in height (text formatted with a larger font, Chinese characters).
+    EM_LINEFROMCHAR with MaxInt gives the index of the last line. Both positions move together when the text is scrolled. }
+  LastLine:= Perform(EM_LINEFROMCHAR, WPARAM(MaxInt), 0);
+  SendMessage(Handle, EM_POSFROMCHAR, WPARAM(@FirstPos), 0);
+  SendMessage(Handle, EM_POSFROMCHAR, WPARAM(@LastPos), SendMessage(Handle, EM_LINEINDEX, LastLine, 0));
 
-  { Calculate content height, respecting minimum height }
-  ContentHeight:= LineHeight * LineCount;
+  { Calculate content height, respecting minimum height.
+    TextRect.Top is the space above the first line: 1 pixel in a rich edit with a border, 0 without (measured). Height - ClientHeight is the border. }
+  SendMessage(Handle, EM_GETRECT, 0, LPARAM(@TextRect));
+  ContentHeight:= TextRect.Top + (LastPos.Y - FirstPos.Y) + LineHeight + (Height - ClientHeight);
   if ContentHeight < FMinHeight
   then ContentHeight:= FMinHeight;
 

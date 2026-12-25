@@ -8,7 +8,7 @@ UNIT LightVcl.Visual.RadioButton;
   It intercepts CMTextChanged where it recomputes the new Width
 
   Features:
-      + property AutoSize -> Autoresize width to fix the text inside
+      + property AutoSize -> Autoresize width to fit the text inside. The height grows when one line of text does not fit, and never shrinks.
 
   Note:
     AdjustBounds measures the text through the desktop DC, not through the control's own canvas,
@@ -22,8 +22,6 @@ UNIT LightVcl.Visual.RadioButton;
   https://stackoverflow.com/questions/47476603/major-flaw-radio-buttons-are-randomly-checked-when-showing-their-parent-form
 
 =============================================================================================================}
-
-// issue: Set a huge font: it will not resize its height to match the font height
 
 INTERFACE
 
@@ -45,6 +43,7 @@ TYPE
   protected
      procedure CreateWnd; override;
      procedure Loaded; override;
+     procedure UpdateStyleElements; override;
   public
      constructor Create(AOwner: TComponent); override;
   published
@@ -70,15 +69,17 @@ const
   so TCheckBoxStyleHook.Paint draws it (line 12060). Paint measures the CHECKBOX glyph tbCheckBoxCheckedNormal (line 12093)
   and starts the text 3 px after that width (lines 12089, 12124).
   A skin may have a radio glyph narrower than its checkbox glyph: CyanDusk.vsf has 15 against 16 px at 96 DPI.
+  A control can have its own style (StyleName, also taken over from its parent). The hook paints with that style, not with the global one.
+  Not covered: a control without seClient in StyleElements is painted by Windows, so it gets a few pixels too much.
   Same approach used by VCL's own TCheckListBox (Vcl.CheckLst.pas). }
-function GetThemedRadioWidth(DPI: Integer): Integer;
+function GetThemedRadioWidth(Control: TControl; DPI: Integer): Integer;
 var
   DC: HDC;
   LSize: TSize;
   LStyle: TCustomStyleServices;
   Glyph: TThemedButton;
 begin
-  LStyle:= StyleServices;
+  LStyle:= StyleServices(Control);
   if LStyle.Enabled then
   begin
     if LStyle.IsSystemStyle
@@ -108,9 +109,9 @@ end;
   Never less than the classic glyph scaled to DPI: on a 96 PPI system the theme answered 13 px at 144 and at 192 PPI too
   (measured with ScaleForPPI, T102b), so the caption was cut by 6 and 10 px. Same fix as GetSysCheckWidth in LightVcl.Visual.CheckBox.pas.
   Why the theme answers so: [UNVERIFIED] GetThemePartSize may size the part for the memory DC, which has the system DPI. }
-function GetSysRadioWidth(DPI: Integer): Integer;
+function GetSysRadioWidth(Control: TControl; DPI: Integer): Integer;
 begin
-  Result:= Max(GetThemedRadioWidth(DPI), MulDiv(FALLBACK_GLYPH_WIDTH, DPI, 96));
+  Result:= Max(GetThemedRadioWidth(Control, DPI), MulDiv(FALLBACK_GLYPH_WIDTH, DPI, 96));
 end;
 
 
@@ -141,8 +142,11 @@ begin
       { The DPI the control is scaled to. VCL sets Font.PixelsPerInch when it scales the control (TFont.ChangeScale).
         Not GetDeviceCaps(DC, LOGPIXELSX): the desktop DC gives the system DPI, so on a monitor with another scale (per-monitor v2) the glyph was measured at the wrong size and the text was cut. }
       DPI:= Font.PixelsPerInch;
-      GlyphWidth:= GetSysRadioWidth(DPI) + MulDiv(GLYPH_GAP, DPI, 96);
+      GlyphWidth:= GetSysRadioWidth(Self, DPI) + MulDiv(GLYPH_GAP, DPI, 96);
       Width:= Canvas.TextWidth(Caption) + GlyphWidth;
+      { Only grows: a height that the designer chose bigger than the text is part of the layout }
+      if Height < Canvas.TextHeight('gp')
+      then Height:= Canvas.TextHeight('gp');
     FINALLY
       Canvas.Handle:= 0;
       ReleaseDC(HWND_DESKTOP, DC);
@@ -181,6 +185,15 @@ end;
   (TWinControl.WndProc broadcasts it, Vcl.Controls.pas:11324). The new style may have another glyph width, so measure again.
   Message.Result stays 0: TWinControl.Broadcast stops at the first control that returns non-zero (Vcl.Controls.pas:10319). }
 procedure TLightRadioButton.CMStyleChanged(var Message: TMessage);
+begin
+  inherited;
+  if AutoSize
+  then AdjustBounds;
+end;
+
+
+{ A new StyleName of this control. TRadioButton.UpdateStyleElements only repaints, and the new style may have another glyph width. }
+procedure TLightRadioButton.UpdateStyleElements;
 begin
   inherited;
   if AutoSize
