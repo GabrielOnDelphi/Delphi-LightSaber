@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Common.IO;
 
 {=============================================================================================================
-   2026.11.14
+   2026.12.24
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Extension for LightCore.IO.pas
@@ -29,6 +29,7 @@ USES
  function  ForceDirectoriesMsg  (CONST FullPath: string): Boolean;                                 { Wrapper around LightCore.IO.ForceDirectoriesB. Returns True if directory exists or was created, False on failure. Shows error dialog on failure. }
 
  procedure MoveFolderMsg        (CONST FromFolder, ToFolder: String; SilentOverwrite: Boolean);
+ procedure ReplaceFolder        (CONST FromFolder, ToFolder: string);                              { TO BE DELETED - use LightCore.IO.ReplaceFolder }
  function  DeleteFileWithMsg    (CONST FileName: string): Boolean;
 
 
@@ -129,14 +130,29 @@ end;
 
 
 
-{ Moves FromFolder to ToFolder using TDirectory.Move.
-  If ToFolder already exists:
+{=============================================================================================================
+   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   !!!   TO BE DELETED - use LightCore.IO.ReplaceFolder
+   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+   This routine only calls LightCore.IO.ReplaceFolder with the same two parameters.
+=============================================================================================================}
+procedure ReplaceFolder(CONST FromFolder, ToFolder: string);
+begin
+  LightCore.IO.ReplaceFolder(FromFolder, ToFolder);
+end;
+
+
+{ Moves FromFolder to ToFolder.
+  If ToFolder does not exist: TDirectory.Move. When ToFolder lies inside FromFolder, nothing is moved and an error dialog is shown.
+  If ToFolder already exists (raises when FromFolder does not exist):
     - SilentOverwrite=True: copies all contents to ToFolder and deletes FromFolder.
       If some files could not be copied, FromFolder is KEPT and an error dialog is shown.
-    - SilentOverwrite=False: prompts user to confirm deletion of ToFolder before moving
+      If the copy would lie inside FromFolder (see LightCore.IO.MoveFolder), nothing is copied or deleted and an error dialog is shown.
+    - SilentOverwrite=False: prompts user to confirm deletion of ToFolder before moving. See ReplaceFolder.
+      If one folder lies inside the other one, the folders are on different drives, or ToFolder must not be deleted, there is no question, only an error dialog.
   Example: MoveFolderMsg('c:\Documents', 'C:\Backups', True) }
 procedure MoveFolderMsg(CONST FromFolder, ToFolder: String; SilentOverwrite: Boolean);
-VAR FailedCount: Integer;
+VAR Refusal: string;
 begin
  if FromFolder = ''
  then raise Exception.Create('MoveFolderMsg: FromFolder parameter cannot be empty');
@@ -146,30 +162,43 @@ begin
 
  if DirectoryExists(ToFolder) then
    begin
+     if NOT DirectoryExists(FromFolder)
+     then raise Exception.Create('MoveFolderMsg: the source folder does not exist: '+ FromFolder);
+
      if SilentOverwrite
      then
        begin
-         CheckFolderDeletable(FromFolder);   { Refuse before the copy: DeleteFolder below would refuse anyway, after copying everything }
-         FailedCount:= CopyFolder(FromFolder, ToFolder, True);
-         if FailedCount > 0
-         then MessageError(IntToStr(FailedCount)+ ' file(s) could not be copied to '+ ToFolder+ CRLFw+ 'The source folder was NOT deleted: '+ FromFolder)   { Deleting the source would destroy the files that were never copied }
-         else DeleteFolder(FromFolder);
+         try
+           MoveFolder(FromFolder, ToFolder, True);     { Also refuses a move whose copy would lie inside the source: the delete of the source would take the copy with it }
+         except
+           on E: Exception do
+             if E.ClassType = Exception                { MoveFolder: move refused, or some files not copied. In both cases the source was not deleted }
+             then MessageError(E.Message)
+             else raise;                               { EProtectedFolder, disk errors }
+         end;
        end
      else
-       { Move raises an exception if the destination folder already exists, so we have to delete the Destination folder first. But for this we need to ask the user. }
-       if FolderDeleteRefusal(ToFolder) <> ''
-       then MessageError('Cannot move '+ FromFolder +'. Destination folder already exists and cannot be deleted ('+ FolderDeleteRefusal(ToFolder)+ '): '+ ToFolder)
-       else
-       if MesajYesNo('Cannot move '+ FromFolder +'. Destination folder already exists:'+ ToFolder+ CRLFw+
-                     'Press Yes to delete Destination folder. Press No to cancel the opperation.') then
-         begin
-           DeleteFolder(ToFolder);
-           TDirectory.Move(FromFolder, ToFolder);
-         end;
+       { The old content of the Destination folder will be deleted. For this we need to ask the user, but only when the move is possible. }
+       begin
+         Refusal:= ReplaceFolderRefusal(FromFolder, ToFolder);
+         if Refusal <> ''
+         then MessageError('Cannot move '+ FromFolder +'. Destination folder already exists.'+ CRLFw+ Refusal)
+         else
+           if MesajYesNo('Cannot move '+ FromFolder +'. Destination folder already exists:'+ ToFolder+ CRLFw+
+                         'Press Yes to delete Destination folder. Press No to cancel the opperation.')
+           then LightCore.IO.ReplaceFolder(FromFolder, ToFolder);
+       end;
    end
  else
    { Destination does not exist - the plain move. Without this branch the function silently did NOTHING in the most common case. }
-   TDirectory.Move(FromFolder, ToFolder);
+   if DirectoryExists(FromFolder)     { TDirectory.Move raises when it does not exist }
+   AND IsSubfolder(ExpandFileName(FromFolder), ExpandFileName(ToFolder))
+   { TDirectory.Move creates the destination first, then walks the source, so it would enter the destination and move the files deeper and deeper into it }
+   then MessageError('Cannot move '+ FromFolder +'. The destination folder lies inside it: '+ ToFolder)
+   else
+     { ExcludeTrailingPathDelimiter: TDirectory.Move cuts Length(source)+1 characters from the path of each subfolder (System.IOUtils.pas).
+       With a trailing backslash it cuts one character too many ('Sub' becomes 'ub'), so the files of the subfolders do not reach their folder, and it raises nothing. }
+     TDirectory.Move(ExcludeTrailingPathDelimiter(FromFolder), ToFolder);
 end;
 
 
@@ -334,12 +363,16 @@ end;
 
    Returns: True if operation succeeded, False otherwise.
 
+   FO_DELETE has the guard of RecycleItem: when RecycleItemRefusal (LightCore.IO) refuses Source, nothing is deleted, the reason goes to the log and the result is False.
+   Refused: a protected folder such as Documents, a folder that is a junction, a wildcard over one of them.
+   The other three operations have no guard.
+
    Example: FileOperation('C:\Temp\file.txt', '', FO_DELETE, FOF_ALLOWUNDO)
 --------------------------------------------------------------------------------------------------}
 function FileOperation(CONST Source, Dest: string; Op, Flags: Integer): Boolean;
 VAR
   SHFileOpStruct: TSHFileOpStruct;
-  SourceBuf, DestBuf: string;
+  SourceBuf, DestBuf, Refusal: string;
 begin
   Result:= _validateForFileOperation(Source);
   if NOT Result then EXIT;
@@ -350,6 +383,16 @@ begin
     Adding #0 here, combined with PChar's implicit null terminator, creates the required format. }
   SourceBuf:= Source + #0;
   DestBuf:= Dest + #0;
+
+  if Op = FO_DELETE then
+    begin
+      Refusal:= RecycleItemRefusal(Source, SourceBuf);     { SourceBuf receives the full paths that were checked, in the form that pFrom needs }
+      if Refusal <> '' then
+        begin
+          TAppDataCore.LogWarn('FileOperation refused to delete '+ Refusal+ '. Nothing was deleted.');
+          EXIT(FALSE);
+        end;
+    end;
 
   SHFileOpStruct.Wnd:= 0;
   SHFileOpStruct.wFunc:= Op;
@@ -525,6 +568,7 @@ end;
 function PromptForFileName(VAR FileName: string; SaveDialog: Boolean; CONST Filter: string = ''; CONST DefaultExt: string= ''; CONST Title: string= ''; CONST InitialDir: string = ''): Boolean;
 VAR
   Dialog: TOpenDialog;
+  IsFolderName: Boolean;
 begin
   Assert(GetCurrentThreadId = MainThreadID, 'PromptForFileName must be called from the main thread!');
 
@@ -545,11 +589,20 @@ begin
     then Dialog.Filter := Vcl.Consts.sDefaultFilter
     else Dialog.Filter := Filter;
 
-    if InitialDir= ''
-    then Dialog.InitialDir:= GetMyDocuments
-    else Dialog.InitialDir:= InitialDir;
+    { A folder goes into InitialDir, never into Dialog.FileName. The classic dialog (GetOpenFileName) refuses a file name that ends in a backslash:
+      it returns FALSE with FNERR_INVALIDFILENAME and shows nothing, which looks like Cancel.
+      The VCL uses the classic dialog in every program with an active VCL style (TOpenDialog.DoExecute, shDialogs in TStyleManager.SystemHooks). }
+    IsFolderName:= (FileName <> '') AND (IsFolder(FileName) OR (ExtractFileName(FileName) = ''));
 
-    Dialog.FileName := FileName;
+    if InitialDir <> ''
+    then Dialog.InitialDir:= InitialDir
+    else
+      if IsFolderName
+      then Dialog.InitialDir:= FileName
+      else Dialog.InitialDir:= GetMyDocuments;
+
+    if NOT IsFolderName
+    then Dialog.FileName := FileName;
 
     Result := ExecuteDialogSafe(Dialog);
 
