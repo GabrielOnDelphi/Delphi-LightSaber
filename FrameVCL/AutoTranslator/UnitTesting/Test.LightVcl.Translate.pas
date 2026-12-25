@@ -15,6 +15,7 @@ uses
   System.IOUtils,
   System.IniFiles,
   Vcl.Forms,
+  Vcl.Menus,
   Vcl.StdCtrls,
   Vcl.ExtCtrls,
   LightCore.AppData,
@@ -120,6 +121,16 @@ type
     procedure TestTexts_TitleWithFileName_StaysAsItIs;
     [Test]
     procedure TestTexts_Trs_EqualSignSpacesAndEnter;
+    [Test]
+    procedure TestTexts_Trs_EnterAtTheEnd_NotDoubled;
+    [Test]
+    procedure TestTexts_SpacesAround_BackToEnglish;
+    [Test]
+    procedure TestTexts_MenuHotkey_BackToEnglish;
+    [Test]
+    procedure TestTexts_ListInPanelWithoutParent_DoesNotRaise;
+    [Test]
+    procedure TestTexts_KeysThatDifferOnlyInCase;
 
     [Test]
     procedure TestSaveTranslation_ControlInsideFrame;
@@ -726,6 +737,122 @@ begin
     Assert.AreEqual(' Dateien', Trans.Text(' files'), 'The space before the text must stay');
     Assert.AreEqual('Eins'#13#10'zwei', Trans.Text('One'#13#10'two').Replace(' ', ''));
     Assert.AreEqual('Unknown text', Trans.Text('Unknown text'));
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+procedure TTestTranslator.TestTexts_Trs_EnterAtTheEnd_NotDoubled;
+var
+  Trans: TTranslator;
+begin
+  writeTexts(FTestLangFolder + 'TestLang.ini', ['Stop CRLF=Halt CRLF']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Assert.AreEqual('Halt'#13#10, Trans.Text('Stop'#13#10));
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+procedure TTestTranslator.TestTexts_SpacesAround_BackToEnglish;
+var
+  Trans: TTranslator;
+begin
+  FTestLabel.Caption:= ' files ';
+  writeTexts(FTestLangFolder + 'TestLang.ini', ['files=Dateien']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Assert.AreEqual(' Dateien ', FTestLabel.Caption, 'Setup: the label must be translated');
+
+    writeTexts(FTestLangFolder + 'TestLang2.ini', ['Apply=Toepassen']);
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang2.ini';
+    Assert.AreEqual(' files ', FTestLabel.Caption);
+  FINALLY
+    FreeAndNil(Trans);
+    TFile.Delete(FTestLangFolder + 'TestLang2.ini');     { Made by this test }
+  END;
+end;
+
+
+{ The VCL puts a '&' into the captions of a menu by itself (AutoHotkeys) }
+procedure TTestTranslator.TestTexts_MenuHotkey_BackToEnglish;
+var
+  Trans: TTranslator;
+  Menu: TPopupMenu;
+  Item: TMenuItem;
+begin
+  Menu:= TPopupMenu.Create(FTestForm);
+  Item:= TMenuItem.Create(Menu);
+  Item.Caption:= 'Settings';
+  Menu.Items.Add(Item);
+  Menu.Items.RethinkHotkeys;
+  Assert.AreEqual('&Settings', Item.Caption, 'Setup: the VCL must add the hotkey');
+  writeTexts(FTestLangFolder + 'TestLang.ini', ['Settings=Einstellungen']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Assert.AreEqual('Einstellungen', StripHotkey(Item.Caption), 'To German');
+    Menu.Items.RethinkHotkeys;
+
+    writeTexts(FTestLangFolder + 'TestLang2.ini', ['Apply=Toepassen']);
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang2.ini';
+    Assert.AreEqual('Settings', StripHotkey(Item.Caption), 'Back to English');
+  FINALLY
+    FreeAndNil(Trans);
+    if FileExists(FTestLangFolder + 'TestLang2.ini')
+    then TFile.Delete(FTestLangFolder + 'TestLang2.ini');     { Made by this test }
+  END;
+end;
+
+
+{ The lines of a TComboBox live in its window, and a window needs a form at the top of its parents }
+procedure TTestTranslator.TestTexts_ListInPanelWithoutParent_DoesNotRaise;
+var
+  Trans: TTranslator;
+  Panel: TPanel;
+  Combo: TComboBox;
+begin
+  Panel:= TPanel.Create(FTestForm);
+  Combo:= TComboBox.Create(FTestForm);
+  Combo.Parent:= Panel;
+  Combo.Style := csDropDownList;
+  FTestLabel.Caption:= 'Apply';
+  writeTexts(FTestLangFolder + 'TestLang.ini', ['Apply=Anwenden']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Assert.AreEqual('Anwenden', FTestLabel.Caption);
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+procedure TTestTranslator.TestTexts_KeysThatDifferOnlyInCase;
+var
+  Trans: TTranslator;
+begin
+  VAR TestFile:= FTestLangFolder + 'TestLang.ini';
+  writeTexts(TestFile, ['Open=Offen', 'open=geoeffnet']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= TestFile;
+    Assert.AreEqual('Offen',     Trans.Text('Open'));
+    Assert.AreEqual('geoeffnet', Trans.Text('open'));
+
+    Trans.SaveTranslation(TestFile, TRUE);
+    Assert.Contains(TFile.ReadAllText(TestFile), 'Open=Offen',     FALSE);
+    Assert.Contains(TFile.ReadAllText(TestFile), 'open=geoeffnet', FALSE);
   FINALLY
     FreeAndNil(Trans);
   END;
