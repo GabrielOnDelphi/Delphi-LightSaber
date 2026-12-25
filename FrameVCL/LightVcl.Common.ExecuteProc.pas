@@ -3,7 +3,7 @@ UNIT LightVcl.Common.ExecuteProc;
 {=============================================================================================================
    Execute Process
 
-   2026.08.11
+   2026.12.25
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 ==============================================================================================================
@@ -60,7 +60,7 @@ function ExecuteProc(ExeFile: string; WindowState: Integer = SW_SHOWNORMAL): Boo
 
 { Executes a process and waits for it to complete.
   Returns the process exit code.
-  WaitTime: Maximum wait time in milliseconds, or INFINITE.
+  WaitTime: Maximum wait time in milliseconds, or INFINITE. When the time is over the process keeps running, and the result is STILL_ACTIVE (259).
   Hide: If True, hides console window (for console apps only). }
 function ExecuteAndWait(ExeFile: string; Params: string = ''; Hide: Boolean = FALSE; WaitTime: Cardinal = INFINITE): Cardinal;
 
@@ -83,7 +83,7 @@ procedure ExecuteAndGetOutDyn(CONST CmdLine: string; CONST Output: TProc<string>
 IMPLEMENTATION
 
 USES
-   LightVcl.Common.IO, LightCore, LightVcl.Common.Dialogs;
+   LightVcl.Common.IO, LightCore, LightCore.SystemConsole, LightVcl.Common.Dialogs;
 
 
 {---------------------------------------------------------------------------------------------------------------
@@ -113,6 +113,7 @@ end;
    The function returns immediately after process creation (does not wait for completion).
 
    Accepts command line parameters in ExeFile. Example: 'C:\MyApp.exe /c /debug'
+   With parameters, put a path that contains spaces in quotes: '"C:\My Tools\MyApp.exe" /debug'. A path alone needs no quotes.
    Does NOT support: mailto: links, .lnk files, URLs, or document associations.
    For those use cases, use ShellExecute instead.
 
@@ -133,6 +134,12 @@ VAR
 begin
   if ExeFile = ''
   then raise Exception.Create('ExecuteProc: ExeFile parameter cannot be empty');
+
+  { The text is the path of an existing file, so it holds no parameters. Without quotes, CreateProcess cuts a path at each space:
+    for 'C:\Program Files\MyApp.exe' it runs 'C:\Program.exe' when that file exists.
+    https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw }
+  if FileExists(ExeFile)
+  then ExeFile:= '"'+ ExeFile+ '"';
 
   { UniqueString ensures ExeFile has unique reference - required because CreateProcess may modify the command line buffer }
   UniqueString(ExeFile);
@@ -167,7 +174,8 @@ end;
      WaitTime - Maximum time to wait in milliseconds, or INFINITE
 
    Returns:
-     Process exit code
+     Process exit code.
+     STILL_ACTIVE (259) when WaitTime is over before the process ends. The process is not stopped.
 
    Raises:
      EOSError if CreateProcess fails
@@ -185,6 +193,8 @@ VAR
   CmdLine: string;
   ExitCode: Cardinal;
   dwCreationFlags: Cardinal;
+  WaitRes, Remaining: DWORD;
+  StartTime, Elapsed: UInt64;
   StartupInfo: TStartupInfo;
   ProcessInfo: TProcessInformation;
 begin
@@ -212,10 +222,21 @@ begin
   CloseHandle(ProcessInfo.hThread);
 
   { Wait for process to terminate while keeping UI responsive.
-    ProcessMessages is used intentionally here to prevent UI freeze. }
+    ProcessMessages is used intentionally here to prevent UI freeze.
+    Each message ends the call to MsgWaitForMultipleObjects, so the next call gets only the time that is left. With the full WaitTime in each call, a program with a running TTimer would never time out. }
+  StartTime:= GetTickCount64;
+  Remaining:= WaitTime;
   REPEAT
     Application.ProcessMessages;
-  UNTIL MsgWaitForMultipleObjects(1, ProcessInfo.hProcess, FALSE, WaitTime, QS_ALLINPUT) <> WAIT_OBJECT_0 + 1;
+    if WaitTime <> INFINITE then
+      begin
+        Elapsed:= GetTickCount64 - StartTime;
+        if Elapsed >= WaitTime
+        then Remaining:= 0                                { One last look at the process, without waiting }
+        else Remaining:= WaitTime - DWORD(Elapsed);
+      end;
+    WaitRes:= MsgWaitForMultipleObjects(1, ProcessInfo.hProcess, FALSE, Remaining, QS_ALLINPUT);
+  UNTIL (WaitRes <> WAIT_OBJECT_0 + 1) OR (Remaining = 0);
 
   { Process any remaining messages after process exits.
     Important: there may be asynchronously-sent messages still queued if MWFMO saw the process terminate before checking for messages. }
@@ -250,6 +271,8 @@ end;
    Note:
      Output is captured in chunks using a fixed buffer. Large outputs are handled
      correctly through the read loop.
+     The bytes are converted after the last chunk, because the end of a chunk can cut a character in two.
+     The text may be UTF-16 or OEM: see ConsoleOutputToStr in LightCore.SystemConsole.pas.
 
    See:
      http://stackoverflow.com/questions/9119999/getting-output-from-a-shell-dos-app-into-a-delphi-app
@@ -262,7 +285,9 @@ VAR
   ProcessInfo: TProcessInformation;
   StdOutPipeRead, StdOutPipeWrite: THandle;
   WasOK: Boolean;
-  Buffer: array[0..255] of AnsiChar;
+  Buffer: array[0..4095] of Byte;
+  Bytes: TBytes;
+  OldLen: Integer;
   BytesRead: Cardinal;
   ProcessCreated: Boolean;
   LastErr: DWORD;
@@ -304,15 +329,16 @@ begin
     TRY
       { Read all output from the pipe }
       REPEAT
-        WasOK:= WinApi.Windows.ReadFile(StdOutPipeRead, Buffer, SizeOf(Buffer) - 1, BytesRead, NIL);
+        WasOK:= WinApi.Windows.ReadFile(StdOutPipeRead, Buffer, SizeOf(Buffer), BytesRead, NIL);
         if BytesRead > 0 then
           begin
-            Buffer[BytesRead]:= #0;
-            OemToAnsi(Buffer, Buffer);   { Console output is in the OEM code page - same conversion as ExecuteAndGetOutDyn }
-            Result:= Result + string(Buffer);
+            OldLen:= Length(Bytes);
+            SetLength(Bytes, OldLen + Integer(BytesRead));
+            Move(Buffer[0], Bytes[OldLen], BytesRead);
           end;
       UNTIL NOT WasOK or (BytesRead = 0);
       WaitForSingleObject(ProcessInfo.hProcess, INFINITE);
+      Result:= ConsoleOutputToStr(Bytes);
     FINALLY
       CloseHandle(ProcessInfo.hThread);
       CloseHandle(ProcessInfo.hProcess);
@@ -334,6 +360,7 @@ end;
      CmdLine    - Command to execute
      Output     - Callback procedure receiving output text as it becomes available.
                   May be called multiple times with chunks of output.
+                  A chunk never ends in the middle of a character. The text may be UTF-16 or OEM: see TConsoleDecoder in LightCore.SystemConsole.pas.
      AntiFreeze - If True, calls Application.ProcessMessages during wait loops.
                   WARNING: Use with caution as this can cause reentrancy issues.
      Hide       - If True, hides console window
@@ -369,7 +396,15 @@ VAR
   ProcCreationFlags: Cardinal;
   hReadStdout, hWriteStdout: THandle;
   WritableCmd: string;
-  AnsiBuffer: array[0..1023] of AnsiChar;
+  Bytes: TBytes;
+  Decoder: TConsoleDecoder;
+
+  procedure sendOutput(CONST Text: string);
+  begin
+    if Assigned(Output) AND (Text <> '')
+    then Output(Text);
+  end;
+
 begin
   if CmdLine = ''
   then raise Exception.Create('ExecuteAndGetOutDyn: CmdLine parameter cannot be empty');
@@ -383,6 +418,7 @@ begin
   UniqueString(WritableCmd);
 
   Win32Check(CreatePipe(hReadStdout, hWriteStdout, @InheritHandleSecurityAttributes, 0));
+  Decoder:= TConsoleDecoder.Create;
   TRY
     SI:= Default(TStartupInfo);
     SI.cb:= SizeOf(TStartupInfo);
@@ -411,22 +447,23 @@ begin
               Win32Check(GetFileSizeEx(hReadStdout, FileSize));
               if FileSize = 0 then Break;
 
-              Win32Check(WinApi.Windows.ReadFile(hReadStdout, AnsiBuffer, SizeOf(AnsiBuffer) - 1, BytesRead, NIL));
+              SetLength(Bytes, 1024);
+              Win32Check(WinApi.Windows.ReadFile(hReadStdout, Bytes[0], Length(Bytes), BytesRead, NIL));
               if BytesRead = 0 then Break;
 
-              AnsiBuffer[BytesRead]:= #0;
-              OemToAnsi(AnsiBuffer, AnsiBuffer);
-
-              if Assigned(Output) then Output(string(AnsiBuffer));
+              SetLength(Bytes, BytesRead);
+              sendOutput(Decoder.Add(Bytes));
             end;
 
           if WaitRes = WAIT_OBJECT_0 then Break;
         end;
+      sendOutput(Decoder.Finish);
     FINALLY
       CloseHandle(PI.hProcess);
       CloseHandle(PI.hThread);
     END;
   FINALLY
+    FreeAndNil(Decoder);
     CloseHandle(hReadStdout);
     CloseHandle(hWriteStdout);
   END;
