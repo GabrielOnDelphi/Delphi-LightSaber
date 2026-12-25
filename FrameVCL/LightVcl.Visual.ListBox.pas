@@ -1,7 +1,7 @@
 UNIT LightVcl.Visual.ListBox;
 
 {=============================================================================================================
-   2026.01
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -37,11 +37,9 @@ TYPE
     FHintPrefix: string;
     FHintItemAu: Boolean;
     FHintDef   : string;
-    FOwnHint   : string;                                                                        { The Hint the control had (DFM or code) before MouseMove put an item text into it }
-    FItemHint  : Boolean;                                                                       { TRUE while Hint holds the text of an item }
+    procedure CMHintShow(VAR Message: TCMHintShow); message CM_HINTSHOW;
    protected
     procedure Resize; override;
-    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     {}
     procedure LBADDSTRING(var M: TMessage); message LB_ADDSTRING;
@@ -310,47 +308,24 @@ end;
 {--------------------------------------------------------------------------------------------------
    MOUSE
 --------------------------------------------------------------------------------------------------}
-procedure TCubicListBox.MouseMove(Shift: TShiftState; X, Y: Integer);
-VAR sTextUnderCursor: string;
-    itm: integer;
+{ Shows the text of the item under the mouse. Below the last item the control shows HintDefault, or its own Hint when HintDefault is empty }
+procedure TCubicListBox.CMHintShow(VAR Message: TCMHintShow);
+VAR i: Integer;
 begin
  inherited;
+ if NOT HintItemAuto OR (Items.Count = 0) then EXIT;
 
- if  HintItemAuto
- AND ShowHint
- AND (Items.Count> 0) then
+ i:= ItemAtPos(Message.HintInfo.CursorPos, TRUE);
+ if i >= 0 then
   begin
-    itm:= ItemAtPos(Point(X,Y), TRUE);
-    if (itm< 0) then
-     begin
-      if HintDefault<> '' then
-       begin
-        Hint:= HintDefault;
-        Application.CancelHint;
-       end
-      else
-       if FItemHint then
-        begin
-         Hint:= FOwnHint;                                                                          { No HintDefault: the area below the items shows the control's own hint again }
-         Application.CancelHint;
-        end;
-      FItemHint:= FALSE;
-     end
-    else
-     begin
-      if NOT FItemHint then
-       begin
-        FOwnHint:= Hint;
-        FItemHint:= TRUE;
-       end;
-      sTextUnderCursor:= Items[itm];                                                               { Get text under cursor }
-      if Hint<> sTextUnderCursor
-      then
-       begin
-        Hint:= HintPrefix+ sTextUnderCursor;
-        Application.CancelHint;                                                                    { similar:  http://delphi.newswhat.com/geoxml/forumhistorythread?groupname=borland.public.delphi.vcl.components.writing.win32&messageid=40812beb$1@newsgroups.borland.com     }
-       end;
-     end;
+   Message.HintInfo.HintStr   := HintPrefix+ Items[i];
+   Message.HintInfo.CursorRect:= ItemRect(i);                                                      { Outside this rectangle the VCL asks again }
+  end
+ else
+  begin
+   if HintDefault <> ''
+   then Message.HintInfo.HintStr:= HintDefault;
+   Message.HintInfo.CursorRect.Top:= ItemRect(Items.Count-1).Bottom;
   end;
 end;
 
@@ -608,12 +583,17 @@ begin
 end;
 
 
-{ Swaps two items including their associated Objects. }
+{ Swaps two items including their associated Objects. In MultiSelect mode each item keeps its own selection. }
 procedure TCubicListBox.SwapItems(x, y: Integer);
 VAR
   TempStr: string;
   TempObj: TObject;
+  SelX, SelY: Boolean;
+  CurItem: Integer;
 begin
+ SelX:= Selected[x];
+ SelY:= Selected[y];
+ CurItem:= ItemIndex;
  TempStr:= Items[x];
  TempObj:= Items.Objects[x];
 
@@ -622,6 +602,13 @@ begin
 
  Items[y]:= TempStr;
  Items.Objects[y]:= TempObj;
+
+ if MultiSelect then
+  begin
+   Selected[x]:= SelY;           { Items[x]:= deletes the row and inserts a new one, which is not selected (TListBoxStrings.Put) }
+   Selected[y]:= SelX;
+   ItemIndex:= CurItem;          { Selected[]:= moves the focus rectangle }
+  end;
 end;
 
 
@@ -729,6 +716,7 @@ Procedure TCubicListBox.NeedScrollBar;
 VAR i, LastWidth, CurWidth: Integer;
 begin
  LastWidth:= 0;
+ Canvas.Font:= Font;      { The VCL puts the font of the control into Canvas only while it draws an owner-drawn item (CNDrawItem) }
  for i:= 0 to (Items.Count - 1) DO
   begin
    CurWidth:= Canvas.TextWidth(Items[i]);
