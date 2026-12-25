@@ -313,10 +313,6 @@ Six were re-checked by an independent `grep` over the same tree, and all six con
 
 - **test only** (1): `GetAverageColorPf32`
 
-### LightVcl.Internet.Download.Indy.pas  -  1
-
-- **test only** (1): `DownloadThread`
-
 ### LightVcl.Visual.CalendarCanvas.pas  -  1
 
 - **test only** (1): `CalculateDayOfYear`
