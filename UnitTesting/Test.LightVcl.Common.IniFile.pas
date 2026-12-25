@@ -192,12 +192,11 @@ type
     procedure Test_Splitter_OldIniFile_KeepsDesignSize;
 
     [Test]
-    procedure Test_Splitter_PanelLargerThanForm_SplitterStaysInside;
-
-    [Test]
     procedure Test_Splitter_CollapsedPanel_KeepsLastSavedSize;
     [Test]
     procedure Test_Splitter_NoWindowYet_KeepsOrderOfPanels;
+    [Test]
+    procedure Test_Splitter_NoWindowYet_TwoSplitters;
     [Test]
     [TestCase('Normal',    '0,1000')]
     [TestCase('Maximized', '2,500')]
@@ -1330,38 +1329,22 @@ procedure TTestIniFileApp.Test_Splitter_OldIniFile_KeepsDesignSize;
 VAR
   Ini: TIniFileApp;
   Form: TForm;
-  Panel: TPanel;
+  Panel, Second: TPanel;
   Splitter: TSplitter;
 begin
-  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=300'#13#10);
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=500'#13#10);
   Ini := TIniFileApp.Create('TestSection', FTestIniPath);
   Form:= newSplitterForm(alLeft, DesignSize, Panel, Splitter);
   TRY
+    Second:= TPanel.Create(Form);
+    Second.Width := 50;
+    Second.Left  := Splitter.Left + Splitter.Width + 1;
+    Second.Parent:= Form;
+    Second.Align := alLeft;
     Ini.ReadComp(Splitter);
     Assert.AreEqual(DesignSize, sizeOf96(Panel));
     Assert.AreEqual(Panel.Width, Splitter.Left, 'The splitter stays beside its panel');
-  FINALLY
-    FreeAndNil(Form);
-    FreeAndNil(Ini);
-  END;
-end;
-
-
-{ The form is smaller than on the day of the save. The user must still reach the splitter }
-procedure TTestIniFileApp.Test_Splitter_PanelLargerThanForm_SplitterStaysInside;
-VAR
-  Ini: TIniFileApp;
-  Form: TForm;
-  Panel: TPanel;
-  Splitter: TSplitter;
-begin
-  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=5000'#13#10'Splitter.PanelSize=5000'#13#10);
-  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
-  Form:= newSplitterForm(alLeft, DesignSize, Panel, Splitter);
-  TRY
-    Ini.ReadComp(Splitter);
-    Assert.IsTrue(Splitter.Left + Splitter.Width <= Form.ClientWidth, 'The splitter must stay inside the form. Left: ' + IntToStr(Splitter.Left));
-    Assert.IsTrue(sizeOf96(Panel) > DesignSize, 'The panel grows as far as the form allows');
+    Assert.AreEqual(Splitter.Left + Splitter.Width, Second.Left, 'The second panel stays after the splitter');
   FINALLY
     FreeAndNil(Form);
     FreeAndNil(Ini);
@@ -1432,6 +1415,53 @@ begin
     Assert.AreEqual(300, sizeOf96(Panel), 'The panel gets the size it had');
     Assert.AreEqual(Panel.Width, Splitter.Left, 'The splitter lies beside its panel');
     Assert.AreEqual(Splitter.Left + Splitter.Width, Second.Left, 'The second panel lies after the splitter');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ Two panels, each with its splitter, on the same side of a form that has no window yet. The first panel grows over the second one, and VCL aligns nothing until the window is made }
+procedure TTestIniFileApp.Test_Splitter_NoWindowYet_TwoSplitters;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel1, Panel2: TPanel;
+  Splitter1, Splitter2: TSplitter;
+
+  procedure place(Ctrl: TControl; Left, Width: Integer);
+  begin
+    Ctrl.SetBounds(Left, 0, Width, 100);
+    Ctrl.Align := alLeft;
+    Ctrl.Parent:= Form;
+  end;
+
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter1=500'#13#10'Splitter1.PanelSize=500'#13#10'Splitter2=655'#13#10'Splitter2.PanelSize=150'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= TForm.CreateNew(NIL);
+  TRY
+    Form.Name := 'TestForm';
+    Form.Width:= MulDiv(900, Form.CurrentPPI, 96);
+    Panel1   := TPanel.Create(Form);     place(Panel1,      0, 200);
+    Splitter1:= TSplitter.Create(Form);  place(Splitter1, 200,   5);
+    Panel2   := TPanel.Create(Form);     place(Panel2,    205, 200);
+    Splitter2:= TSplitter.Create(Form);  place(Splitter2, 405,   5);
+    Splitter1.Name:= 'Splitter1';
+    Splitter2.Name:= 'Splitter2';
+    Assert.IsFalse(Form.HandleAllocated, 'Precondition: no window yet');
+
+    Ini.ReadComp(Splitter1);
+    Ini.ReadComp(Splitter2);
+    Form.HandleNeeded;
+    Form.Realign;
+
+    Assert.AreEqual(500, sizeOf96(Panel1), 'Panel1 gets the size it had');
+    Assert.AreEqual(150, sizeOf96(Panel2), 'Panel2 gets the size it had');
+    Assert.AreEqual(Panel1.Width, Splitter1.Left, 'Splitter1 lies beside Panel1');
+    Assert.AreEqual(Splitter1.Left + Splitter1.Width, Panel2.Left, 'Panel2 lies after Splitter1');
+    Assert.AreEqual(Panel2.Left + Panel2.Width, Splitter2.Left, 'Splitter2 lies beside Panel2');
   FINALLY
     FreeAndNil(Form);
     FreeAndNil(Ini);

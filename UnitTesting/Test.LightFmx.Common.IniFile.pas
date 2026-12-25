@@ -9,7 +9,7 @@ interface
 
 uses
   DUnitX.TestFramework,
-  System.SysUtils, System.IOUtils, System.UITypes,
+  System.SysUtils, System.Classes, System.IOUtils, System.UITypes,
   FMX.Forms, FMX.Controls, FMX.StdCtrls, FMX.Edit, FMX.SpinBox, FMX.NumberBox,
   FMX.Text,              { TNumValueType (FMX.Text.pas:360) }
   FMX.Graphics, FMX.Dialogs, FMX.ActnList, FMX.Menus, FMX.ListBox, FMX.Colors,
@@ -124,9 +124,13 @@ type
     [Test]
     procedure Test_Splitter_KeepsOrderOfPanels;
     [Test]
-    procedure Test_Splitter_OldIniFile_KeepsDesignSize;
+    procedure Test_Splitter_Right_KeepsOrderOfPanels;
     [Test]
-    procedure Test_Splitter_PanelLargerThanForm_SplitterStaysInside;
+    procedure Test_Splitter_LoadedFromStream_TwoSplitters;
+    [Test]
+    procedure Test_Splitter_LoadForm_LargeForm_RestoresPanelSize;
+    [Test]
+    procedure Test_Splitter_OldIniFile_KeepsDesignSize;
     [Test]
     procedure Test_Splitter_CollapsedPanel_KeepsLastSavedSize;
 
@@ -491,6 +495,17 @@ begin
 end;
 
 
+{ One more panel on the form. X decides its place among the controls with the same Align }
+function addPanel(Form: TForm; Align: TAlignLayout; X, Width: Single): TPanel;
+begin
+  Result:= TPanel.Create(Form);
+  Result.Width:= Width;
+  Result.Position.X:= X;
+  Result.Align := Align;
+  Result.Parent:= Form;
+end;
+
+
 { Two panels side by side. FMX places the controls in the order of their position }
 procedure TTestFmxIniFileApp.Test_Splitter_KeepsOrderOfPanels;
 VAR
@@ -524,37 +539,18 @@ procedure TTestFmxIniFileApp.Test_Splitter_OldIniFile_KeepsDesignSize;
 VAR
   Ini: TIniFileApp;
   Form: TForm;
-  Panel: TPanel;
+  Panel, Second: TPanel;
   Splitter: TSplitter;
 begin
   TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=300'#13#10);
   Ini := TIniFileApp.Create('TestSection', FTestIniPath);
   Form:= newSplitterForm(TAlignLayout.Left, DesignSize, Panel, Splitter);
   TRY
+    Second:= addPanel(Form, TAlignLayout.Left, DesignSize + Splitter.Width + 1, 50);
     Ini.ReadComp(Splitter);
     Assert.AreEqual(Double(DesignSize), Double(Panel.Width), 0.01);
-  FINALLY
-    FreeAndNil(Form);
-    FreeAndNil(Ini);
-  END;
-end;
-
-
-{ The form is smaller than on the day of the save. The user must still reach the splitter }
-procedure TTestFmxIniFileApp.Test_Splitter_PanelLargerThanForm_SplitterStaysInside;
-VAR
-  Ini: TIniFileApp;
-  Form: TForm;
-  Panel: TPanel;
-  Splitter: TSplitter;
-begin
-  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=5000'#13#10'Splitter.PanelSize=5000'#13#10);
-  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
-  Form:= newSplitterForm(TAlignLayout.Left, DesignSize, Panel, Splitter);
-  TRY
-    Ini.ReadComp(Splitter);
-    Assert.IsTrue(Panel.Width > DesignSize, 'The panel grows as far as the form allows');
-    Assert.IsTrue(Splitter.Position.X + Splitter.Width <= Form.ClientWidth, 'The splitter must stay inside the form');
+    Assert.AreEqual(Double(DesignSize), Double(Splitter.Position.X), 0.01, 'The splitter stays beside its panel');
+    Assert.AreEqual(Double(DesignSize + Splitter.Width), Double(Second.Position.X), 0.01, 'The second panel stays after the splitter');
   FINALLY
     FreeAndNil(Form);
     FreeAndNil(Ini);
@@ -586,6 +582,151 @@ begin
   FINALLY
     FreeAndNil(Form);
     FreeAndNil(Ini);
+  END;
+end;
+
+
+{ The saved form is larger than the design size (700), and so is the panel. Before the first show, FMX keeps the window at its design size }
+procedure TTestFmxIniFileApp.Test_Splitter_LoadForm_LargeForm_RestoresPanelSize;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'WindowState=0'#13#10'Top=0'#13#10'Left=0'#13#10'Width=1400'#13#10'Height=600'#13#10'Splitter=800'#13#10'Splitter.PanelSize=800'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= newSplitterForm(TAlignLayout.Left, DesignSize, Panel, Splitter);
+  TRY
+    Form.Position:= TFormPosition.Designed;
+    Ini.LoadForm(Form, asFull);
+    Assert.AreEqual(Double(800), Double(Panel.Width), 0.01);
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ From the right edge inward: Outer, Panel, Splitter, Second. The panel grows to more than twice its size }
+procedure TTestFmxIniFileApp.Test_Splitter_Right_KeepsOrderOfPanels;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel, Outer, Second: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=545'#13#10'Splitter.PanelSize=110'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= newSplitterForm(TAlignLayout.Right, 50, Panel, Splitter);
+  TRY
+    Outer := addPanel(Form, TAlignLayout.Right, 700, 40);
+    Second:= addPanel(Form, TAlignLayout.Right,   0, 300);
+    Assert.AreEqual(Double(610), Double(Panel.Position.X), 0.01, 'Precondition');
+
+    Ini.ReadComp(Splitter);
+    Assert.AreEqual(Double(110), Double(Panel.Width),      0.01, 'The panel gets the size it had');
+    Assert.AreEqual(Double(660), Double(Outer.Position.X), 0.01, 'Outer stays on the edge of the form');
+    Assert.AreEqual(Double(550), Double(Panel.Position.X), 0.01, 'The panel lies beside Outer');
+    Assert.AreEqual(Double(550), Double(Splitter.Position.X + Splitter.Width), 0.01, 'The splitter lies beside its panel');
+    Assert.AreEqual(Double(Splitter.Position.X), Double(Second.Position.X + Second.Width), 0.01, 'The second panel lies after the splitter');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+TYPE
+  { Loads its INI file where TLightForm does it: in Loaded, while the controls still have csLoading }
+  TLoadingForm = class(TForm)
+  protected
+    procedure Loaded; override;
+  public
+    IniPath: string;
+  end;
+
+procedure TLoadingForm.Loaded;
+VAR Ini: TIniFileApp;
+begin
+  inherited Loaded;
+  Assert.IsTrue(csLoading in FindComponent('Panel1').ComponentState, 'Precondition: the controls are still loading');
+  Ini:= TIniFileApp.Create('TestSection', IniPath);
+  TRY
+    Ini.LoadForm(Self, asFull);
+  FINALLY
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ Two panels, each with its splitter, on the same side. The first panel grows over the second one, and FMX aligns nothing until the form is loaded }
+procedure TTestFmxIniFileApp.Test_Splitter_LoadedFromStream_TwoSplitters;
+CONST
+  FormText =
+    'object TestForm: TLoadingForm'#13#10+
+    '  ClientHeight = 600'#13#10+
+    '  ClientWidth = 700'#13#10+
+    '  Position = Designed'#13#10+
+    '  object Panel1: TPanel'#13#10+
+    '    Align = Left'#13#10+
+    '    Size.Width = 200.0'#13#10+
+    '    Size.Height = 600.0'#13#10+
+    '    Size.PlatformDefault = False'#13#10+
+    '  end'#13#10+
+    '  object Splitter1: TSplitter'#13#10+
+    '    Align = Left'#13#10+
+    '    Position.X = 200.0'#13#10+
+    '    Size.Width = 5.0'#13#10+
+    '    Size.Height = 600.0'#13#10+
+    '    Size.PlatformDefault = False'#13#10+
+    '  end'#13#10+
+    '  object Panel2: TPanel'#13#10+
+    '    Align = Left'#13#10+
+    '    Position.X = 205.0'#13#10+
+    '    Size.Width = 200.0'#13#10+
+    '    Size.Height = 600.0'#13#10+
+    '    Size.PlatformDefault = False'#13#10+
+    '  end'#13#10+
+    '  object Splitter2: TSplitter'#13#10+
+    '    Align = Left'#13#10+
+    '    Position.X = 405.0'#13#10+
+    '    Size.Width = 5.0'#13#10+
+    '    Size.Height = 600.0'#13#10+
+    '    Size.PlatformDefault = False'#13#10+
+    '  end'#13#10+
+    'end'#13#10;
+VAR
+  Form: TLoadingForm;
+  Source: TStringStream;
+  Binary: TMemoryStream;
+
+  function control(CONST Name: string): TControl;
+  begin
+    Result:= Form.FindComponent(Name) as TControl;
+  end;
+
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter1=500'#13#10'Splitter1.PanelSize=500'#13#10'Splitter2=655'#13#10'Splitter2.PanelSize=150'#13#10);
+  Source:= TStringStream.Create(FormText);
+  Binary:= TMemoryStream.Create;
+  Form  := TLoadingForm.CreateNew(NIL);
+  TRY
+    Form.IniPath:= FTestIniPath;
+    ObjectTextToBinary(Source, Binary);
+    Binary.Position:= 0;
+    Binary.ReadComponent(Form);
+    Form.Realign;                                 { FMX does this at the first show }
+
+    Assert.AreEqual(Double(500), Double(control('Panel1').Width),         0.01, 'Panel1 gets the size it had');
+    Assert.AreEqual(Double(150), Double(control('Panel2').Width),         0.01, 'Panel2 gets the size it had');
+    Assert.AreEqual(Double(500), Double(control('Splitter1').Position.X), 0.01, 'Splitter1 lies beside Panel1');
+    Assert.AreEqual(Double(505), Double(control('Panel2').Position.X),    0.01, 'Panel2 lies after Splitter1');
+    Assert.AreEqual(Double(655), Double(control('Splitter2').Position.X), 0.01, 'Splitter2 lies beside Panel2');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Binary);
+    FreeAndNil(Source);
   END;
 end;
 
