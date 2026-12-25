@@ -268,33 +268,45 @@ end;
 
 
 { Converts a color bitmap to 8-bit grayscale.
-  Warning: Converting to pf8bit may cause banding artifacts (similar to GIF color reduction). }
+  The bitmap gets the palette of SetBitmapGrayPalette, so the value of a pixel (0..255) IS its gray level.
+
+  We write the 8-bit pixels ourselves. If we let the VCL reduce the desaturated 32-bit image, we lose most gray levels:
+  TBitmap.SetPixelFormat(pf8bit) replaces whatever palette the bitmap has with the one of CreateHalftonePalette, which holds only
+  28 grays, scattered between the colors (gray 184 becomes entry 239, which is gray 178). }
 procedure ConvertToGrayscale(BMP: TBitmap);
+VAR
+   Grays: TBytes;     { Gray levels, row after row }
+   i: NativeInt;
 begin
   Assert(BMP <> NIL, 'ConvertToGrayscale: BMP parameter cannot be nil');
 
   // Step 1: Convert to 32-bit for pixel manipulation
   BMP.PixelFormat:= pf32bit;
 
-  // Step 2: Desaturate each pixel
+  // Step 2: Compute the gray level of each pixel
+  SetLength(Grays, NativeInt(BMP.Width) * BMP.Height);
+  i:= 0;
   for var Row:= 0 to BMP.Height-1 do
   begin
     var Line:= PDword(BMP.ScanLine[Row]);
-    var Col:= BMP.Width;
-    WHILE Col > 0 DO
+    for var Col:= 0 to BMP.Width-1 do
     begin
-      Line^:= RGB2Gray(Line^);
+      Grays[i]:= RGB2Gray(Line^) AND $FF;
       Inc(Line);
-      Dec(Col);
+      Inc(i);
     end;
   end;
 
-  // Step 3: Set the grayscale palette
+  // Step 3: Change to 8-bit, then set the grayscale palette. In this order, because changing the PixelFormat replaces the palette
+  BMP.PixelFormat:= pf8bit;
   SetBitmapGrayPalette(BMP);
 
-  { Step 4: Reduce to 8-bit.
-    This may cause banding/dithering artifacts (like converting high-color to 256-color GIF) }
-  BMP.PixelFormat:= pf8bit;
+  // Step 4: Write the gray levels
+  if BMP.Width > 0 then
+   for var Row:= 0 to BMP.Height-1 do
+     Move(Grays[NativeInt(Row) * BMP.Width], BMP.ScanLine[Row]^, BMP.Width);
+
+  BMP.Modified:= TRUE;   { Fires OnChange. Writing through ScanLine does not do it }
 end;
 {$IFDEF GRAY_RANGECHECKS_ON}{$R+}{$ENDIF}
 
