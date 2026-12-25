@@ -6,6 +6,9 @@ UNIT LightVcl.Visual.Splitter;
    A copy of the VCL TSplitter whose MinSize defaults to 1 pixel instead of 30,
    so a panel can be dragged almost closed. MinSize cannot be 0: its type is NaturalNumber (1..High(Integer)).
    Needed by DNA Baser.
+
+   As in TSplitter, the panel cannot grow past the edge of the parent, so the splitter stays where the user can reach it.
+   Exception: directly on a TScrollBox there is no limit, because the user can scroll to the splitter.
 =============================================================================================================}
 
 {$S-,W-,R-,H+,X+}
@@ -36,7 +39,7 @@ TYPE
     FLineDC : HDC;
     FLineVisible: Boolean;
     FMinSize: NaturalNumber;
-    //FMaxSize: Integer;
+    FMaxSize: Integer;
     FNewSize: Integer;
     FOldKeyDown: TKeyEvent;
     FOldSize: Integer;
@@ -57,6 +60,7 @@ TYPE
     procedure UpdateSize(X, Y: Integer);
   protected
     function  CanResize(var NewSize: Integer): Boolean; reintroduce;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     function  DoCanResize(var NewSize: Integer): Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -125,6 +129,18 @@ begin
 end;
 
 
+{ MinSize is in pixels, so it must follow the DPI, as in TSplitter }
+procedure TCubicSplitter.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+var
+  NewMinSize: Integer;
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  NewMinSize := MulDiv(FMinSize, M, D);
+  if NewMinSize < 1 then NewMinSize := 1;
+  FMinSize := NewMinSize;
+end;
+
+
 
 
 
@@ -161,7 +177,9 @@ end;
                                 INPUT EVENTS
 ===============================================================================}
 procedure TCubicSplitter.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-//var I: Integer;
+var
+  I: Integer;
+  CurrentKeyDown, OwnKeyDown: TKeyEvent;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if Button = mbLeft then
@@ -170,24 +188,26 @@ begin
     FDownPos := Point(X, Y);
     if Assigned(FControl) then
     begin
-      {
-      if Align in [alLeft, alRight] then
+      if Parent is TScrollBox then
+        FMaxSize := High(Integer)
+      else if Align in [alLeft, alRight] then
       begin
         FMaxSize := Parent.ClientWidth - FMinSize;
         for I := 0 to Parent.ControlCount - 1 do
-          with Parent.Controls[I] do
-            if Visible and (Align in [alLeft, alRight]) then Dec(FMaxSize, Width);
+          if Parent.Controls[I].Visible and (Parent.Controls[I].Align in [alLeft, alRight]) then
+            Dec(FMaxSize, Parent.Controls[I].Width);
         Inc(FMaxSize, FControl.Width);
       end
       else
-       begin
-        FMaxSize := Parent.ClientHeight- FMinSize;
+      begin
+        FMaxSize := Parent.ClientHeight - FMinSize;
         for I := 0 to Parent.ControlCount - 1 do
-          with Parent.Controls[I] do
-            if Align in [alTop, alBottom] then Dec(FMaxSize, Height);
+          if Parent.Controls[I].Visible and (Parent.Controls[I].Align in [alTop, alBottom]) then
+            Dec(FMaxSize, Parent.Controls[I].Height);
         Inc(FMaxSize, FControl.Height);
-       end;
-       }
+      end;
+      if FMaxSize < FMinSize then   { The other panels fill the whole parent }
+        FMaxSize := FMinSize;
       UpdateSize(X, Y);
       AllocateLineDC;
       with ValidParentForm(Self) do
@@ -198,7 +218,13 @@ begin
           FOldKeyDown := @FocusKeyDown;
           (FActiveControl as IControl).HookDelegate('OnKeyDown', @FOldKeyDown);
 {$ELSE}
-          FOldKeyDown := TWinControlAccess(FActiveControl).OnKeyDown;
+          { An exception in OnMoved leaves MouseUp before StopSizing, so our handler can still be installed here.
+            Saved as "the old handler" it would call itself without end at the next key press. Keep the one saved before. }
+          CurrentKeyDown := TWinControlAccess(FActiveControl).OnKeyDown;
+          OwnKeyDown := FocusKeyDown;
+          if (TMethod(CurrentKeyDown).Code <> TMethod(OwnKeyDown).Code)
+          or (TMethod(CurrentKeyDown).Data <> TMethod(OwnKeyDown).Data)
+          then FOldKeyDown := CurrentKeyDown;
           TWinControlAccess(FActiveControl).OnKeyDown := FocusKeyDown;
 {$ENDIF}
         end;
@@ -320,8 +346,9 @@ begin
   end;
   NewSize := S;
   if S < FMinSize then
-    NewSize := FMinSize;
-  {else if S > FMaxSize then NewSize := FMaxSize;}
+    NewSize := FMinSize
+  else if S > FMaxSize then
+    NewSize := FMaxSize;
   if S <> NewSize then
   begin
     if Align in [alRight, alBottom] then
