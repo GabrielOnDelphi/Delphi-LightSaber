@@ -26,7 +26,8 @@ USES
    VCL.GraphUtil, Vcl.Graphics, FMX.Graphics, FMX.Surfaces;
 
 { Resizes bitmap in-place using FMX CreateThumbnail.
-  BMP will be converted to pf32bit. }
+  BMP will be converted to pf32bit.
+  The picture is never distorted: if NewWidth x NewHeight has another aspect ratio, CreateThumbnail centers the picture and leaves empty bands (TBitmap.CreateThumbnail in FMX.Graphics.pas calls TRectF.FitInto). }
 procedure ResizeFMX(BMP: Vcl.Graphics.TBitmap; NewWidth, NewHeight: Integer);
 
 { Creates a NEW resized copy of InputBMP. Caller must free the result.
