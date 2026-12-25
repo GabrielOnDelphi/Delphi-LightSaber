@@ -36,7 +36,7 @@ TYPE
     property WordWrap: Boolean read FWordWrap write FWordWrap default TRUE;
     property Gutter  : Integer read FGutter   write FGutter   default 0;     { Show red gutter on the right side and top. Used in c:\Projects\BioniX\Projects\Project - Monitor - Multimonitor env simulator }
     property Align;
-    property Alignment;
+    property Alignment default taLeftJustify;                                { MUST match the constructor, otherwise taCenter chosen in the Object Inspector is not written to the DFM and is lost at run time }
     property Anchors;
     property AutoSize;
     property BevelEdges;
