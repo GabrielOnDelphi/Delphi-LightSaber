@@ -24,7 +24,6 @@ TYPE
   public
     class function MayCreateEnglish(CONST EnglishFile: string): Boolean; static;
     class function Refusal(CONST TargetFile: string): string; static;
-    class function MustAsk(CONST TargetFile: string; Overwrite: Boolean): Boolean; static;
   end;
 
   [TestFixture]
@@ -63,10 +62,6 @@ TYPE
 
     [Test]
     procedure Test_UpdateGerman_GermanInUse_IsAllowed;
-
-    { Must the window ask "Overwrite?" ? }
-    [Test]
-    procedure Test_AsksOverwrite_OnlyWithTheOption;
   end;
 
 
@@ -93,12 +88,6 @@ end;
 class function TTranslEditorProbe.Refusal(CONST TargetFile: string): string;
 begin
   Result:= wrongSourceLanguage(TargetFile);
-end;
-
-
-class function TTranslEditorProbe.MustAsk(CONST TargetFile: string; Overwrite: Boolean): Boolean;
-begin
-  Result:= mustAskOverwrite(TargetFile, Overwrite);
 end;
 
 
@@ -187,14 +176,6 @@ begin
   AppData.Translator.CurLanguage:= FGermanFile;
 
   Assert.AreEqual('', TTranslEditorProbe.Refusal(FGermanFile));
-end;
-
-
-procedure TTestFormTranslEditorBaseline.Test_AsksOverwrite_OnlyWithTheOption;
-begin
-  Assert.IsTrue (TTranslEditorProbe.MustAsk(FGermanFile, TRUE)            , 'The existing file will be replaced');
-  Assert.IsFalse(TTranslEditorProbe.MustAsk(FGermanFile, FALSE)           , 'Option off: nothing is replaced');
-  Assert.IsFalse(TTranslEditorProbe.MustAsk(FFolder + 'French.ini', TRUE) , 'A new file replaces nothing');
 end;
 
 

@@ -222,7 +222,7 @@ var
 begin
   Lbl:= TMinimalPathLabel.Create(FForm);
   try
-    Assert.AreEqual('Minimized text', Lbl.CaptionMin, 'Default CaptionMin should be "Minimized text"');
+    Assert.AreEqual('', Lbl.CaptionMin, 'The sample text of the form designer is not in the property');
   finally
     FreeAndNil(Lbl);
   end;

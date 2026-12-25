@@ -1,7 +1,7 @@
 unit Test.LightCore.IO;
 
 {=============================================================================================================
-   2026.10.01
+   2026.12.25
    Unit tests for LightCore.IO.pas
    Tests file/folder operations, path manipulation, and file type detection
 
@@ -416,6 +416,9 @@ type
 
     [Test]
     procedure TestBackupFileIncrement_ExtensionEndsInDigit_KeepsExtension;
+
+    [Test]
+    procedure TestBackupFileIncrement_SourceIsBak_KeepsName;
 
     [Test]
     procedure TestCopyFileTop_ShortSource_CopiesAll;
@@ -1769,6 +1772,18 @@ begin
   Assert.AreEqual(Source+ '.bak',     BackupFileIncrement(Source), 'First backup');
   Assert.AreEqual(Source+ '_001.bak', BackupFileIncrement(Source), 'Second backup');
   Assert.AreEqual(Source+ '_002.bak', BackupFileIncrement(Source), 'Third backup');
+end;
+
+
+{ A backup named data6.bak looks like another file }
+procedure TTestLightCoreIO.TestBackupFileIncrement_SourceIsBak_KeepsName;
+var
+  Source: string;
+begin
+  Source:= TPath.Combine(FTestDir, 'data5.bak');
+  TFile.WriteAllText(Source, 'data');
+  Assert.AreEqual(TPath.Combine(FTestDir, 'data5_001.bak'), BackupFileIncrement(Source), 'First backup');
+  Assert.AreEqual(TPath.Combine(FTestDir, 'data5_002.bak'), BackupFileIncrement(Source), 'Second backup');
 end;
 
 

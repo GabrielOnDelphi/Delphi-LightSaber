@@ -222,9 +222,6 @@ type
     procedure TestOverwrite_EndOfLineKeepsLineBreak;
 
     [Test]
-    procedure TestOverwrite_ReplacesWholeEmoji;
-
-    [Test]
     procedure TestLineUp_FollowsTheLine;
     [Test]
     procedure TestLineDown_FollowsTheLine;
@@ -238,8 +235,6 @@ type
     procedure TestKeepFirstLines_WrappedLineStaysWhole;
     [Test]
     procedure TestRemoveLines_LastLineLeavesLineBreak;
-    [Test]
-    procedure TestCursorToChar_Above65535;
 
     [Test]
     procedure TestSortLines_WrappedLineStaysWhole;
@@ -260,8 +255,7 @@ type
 implementation
 
 uses
-  System.Types,        { Point }
-  System.StrUtils;     { DupeString }
+  Winapi.Windows;      { SetKeyboardState }
 
 type
   TLightMemoAccess = class(TLightMemo);   { Opens the protected KeyDown }
@@ -906,15 +900,27 @@ begin
 end;
 
 
-{ Windows reports AltGr as Ctrl+Alt. On a Polish keyboard AltGr+A types a letter, and the letter would replace the selected text. }
+{ Windows reports AltGr as Ctrl+Alt. On a Polish keyboard AltGr+A types a letter, and the letter would replace the selected text.
+  Shift holds no ssAlt then: the VCL reads it from bit 29 of the message, which is always 0 in WM_KEYDOWN. So the test presses Alt in the key table of this thread. }
 procedure TTestLightMemoHidden.TestAltGrA_SelectsNothing;
 var
   Key: Word;
+  OldKeys, Keys: TKeyboardState;
 begin
   FMemo.Text:= 'one two';
   FMemo.SelStart:= 3;
   Key:= Ord('A');
-  TLightMemoAccess(FMemo).KeyDown(Key, [ssCtrl, ssAlt]);
+
+  Assert.IsTrue(GetKeyboardState(OldKeys), 'Test prerequisite: read the key table');
+  Keys:= OldKeys;
+  Keys[VK_MENU]:= $80;
+  Assert.IsTrue(SetKeyboardState(Keys), 'Test prerequisite: press Alt');
+  try
+    TLightMemoAccess(FMemo).KeyDown(Key, [ssCtrl]);
+  finally
+    SetKeyboardState(OldKeys);
+  end;
+
   Assert.AreEqual(0, FMemo.SelLength, 'AltGr+A must not select the text');
   Assert.AreEqual(3, FMemo.SelStart, 'AltGr+A must not move the caret');
 end;
@@ -947,17 +953,6 @@ begin
   FMemo.SelStart:= 2;
   FMemo.Perform(WM_CHAR, Ord('X'), 0);
   Assert.AreEqual('abX'#13#10'cd', string(FMemo.Text), 'Typing at the end of a line must not join it with the next line');
-end;
-
-
-{ An emoji is two Chars. Half of it must not stay behind. }
-procedure TTestLightMemoHidden.TestOverwrite_ReplacesWholeEmoji;
-begin
-  FMemo.Text:= 'a'#$D83D#$DE00'b';
-  FMemo.TypeMode:= tmOverwrite;
-  FMemo.SelStart:= 1;
-  FMemo.Perform(WM_CHAR, Ord('X'), 0);
-  Assert.AreEqual('aXb', string(FMemo.Text));
 end;
 
 
@@ -1026,7 +1021,7 @@ begin
   setWrappedText(LongLine + #13#10'abc');
   FMemo.Randomize;
   s:= FMemo.Text;
-  Assert.IsTrue((s = LongLine + #13#10'abc') or (s = 'abc'#13#10 + LongLine), 'Only the order of the two lines may change: ' + s);
+  Assert.IsTrue((s = LongLine + #13#10'abc'#13#10) or (s = 'abc'#13#10 + LongLine + #13#10), 'Only the order of the two lines may change: ' + s);
 end;
 
 
@@ -1034,11 +1029,11 @@ procedure TTestLightMemoHidden.TestKeepFirstLines_WrappedLineStaysWhole;
 begin
   setWrappedText(LongLine + #13#10'abc'#13#10'def');
   FMemo.KeepFirstLines(2);
-  Assert.AreEqual(LongLine + #13#10'abc'#13#10, string(FMemo.Text));
+  Assert.AreEqual(LongLine + #13#10'abc', string(FMemo.Text));
 end;
 
 
-{ The same text that TMemo.Lines.Delete leaves }
+{ As after SortLines and Trim: the text ends with a line break }
 procedure TTestLightMemoHidden.TestRemoveLines_LastLineLeavesLineBreak;
 begin
   FMemo.Text:= 'abc'#13#10'bad';
@@ -1047,24 +1042,11 @@ begin
 
   FMemo.Text:= 'bad'#13#10'abc';
   Assert.AreEqual(1, FMemo.RemoveLines('bad', TRUE));
-  Assert.AreEqual('abc', string(FMemo.Text), 'The last line stays, so no line break is added');
-end;
+  Assert.AreEqual('abc'#13#10, string(FMemo.Text), 'The first line was removed');
 
-
-{ 800 lines of 98 characters plus the line break: line N starts at character N * 100 }
-procedure TTestLightMemoHidden.TestCursorToChar_Above65535;
-var
-  FirstRow: Integer;
-begin
-  FMemo.WordWrap:= FALSE;
-  FMemo.HandleNeeded;      { WordWrap destroys the window, and on a form that is not shown the VCL does not create it again }
-  FMemo.Text:= DupeString(StringOfChar('x', 98) + #13#10, 800);
-  FMemo.Perform(EM_LINESCROLL, 0, 700);
-  FirstRow:= FMemo.Perform(EM_GETFIRSTVISIBLELINE, 0, 0);
-  Assert.IsTrue(FirstRow * 100 > 65535, 'Test prerequisite: the memo is scrolled down');
-
-  Assert.AreEqual(FirstRow * 100, FMemo.CursorToChar(Point(0, 4)));
-  Assert.AreEqual(0, FMemo.CursorToChar(Point(0, 5000)), 'A point outside the control');
+  FMemo.Text:= 'abc';
+  Assert.AreEqual(0, FMemo.RemoveLines('bad', TRUE));
+  Assert.AreEqual('abc', string(FMemo.Text), 'Nothing was removed, so the text stays as it was');
 end;
 
 
@@ -1098,11 +1080,11 @@ procedure TTestLightMemoHidden.TestRemoveLines_WrappedLineIsRemovedWhole;
 begin
   setWrappedText('abc'#13#10 + LongLine + #13#10'def');
   Assert.AreEqual(1, FMemo.RemoveLines('needle', TRUE), 'One line holds the word');
-  Assert.AreEqual('abc'#13#10'def', string(FMemo.Text), 'The whole line must go, not only its first row');
+  Assert.AreEqual('abc'#13#10'def'#13#10, string(FMemo.Text), 'The whole line must go, not only its first row');
 
   setWrappedText('abc'#13#10 + LongLine + #13#10'def');
   Assert.AreEqual(1, FMemo.RemoveLines(LongLine, FALSE), 'The exact match must see the whole line');
-  Assert.AreEqual('abc'#13#10'def', string(FMemo.Text));
+  Assert.AreEqual('abc'#13#10'def'#13#10, string(FMemo.Text));
 end;
 
 

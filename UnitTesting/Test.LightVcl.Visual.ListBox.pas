@@ -282,7 +282,7 @@ type
     [Test]
     procedure TestDeleteSelectedAndFocus_SelectsNextItem;
     [Test]
-    procedure TestMouseMove_GivesOwnHintBack;
+    procedure TestHintShow_FileUnderMouse;
     [Test]
     procedure TestDirListBox_ShowHiddenBeforeParent;
   end;
@@ -1500,16 +1500,25 @@ begin
 end;
 
 
-procedure TTestLightFileLists.TestMouseMove_GivesOwnHintBack;
+{ The VCL sends CM_HINTSHOW right before it shows a hint. HintStr then holds the Hint of the control }
+procedure TTestLightFileLists.TestHintShow_FileUnderMouse;
+var
+  Info: Vcl.Controls.THintInfo;      { Vcl.Forms has a deprecated type with this name }
 begin
-  FFileList.ShowHint:= TRUE;
   FFileList.Hint:= FormHint;
 
-  FFileList.MouseMove([], 5, 5);
-  Assert.AreEqual('a.txt', FFileList.Hint, 'Over a file the hint is the name of the file');
+  Info:= Default(Vcl.Controls.THintInfo);
+  Info.HintStr:= FormHint;
+  Info.CursorPos:= Point(5, 5);
+  FFileList.Perform(CM_HINTSHOW, 0, LPARAM(@Info));
+  Assert.AreEqual('a.txt', Info.HintStr, 'Over a file the hint is the name of the file');
 
-  FFileList.MouseMove([], 5, FFileList.ItemHeight * FFileList.Items.Count + 5);
-  Assert.AreEqual(FormHint, FFileList.Hint, 'Below the last file the control shows its own hint');
+  Info:= Default(Vcl.Controls.THintInfo);
+  Info.HintStr:= FormHint;
+  Info.CursorPos:= Point(5, FFileList.ItemHeight * FFileList.Items.Count + 5);
+  FFileList.Perform(CM_HINTSHOW, 0, LPARAM(@Info));
+  Assert.AreEqual(FormHint, Info.HintStr, 'Below the last file the control shows its own hint');
+  Assert.AreEqual(FormHint, FFileList.Hint, 'The property never changes');
 end;
 
 

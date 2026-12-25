@@ -169,7 +169,9 @@ type
     [Test]
     procedure TestNetwork_NoCreateBeforeTheShareAnswers;
     [Test]
-    procedure TestNetwork_MissingShare_CreateStaysDisabled;
+    [TestCase('Folder', 'itFolder')]
+    [TestCase('File', 'itFile')]
+    procedure TestNetwork_MissingShare_CreateStaysDisabled(InputType: TInputType);
     [Test]
     procedure TestNetwork_ReadyAnswerIsDroppedWhenTheTextChanges;
     [Test]
@@ -347,6 +349,9 @@ begin
       'L=' + IntToStr(MulDiv(3, PPI, 96)) + ' T=' + IntToStr(MulDiv(2, PPI, 96)) + ' R=' + IntToStr(MulDiv(1, PPI, 96)) + ' B=' + IntToStr(MulDiv(1, PPI, 96)),
       'L=' + IntToStr(Edit.Margins.Left)  + ' T=' + IntToStr(Edit.Margins.Top)   + ' R=' + IntToStr(Edit.Margins.Right)  + ' B=' + IntToStr(Edit.Margins.Bottom),
       'Edit box margins at 144 PPI (T139)');
+
+    Assert.AreEqual(24, Edit.Images.Width, 'The 16 pixel folder icon at 150 %');
+    Assert.AreEqual(2, Edit.Images.Count, 'The closed and the open folder');
   finally
     FreeAndNil(Form);
   end;
@@ -1113,12 +1118,13 @@ end;
 
 
 { A server that is off gives the same answer: the root of the share does not exist }
-procedure TTesTlightPathEdit.TestNetwork_MissingShare_CreateStaysDisabled;
+procedure TTesTlightPathEdit.TestNetwork_MissingShare_CreateStaysDisabled(InputType: TInputType);
 var PathEdit: TlightPathEdit;
 begin
   PathEdit:= TlightPathEdit.Create(FForm);
   PathEdit.Parent:= FForm;
-  PathEdit.Path:= '\\localhost\NoSuchShare_T285\Folder\';
+  PathEdit.InputType:= InputType;
+  PathEdit.Path:= '\\localhost\NoSuchShare_T285\Name';
   Assert.IsTrue(PumpUntil(function: Boolean
                           begin
                             Result:= EditBox(PathEdit).Color = clRedFade;

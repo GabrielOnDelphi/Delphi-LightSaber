@@ -22,7 +22,9 @@ uses
   Vcl.ActnList,
   Vcl.ComCtrls,
   Vcl.Graphics,
-  Vcl.Imaging.PngImage;
+  Vcl.Imaging.PngImage,
+  Vcl.NumberBox,
+  Vcl.Samples.Spin;
 
 type
   { Records every Update: V = the control was visible at that moment, h = it was hidden }
@@ -265,6 +267,17 @@ type
 
     [Test]
     procedure TestSetChildVisibility_NilRaisesException;
+
+    { ValueInLimits Tests }
+    [Test]
+    procedure TestValueInLimits_SpinEdit;
+
+    [Test]
+    procedure TestValueInLimits_NumberBoxWithoutLimits;
+
+    { RichEditLineHeight Tests }
+    [Test]
+    procedure TestRichEditLineHeight_WholePoints;
   end;
 
 implementation
@@ -1342,6 +1355,66 @@ begin
       SetChildVisibility(NIL, TRUE, TRUE);
     end,
     Exception);
+end;
+
+
+{ ValueInLimits Tests }
+
+procedure TTestVclUtils.TestValueInLimits_SpinEdit;
+var
+  Spin: TSpinEdit;
+begin
+  Spin:= TSpinEdit.Create(NIL);
+  try
+    Spin.Text:= '500';
+    Assert.AreEqual(500, ValueInLimits(Spin), 'MinValue = MaxValue: no limits');
+
+    Spin.MinValue:= 10;
+    Spin.MaxValue:= 100;
+    Assert.AreEqual(500, Spin.Value, 'Precondition: the box itself did not apply its limits');
+    Assert.AreEqual(100, ValueInLimits(Spin), 'Above MaxValue');
+
+    Spin.Text:= '3';
+    Assert.AreEqual(10, ValueInLimits(Spin), 'Below MinValue');
+
+    Spin.Text:= '50';
+    Assert.AreEqual(50, ValueInLimits(Spin), 'Inside the limits');
+  finally
+    FreeAndNil(Spin);
+  end;
+end;
+
+
+procedure TTestVclUtils.TestValueInLimits_NumberBoxWithoutLimits;
+var
+  Box: TNumberBox;
+begin
+  Box:= TNumberBox.Create(NIL);
+  try
+    Box.Value:= 500;
+    Assert.IsTrue(ValueInLimits(Box) = 500, 'Both limits are 0: no limits');
+  finally
+    FreeAndNil(Box);
+  end;
+end;
+
+
+{ RichEditLineHeight Tests }
+
+{ 23 pixels is the distance between two lines measured in a real rich edit. The font itself, 9.6 points, has a height of only 21 }
+procedure TTestVclUtils.TestRichEditLineHeight_WholePoints;
+var
+  Font: TFont;
+begin
+  Font:= TFont.Create;
+  try
+    Font.Name:= 'Segoe UI';
+    Font.PixelsPerInch:= 120;
+    Font.Height:= -16;
+    Assert.AreEqual(23, RichEditLineHeight(Font));
+  finally
+    FreeAndNil(Font);
+  end;
 end;
 
 

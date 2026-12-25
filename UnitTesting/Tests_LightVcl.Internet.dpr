@@ -3,7 +3,7 @@
 {=====================================================
    Tests for units in the LightVcl.Internet.dpk package.
    This package contains internet-related functionality:
-   downloads, email, HTML processing, and the updater.
+   email, HTML processing, and the updater.
 
 When TESTINSIGHT is defined:
   - Test output is redirected to the TestInsight panel inside the Delphi IDE
@@ -36,7 +36,6 @@ uses
   LightCore.AppData,              { TAppDataCore.Unattended }
   { Source units }
   LightVcl.Internet.Common in '..\FrameVCL\LightVcl.Internet.Common.pas',
-  LightVcl.Internet.Download.Indy in '..\FrameVCL\LightVcl.Internet.Download.Indy.pas',
   LightVcl.Internet.Email in '..\FrameVCL\LightVcl.Internet.Email.pas',
   LightVcl.Internet.HTML in '..\FrameVCL\LightVcl.Internet.HTML.pas',
   LightVcl.Internet.Browser in '..\FrameVCL\LightVcl.Internet.Browser.pas',
@@ -45,7 +44,6 @@ uses
   LightCore.Internet.Ftp in '..\LightCore.Internet.Ftp.pas',
   { Test units - add here as tests are created }
   Test.LightCore.Internet.Ftp in 'Test.LightCore.Internet.Ftp.pas',
-  Test.LightVcl.Internet.Download.Indy in 'Test.LightVcl.Internet.Download.Indy.pas',
   Test.LightVcl.Internet.Browser in 'Test.LightVcl.Internet.Browser.pas',
   Test.LightVcl.Internet.PageDriver in 'Test.LightVcl.Internet.PageDriver.pas';
 

@@ -169,8 +169,7 @@ var
 begin
   Second:= TCubicThumbs.Create(FForm);
   TRY
-    Assert.AreEqual('CubicThumbs', FThumbs.Name, 'The first viewer has the default name');
-    Assert.AreNotEqual(FThumbs.Name, Second.Name);
+    Assert.AreEqual('', Second.Name, 'A viewer made in code gives itself no name');
   FINALLY
     FreeAndNil(Second);
   END;

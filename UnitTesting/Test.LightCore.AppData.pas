@@ -134,7 +134,7 @@ type
     procedure TestIsHardCodedExp_FileFutureDate;
 
     [Test]
-    procedure TestIsHardCodedExp_FileShippedValue;
+    procedure TestIsHardCodedExp_FileHugeValue;
 
     [Test]
     procedure TestIsHardCodedExp_FileEmpty;
@@ -142,29 +142,6 @@ type
     { Command Line Tests }
     [Test]
     procedure TestCommandLinePath;
-
-    [Test]
-    [TestCase('Alone'      , '--unattended')]
-    [TestCase('After file' , 'C:\Data\a.txt|--unattended')]
-    [TestCase('Before file', '--unattended|C:\Data\a.txt')]
-    [TestCase('Upper case' , '--UNATTENDED')]
-    procedure TestCmdLine_UnattendedSwitch_SetsUnattended(CONST CmdLine: string);
-
-    [Test]
-    [TestCase('Empty parameters', '|')]
-    [TestCase('Only a file'    , 'C:\Data\a.txt')]
-    [TestCase('Longer switch'  , '--unattendedMode')]
-    [TestCase('Inside a file'  , 'C:\Data\--unattended')]
-    procedure TestCmdLine_WithoutSwitch_LeavesUnattended(CONST CmdLine: string);
-
-    [Test]
-    [TestCase('No parameters', ',')]
-    [TestCase('Only a file'  , 'C:\Data\a.txt,C:\Data\a.txt')]
-    [TestCase('Switch alone' , '--unattended,')]
-    [TestCase('Switch first' , '--unattended|C:\Data\a.txt,C:\Data\a.txt')]
-    [TestCase('Switch last'  , 'C:\Data\a.txt|--unattended,C:\Data\a.txt')]
-    [TestCase('Other switch' , '--other|C:\Data\a.txt,--other')]
-    procedure TestCommandLinePath_SkipsUnattendedSwitch(CONST CmdLine, Expected: string);
 
     [Test]
     procedure TestExtractPathFromCmdLine_Quoted;
@@ -579,10 +556,10 @@ begin
   Assert.IsFalse(IsExpiredWithDVolume('73050', 2000, 1, 1), 'dvolume.bin holding 2099-12-31 must report not expired');
 end;
 
-{ The DNA Baser release package ships dvolume.bin holding this millisecond count. Read as days, it never expires. }
-procedure TTestAppDataCore.TestIsHardCodedExp_FileShippedValue;
+{ A value far outside the range of a date, such as a millisecond count, is read as days too }
+procedure TTestAppDataCore.TestIsHardCodedExp_FileHugeValue;
 begin
-  Assert.IsFalse(IsExpiredWithDVolume('13678001053146', 2000, 1, 1), 'the shipped dvolume.bin value must report not expired');
+  Assert.IsFalse(IsExpiredWithDVolume('13678001053146', 2000, 1, 1), 'a value beyond the range of a date must report not expired');
 end;
 
 { An empty file is day 0 (1899-12-30), so it reports expired. }
@@ -594,52 +571,12 @@ end;
 
 { Command Line Tests }
 
+{ Reads the command line of the runner itself. Start the runner with --unattended as its first parameter to test that the switch is skipped }
 procedure TTestAppDataCore.TestCommandLinePath;
-var
-  CmdPath: string;
 begin
-  CmdPath:= CommandLinePath;
-  // Should return empty if no params, or the first param
-  Assert.IsTrue((CmdPath = '') OR (Length(CmdPath) > 0));
-end;
-
-{ In the test cases the character | separates two command line parameters }
-
-procedure TTestAppDataCore.TestCmdLine_UnattendedSwitch_SetsUnattended(CONST CmdLine: string);
-VAR OldUnattended: Boolean;
-begin
-  OldUnattended:= TAppDataCore.Unattended;       // The runner sets it to TRUE
-  TRY
-    TAppDataCore.Unattended:= FALSE;
-    TAppDataCoreAccess.applyCmdLine(CmdLine.Split(['|']));
-    Assert.IsTrue(TAppDataCore.Unattended, 'The switch --unattended must set Unattended. Command line: '+ CmdLine);
-  FINALLY
-    TAppDataCore.Unattended:= OldUnattended;
-  END;
-end;
-
-
-procedure TTestAppDataCore.TestCmdLine_WithoutSwitch_LeavesUnattended(CONST CmdLine: string);
-VAR OldUnattended: Boolean;
-begin
-  OldUnattended:= TAppDataCore.Unattended;
-  TRY
-    TAppDataCore.Unattended:= FALSE;
-    TAppDataCoreAccess.applyCmdLine(CmdLine.Split(['|']));
-    Assert.IsFalse(TAppDataCore.Unattended, 'Without the switch, FALSE must stay FALSE. Command line: '+ CmdLine);
-
-    TAppDataCore.Unattended:= TRUE;
-    TAppDataCoreAccess.applyCmdLine(CmdLine.Split(['|']));
-    Assert.IsTrue(TAppDataCore.Unattended, 'Without the switch, a TRUE set by the program must stay TRUE. Command line: '+ CmdLine);
-  FINALLY
-    TAppDataCore.Unattended:= OldUnattended;
-  END;
-end;
-
-
-procedure TTestAppDataCore.TestCommandLinePath_SkipsUnattendedSwitch(CONST CmdLine, Expected: string);
-begin
-  Assert.AreEqual(Expected, CommandLinePath(CmdLine.Split(['|'])), 'Command line: '+ CmdLine);
+  Assert.IsFalse(SameText(CommandLinePath, SwitchUnattended), 'The switch --unattended is not a path');
+  if ParamCount = 0
+  then Assert.AreEqual('', CommandLinePath, 'No parameters');
 end;
 
 

@@ -76,16 +76,10 @@ type
     procedure TestSSLHandler_AllowsTLS12;
 
     [Test]
-    procedure TestFormHasInternalSMTPCheckbox;
-
-    [Test]
     procedure TestFormHasHtmlCheckbox;
 
     [Test]
     procedure TestAttachmentBox_ShowsWholeText_SegoeUI10;
-
-    [Test]
-    procedure TestInternalServerBox_ShowsWholeText_SegoeUI10;
 
     [Test]
     [TestCase('10 points', '10')]
@@ -116,16 +110,6 @@ type
 
     [Test]
     procedure TestInitialize_NoExceptionWithoutMainForm;
-
-    { Checkbox Behavior Tests }
-    [Test]
-    procedure TestInternalSMTPClick_HidesServerSettings;
-
-    [Test]
-    procedure TestInternalSMTPClick_ShowsServerSettings;
-
-    [Test]
-    procedure TestInternalSMTP_IsOffAndHidden;
 
     { SaveSettings Tests }
     [Test]
@@ -174,7 +158,6 @@ uses
   FormEmailServer, LightVcl.Common.Translate,
   LightCore.AppData,
   LightVcl.Visual.AppData,
-  LightVcl.Visual.CheckBox,
   FormEmailComposer;
 
 CONST
@@ -449,17 +432,6 @@ begin
 end;
 
 
-procedure TTestFormEmailComposer.TestFormHasInternalSMTPCheckbox;
-var
-  Form: TfrmComposer;
-begin
-  Form:= TfrmComposer.Create(NIL);
-  FTestForm:= Form;
-
-  Assert.IsNotNull(Form.chkInternalSMTP, 'Form should have chkInternalSMTP');
-end;
-
-
 procedure TTestFormEmailComposer.TestFormHasHtmlCheckbox;
 var
   Form: TfrmComposer;
@@ -498,32 +470,6 @@ begin
   TextH:= Form.Canvas.TextHeight('Wg');
   Assert.IsTrue(PathEdit.ClientHeight >= TextH,
     Format('The path is cut: the edit box has %d px inside, the text needs %d', [PathEdit.ClientHeight, TextH]));
-end;
-
-
-{ The check box fills the width of the left panel, so its AutoSize cannot widen it.
-  A second check box, not aligned, measures the width that the same caption needs. }
-procedure TTestFormEmailComposer.TestInternalServerBox_ShowsWholeText_SegoeUI10;
-var
-  Form: TfrmComposer;
-  Measure: TLightCheckBox;
-begin
-  Form:= TfrmComposer.Create(NIL);
-  FTestForm:= Form;
-  Form.Font.Name:= 'Segoe UI';
-  Form.Font.Size:= 10;
-  Form.HandleNeeded;
-  Form.chkInternalSMTP.HandleNeeded;
-
-  Measure:= TLightCheckBox.Create(Form);
-  Measure.Parent  := Form;
-  Measure.Font    := Form.chkInternalSMTP.Font;
-  Measure.Caption := Form.chkInternalSMTP.Caption;
-  Measure.AutoSize:= TRUE;
-
-  Assert.AreEqual(10, Form.chkInternalSMTP.Font.Size, 'Precondition: the check box uses the font of the form');
-  Assert.IsTrue(Form.chkInternalSMTP.Width >= Measure.Width,
-    Format('The caption is cut: the check box is %d px wide, the text needs %d', [Form.chkInternalSMTP.Width, Measure.Width]));
 end;
 
 
@@ -716,59 +662,6 @@ begin
     begin
       Form.Initialize;
     end);
-end;
-
-
-{ Checkbox Behavior Tests }
-
-procedure TTestFormEmailComposer.TestInternalSMTPClick_HidesServerSettings;
-var
-  Form: TfrmComposer;
-begin
-  Form:= TfrmComposer.Create(NIL);
-  FTestForm:= Form;
-  Form.Initialize;
-
-  Form.chkInternalSMTP.Checked:= TRUE;
-  Form.chkInternalSMTPClick(Form);
-
-  Assert.IsFalse(Form.btnServSett.Visible,
-    'Server settings button should be hidden when using internal SMTP');
-end;
-
-
-procedure TTestFormEmailComposer.TestInternalSMTPClick_ShowsServerSettings;
-var
-  Form: TfrmComposer;
-begin
-  Form:= TfrmComposer.Create(NIL);
-  FTestForm:= Form;
-  Form.Initialize;
-
-  Form.chkInternalSMTP.Checked:= FALSE;
-  Form.chkInternalSMTPClick(Form);
-
-  Assert.IsTrue(Form.btnServSett.Visible,
-    'Server settings button should be visible when using external SMTP');
-end;
-
-
-{ The program holds no login for the internal server, so a mail sent through it always fails.
-  A settings file of an older version can still hold a checked box. The user could not switch it off, because the box is hidden. }
-procedure TTestFormEmailComposer.TestInternalSMTP_IsOffAndHidden;
-var
-  Form: TfrmComposer;
-begin
-  Form:= TfrmComposer.Create(NIL);
-  FTestForm:= Form;
-  Assert.IsFalse(Form.chkInternalSMTP.Checked, 'The box must be off by default');
-
-  Form.chkInternalSMTP.Checked:= TRUE;      { As loaded from an old settings file }
-  Form.Initialize;
-
-  Assert.IsFalse(Form.chkInternalSMTP.Visible, 'The box must be hidden');
-  Assert.IsFalse(Form.chkInternalSMTP.Checked, 'A hidden box must be off');
-  Assert.IsTrue (Form.btnServSett.Visible    , 'The user must reach the settings of his own server');
 end;
 
 

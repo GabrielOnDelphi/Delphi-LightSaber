@@ -9,7 +9,7 @@
 #   FrameVCL\AutoTranslator\UnitTesting\Tests_LightVcl.Translator.exe,
 #   and, only with -Live, FrameVCL\AutoTranslator\UnitTesting\Tests_LightVcl.TranslatorLive.exe
 #   (it calls the real DeepL server when a key is set: DEEPL_API_KEY, or %APPDATA%\LightSaber\DeepL.key).
-#   Not run: UnitTesting\FtpLiveTest.exe (a live FTP test against the production server) and the stale
+#   Not run: the stale
 #   UnitTesting\Tests_LightVcl.Translator.dpr (it cannot build; the real one is in FrameVCL\AutoTranslator\UnitTesting\).
 #
 # A run FAILS when, for any EXE:

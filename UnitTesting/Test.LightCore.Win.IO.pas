@@ -80,6 +80,19 @@ type
     [Test]
     procedure TestDriveFreeSpaceF_NoDriveLetter;
 
+    [Test]
+    [TestCase('Share',          '\\server\share,True')]
+    [TestCase('Slashes',        '//server/share,True')]
+    [TestCase('Long form',      '\\?\UNC\server\share,True')]
+    [TestCase('Long form, C:',  '\\?\C:\Windows,False')]
+    [TestCase('C:',             'C:\Windows,False')]
+    [TestCase('File name',      'Image.jpg,False')]
+    [TestCase('URL',            'http://example.com/Image.jpg,False')]
+    procedure TestPathIsOnNetwork(const Path: string; Expected: Boolean);
+
+    [Test]
+    procedure TestPathIsOnNetwork_EmptyPath;
+
     { Parameter Validation Tests }
     [Test]
     procedure TestSetCompressionAtr_EmptyFileName_ShouldRaise;
@@ -343,6 +356,19 @@ begin
   if DirectoryExists('\\localhost\C$\Windows')      { needs an account that may use the administrative share }
   then Assert.IsTrue(DriveFreeSpaceF('\\localhost\C$\Windows') > 0, 'A network path');
   Assert.AreEqual(Int64(0), DriveFreeSpaceF('\\localhost\ZZ-NoSuchShare\Folder'), 'A share that does not exist');
+end;
+
+
+{ C: is a local drive on this PC: TestGetDriveType_SystemDrive checks it }
+procedure TTestVclCommonIO.TestPathIsOnNetwork(const Path: string; Expected: Boolean);
+begin
+  Assert.AreEqual(Expected, PathIsOnNetwork(Path), Path);
+end;
+
+
+procedure TTestVclCommonIO.TestPathIsOnNetwork_EmptyPath;
+begin
+  Assert.IsFalse(PathIsOnNetwork(''));
 end;
 
 

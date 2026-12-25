@@ -1,7 +1,7 @@
 unit Test.LightCore.Internet;
 
 {=============================================================================================================
-   2026.01.30
+   2026.12.25
    Unit tests for LightCore.Internet
    Tests URL parsing, validation, and manipulation functions
 
@@ -381,6 +381,9 @@ type
 
     [Test]
     procedure Test_OpenURL_EmptyTextIsNotLogged;
+
+    [Test]
+    procedure Test_OpenURL_WwwGetsHttp;
   end;
 
 implementation
@@ -1017,6 +1020,18 @@ begin
   OpenURL('');
   OpenURL('   ');
   Assert.AreEqual(Before, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'Nothing to open is no fault');
+end;
+
+
+{ A link that is accepted opens the browser. So this one holds a control character: it is refused, and the log shows the text that OpenURL made of it }
+procedure TTestInternetRegression.Test_OpenURL_WwwGetsHttp;
+VAR
+  Before: Integer;
+begin
+  Before:= AppDataCore.RamLog.Count(TRUE, lvWarnings);
+  OpenURL('  www.lightsaber-no-such-site.qqq/'#1'a.jpg');
+  Assert.AreEqual(Before + 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'A control character is refused also after www.');
+  Assert.IsTrue(Pos('http://www.lightsaber-no-such-site.qqq/', AppDataCore.RamLog.GetAsText) > 0, 'OpenURL must put http:// in front of www.');
 end;
 
 

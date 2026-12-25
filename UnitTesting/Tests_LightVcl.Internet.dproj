@@ -175,7 +175,6 @@
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
         <DCCReference Include="..\FrameVCL\LightVcl.Internet.Common.pas"/>
-        <DCCReference Include="..\FrameVCL\LightVcl.Internet.Download.Indy.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Internet.Email.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Internet.HTML.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Internet.Browser.pas"/>
@@ -183,7 +182,6 @@
         <DCCReference Include="..\LightCore.Internet.EmailSender.pas"/>
         <DCCReference Include="..\LightCore.Internet.Ftp.pas"/>
         <DCCReference Include="Test.LightCore.Internet.Ftp.pas"/>
-        <DCCReference Include="Test.LightVcl.Internet.Download.Indy.pas"/>
         <DCCReference Include="Test.LightVcl.Internet.Browser.pas"/>
         <DCCReference Include="Test.LightVcl.Internet.PageDriver.pas"/>
         <BuildConfiguration Include="Base">
