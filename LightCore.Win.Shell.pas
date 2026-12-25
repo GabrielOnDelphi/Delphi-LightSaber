@@ -266,7 +266,7 @@ begin
      RegWriteString(RootKey, Path+ FileExtension, '', FName, TRUE) AND
      RegWriteString(RootKey, Path+ FName, '', AsociationName,  TRUE) AND
      RegWriteString(RootKey, Path+ FName+'\shell', '', 'open', TRUE) AND
-     RegWriteString(RootKey, Path+ FName+'\shell\open\command', '', ParamStr(0)+ ' "%L"', TRUE) AND  { Using %L instead of %1 gives the long path format instead of 8.3/DOS format }
+     RegWriteString(RootKey, Path+ FName+'\shell\open\command', '', '"'+ ParamStr(0)+ '" "%L"', TRUE) AND  { The quotes: without them Windows guesses where an EXE path with a blank ends. Using %L instead of %1 gives the long path format instead of 8.3/DOS format }
      RegWriteString(RootKey, Path+ FName+'\DefaultIcon'       , '', ParamStr(0)+ ',0',    TRUE);
 
    if NOT Result
@@ -305,7 +305,7 @@ begin
   TRY
     Reg.RootKey:= HKEY_CLASSES_ROOT;
     Reg.OpenKey('*\Shell\Open with '+AppDataCore.AppName +'\Command', TRUE);
-    Reg.WriteString('', Lowercase(ParamStr(0)) + ' %1');
+    Reg.WriteString('', '"'+ ParamStr(0)+ '" "%1"');
     Reg.CloseKey;
   FINALLY
     FreeAndNil(Reg);
