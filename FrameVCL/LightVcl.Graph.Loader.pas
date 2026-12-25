@@ -285,7 +285,15 @@ begin
             VAR ExifData:= GetExif(FileName);
             if ExifData <> NIL then    { GetExif returns NIL if the file has no EXIF or the parser failed. RotateExif asserts non-NIL. }
              TRY
-               LightVcl.Graph.FX.Rotate.RotateExif(Result, ExifData);
+               TRY
+                 LightVcl.Graph.FX.Rotate.RotateExif(Result, ExifData);
+               EXCEPT
+                 on E: Exception do      { No memory for the rotated copy of a large photo. Result can be half done }
+                  begin
+                   logLoadFailure(E, FileName);
+                   FreeAndNil(Result);
+                  end;
+               END;
              FINALLY
                FreeAndNil(ExifData);
              END;
@@ -307,7 +315,17 @@ begin
     6 : Result:= LoadWB1(FileName);
 
     { RainDrop }
-    7 : Result:= TRainShelter.LoadBitmap(FileName);
+    7 : TRY
+          Result:= TRainShelter.LoadBitmap(FileName);
+          if Result = NIL        { No RainDrop header, or another version of it. TRainShelter does not raise and does not always log }
+          then AppDataCore.LogWarn('LoadGraph: not a RainDrop file, or an unknown version of it - '+ FileName, laNever);
+        EXCEPT
+          on E: Exception do     { LoadBitmap raises on a damaged or cut file }
+           begin
+            logLoadFailure(E, FileName);
+            Result:= NIL;
+           end;
+        END;
    else
      Result:= loadGraphWic(FileName);   { TIF or something else? }
   end;
@@ -507,9 +525,20 @@ end;
 } // old name: LoadJpgThumbnail
 function ExtractThumbnailJpg(CONST FileName: string; ThumbWidth, ThumbHeight: Integer; OUT ResolutionX, ResolutionY: Integer): TBitmap;
 VAR
-   Ratio: Real;
    JpgLoader: TJpegImageEx;
-   SizeDecrease: Integer;
+
+  { SizeDecrease = how many times the picture is larger than the thumbnail }
+  procedure setScale(SizeDecrease: Double);
+  begin
+   case trunc(SizeDecrease) of
+     0..1: JpgLoader.Scale:= jsFullSize;
+     2..3: JpgLoader.Scale:= jsHalf;
+     4..7: JpgLoader.Scale:= jsQuarter;
+   else
+     JpgLoader.Scale:= jsEighth;
+   end;
+  end;
+
 begin
  if NOT FileExists(FileName)
  then raise EFileNotFoundException.Create('Cannot load image. File not found: ' + FileName);
@@ -521,15 +550,8 @@ begin
    if (ResolutionX < 0) OR  (ResolutionY < 0)  then EXIT(NIL);
 
    if ThumbHeight= -1
-   then SizeDecrease:= trunc( ResolutionX/ThumbWidth )
-   else SizeDecrease:= trunc( min(ResolutionX/ThumbWidth, ResolutionY/ThumbHeight) );
-   case SizeDecrease of
-     0..1: JpgLoader.Scale:= jsFullSize;
-     2..3: JpgLoader.Scale:= jsHalf;
-     4..7: JpgLoader.Scale:= jsQuarter;
-   else
-     JpgLoader.Scale:= jsEighth;
-   end;
+   then setScale(ResolutionX/ThumbWidth)
+   else setScale(min(ResolutionX/ThumbWidth, ResolutionY/ThumbHeight));
 
    TRY
      JpgLoader.LoadFromFile(FileName);
@@ -540,6 +562,11 @@ begin
        EXIT(NIL);
       end;
    END;
+
+   { A photo that RotateExif turns by 90 degrees: its height becomes the width of the thumbnail. The picture is decoded later (Result.Assign), so the new scale costs nothing }
+   if (ThumbHeight= -1)
+   AND (JpgLoader.ExifData.Orientation in [toLeftTop, toRightTop, toRightBottom, toLeftBottom])
+   then setScale(ResolutionY/ThumbWidth);
 
    // We don't want small or huge images
    if (JpgLoader.Width <= 0) or (JpgLoader.Width  > 32768)
@@ -555,13 +582,10 @@ begin
      // Rotate EXIF
      LightVcl.Graph.FX.Rotate.RotateExif(Result, JpgLoader.ExifData);
 
-     if ThumbHeight= -1 then
-      begin
-        Ratio:= ResolutionX / ResolutionY;
-        ThumbHeight:= Round(ThumbWidth / Ratio);
-      end;
-
-     StretchProport(Result, ThumbWidth, ThumbHeight);   { Pure fit. SmartStretch's auto-detect mode would return up to 10% more than the box }
+     { The height comes from the picture as it is now: ResolutionX and ResolutionY are the size before the EXIF rotation, so a portrait photo would get the height of a landscape one }
+     if ThumbHeight= -1
+     then StretchProport(Result, ThumbWidth)
+     else StretchProport(Result, ThumbWidth, ThumbHeight);   { Pure fit. SmartStretch's auto-detect mode would return up to 10% more than the box }
    EXCEPT
      on E: Exception do      { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
@@ -624,9 +648,21 @@ begin
      ResolutionY:= Result.Height;
 
      // Resize
-     StretchProport(Result, ThumbWidth)
-   end
- else
+     TRY
+       StretchProport(Result, ThumbWidth);
+     EXCEPT
+       on E: Exception do      { A thumbnail that is too large (a very tall, narrow picture) or no memory }
+        begin
+         logLoadFailure(E, FileName);
+         FreeAndNil(Result);
+        end;
+     END;
+   end;
+
+ if (Result = NIL)
+ OR (Result.Height < 1)
+ OR (Result.Width  < 1)
+ then
    begin
      ResolutionX:= -1;
      ResolutionY:= -1;
@@ -887,7 +923,18 @@ begin
 
    Result:= TBitmap.Create;
    TRY
-     Result.Assign(PNG)
+     { TPngImage.AssignTo draws the picture through Result.Canvas, so the canvas DC stays behind (c:\Delphi\Delphi 13\source\vcl\Vcl.Imaging.pngimage.pas).
+       Can run on a worker thread: see LightVcl.Graph.Bitmap.ReleaseCanvasDC. }
+     Result.Canvas.Lock;
+     TRY
+       TRY
+         Result.Assign(PNG);
+       FINALLY
+         ReleaseCanvasDC(Result);
+       END;
+     FINALLY
+       Result.Canvas.Unlock;
+     END;
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
@@ -1021,7 +1068,11 @@ begin
  TRY
 
    TRY
-     WB1.LoadFromFile(FileName);
+     if NOT WB1.LoadFromFile(FileName) then
+      begin
+       AppDataCore.LogWarn('LoadWB1: not a WB1 file - '+ FileName, laNever);
+       EXIT(NIL);
+      end;
    EXCEPT
      on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
       begin
