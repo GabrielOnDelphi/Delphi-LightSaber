@@ -2,7 +2,7 @@ UNIT LightVcl.Visual.ThumbViewerM;                                              
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.06.12
+   2026.12.25
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
@@ -56,6 +56,7 @@ TYPE
     FThumbReady: TNotifyEvent;
     FBkgThread: TBkgImgLoader;                                                                     { Worker thread }
     ThreadProgress: Integer;                                                                       { I increment this var every time the working thread finishes resizing an image }
+    procedure stopWorker;
    protected
     procedure Resize;        override;
     procedure DrawCell(aCol, aRow: Longint; aRect: TRect; aState: TGridDrawState);  override;
@@ -122,7 +123,6 @@ constructor TCubicThumbs.Create(AOwner: TComponent);
 CONST TextHeight= 13;                                                                              { Picture's caption text height. Cannot access the canvas here so I use a constant }
 begin
  inherited Create(AOwner);                                                                         // Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create
- Name:= 'CubicThumbs';
  Constraints.MinWidth := 60;
  Constraints.MinHeight:= 40;
  ThumbWidth    := 256;
@@ -157,21 +157,30 @@ begin
  { Safely terminate background thread FIRST, while ThumbList is still alive.
    WaitFor can pump a Synchronize callback (worker error dialog) which dispatches a pending
    WM_THUMBNAIL_NOTIFY -> WMThumbnailReady -> ThumbList access. Freeing ThumbList first would AV there. }
- if Assigned(FBkgThread) then
-  begin
-   FBkgThread.Terminate;
-   FBkgThread.WaitFor;
-   FreeAndNil(FBkgThread);    { Its destructor also drains pending WM_THUMBNAIL_NOTIFY messages }
-  end;
+ stopWorker;
 
  FreeAndNil(ThumbList);
  inherited
 end;
 
 
+{ Stops the worker thread (if any), waits for it and frees it }
+procedure TCubicThumbs.stopWorker;
+begin
+ if Assigned(FBkgThread) then
+  begin
+   FBkgThread.Terminate;
+   FBkgThread.WaitFor;
+   FreeAndNil(FBkgThread);    { Its destructor also drains pending WM_THUMBNAIL_NOTIFY messages }
+  end;
+end;
+
+
+{ Also stops the worker thread. Otherwise it would deliver the thumbnails of the old folder into the records added after this call. }
 procedure TCubicThumbs.Clear;
 begin
- ThumbList.Clear;                                                                                  { Free existing objects }
+ stopWorker;
+ ThumbList.Clear;                                                                                 { Free existing objects }
  ThreadProgress:= 0;
  TopRow:= 0;                                                                                       { Reset scrollbar }  { Necessary to make sure that the next line won't scroll the Self to the first line. This is futile since we will clear anyway the grid }
  RowCount:= 1;
@@ -200,17 +209,9 @@ begin
  if Progress= NIL
  then raise exception.Create('The thumb viewer needs a progress bar');
 
- { Release previous worker (if any) BEFORE clearing/repopulating ThumbList.
-   Otherwise the old thread could still deliver thumbnails (via a pumped WM_THUMBNAIL_NOTIFY)
-   into the NEW list. The thread destructor drains its pending notify messages. }
- if Assigned(FBkgThread) then
-  begin
-   FBkgThread.Terminate;
-   FBkgThread.WaitFor;                                                                               { Wait for thread to finish before freeing }
-   FreeAndNil(FBkgThread);
-  end;
-
- { Clear existing thumbnails first }
+ { Clear existing thumbnails first.
+   Clear releases the previous worker (if any) BEFORE it empties ThumbList. Otherwise the old thread could still deliver thumbnails
+   (via a pumped WM_THUMBNAIL_NOTIFY) into the NEW list. The thread destructor drains its pending notify messages. }
  Clear;
 
  { Discover files }
@@ -648,9 +649,17 @@ begin
 end;
 
 
-function TCubicThumbs.GetPhumb(CONST ACol, ARow: Integer): ThumbPtr;                               { Get phumb for specified cell }
+{ Get phumb for specified cell. NIL if the cell shows no thumbnail.
+  Reads ThumbList, not Objects[]: after Clear, or after the grid shrinks, Objects[] still holds the pointers of records that are already freed. }
+function TCubicThumbs.GetPhumb(CONST ACol, ARow: Integer): ThumbPtr;
+VAR Index: Integer;
 begin
- Result:= ThumbPtr (Objects[ACol, ARow]);
+ Result:= NIL;
+ if (ACol < 0) OR (ACol >= ColCount) OR (ARow < 0) then EXIT;
+
+ Index:= Cells2ListIndex(ACol, ARow);                                                              { Same mapping as in AssignThumbsToCells }
+ if Index < ThumbList.Count
+ then Result:= ThumbList[Index];
 end;
 
 

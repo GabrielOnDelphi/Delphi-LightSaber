@@ -18,6 +18,8 @@ TYPE
   TcubicStatusBar = class(TStatusBar)
   public
     constructor Create(AOwner: TComponent); override;
+  published
+    property SimplePanel default TRUE;     { The constructor sets TRUE. TStatusBar declares 'default False', and with that a FALSE set in the Object Inspector is not written to the DFM and comes back as TRUE }
   end;
 
 procedure Register;

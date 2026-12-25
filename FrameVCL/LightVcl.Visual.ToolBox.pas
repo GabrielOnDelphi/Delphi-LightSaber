@@ -238,6 +238,10 @@ end;
 
 procedure TToolBox.TopBarMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
+ { During a capture the VCL sends the mouse messages to the label only for the left button.
+   After another button TopBarMouseUp never comes: the capture stays on and the toolbox sticks to the cursor. }
+ if Button <> mbLeft then EXIT;
+
  FDragging:= TRUE;
  GetCursorPos(FDragStartPos);
  SetCapture(Handle);

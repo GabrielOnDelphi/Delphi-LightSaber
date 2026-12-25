@@ -30,6 +30,8 @@ UNIT LightVcl.Visual.TrayIcon;
      BalloonHint  := 'Click the system tray icon to restore the window.';
      BalloonFlags := bfInfo;
 
+  A window that was maximized before PutIconInSystray comes back maximized. Its normal size and place are kept too.
+
   FocusFormOnShow (default TRUE): PutIconInTaskbar ends with Application.BringToFront, which calls SetForegroundWindow.
   Set it to FALSE in an AUTOPILOT build, so a test that restores the window does not take the keyboard from the user.
   Same field and same purpose as in TCoolTrayIcon.
@@ -44,6 +46,8 @@ USES
 TYPE
   TCubicTrayIcon = class(TTrayIcon)
   private
+    FWasMaximized: Boolean;                         { The main form was maximized before it went into the tray }
+    procedure rememberState;
   public
     FocusFormOnShow: Boolean;
     constructor Create(Owner: TComponent); override;
@@ -64,13 +68,44 @@ begin
 end;
 
 
-procedure TCubicTrayIcon.PutIconInTaskbar;
+{ Reads the state of the main form while it is on screen.
+  A program calls PutIconInSystray from OnMinimize, when the window is already an icon: only Windows knows then that it was maximized.
+  Hidden and minimized = it is in the tray already, so the remembered state stays. }
+procedure TCubicTrayIcon.rememberState;
+VAR
+  Form: TForm;
+  Placement: TWindowPlacement;
 begin
- Self.Visible := FALSE;                              { Hide the tray icon and show the window, setting its state property to wsNormal. }
+ Form:= Application.MainForm;
+ if Form.HandleAllocated AND IsIconic(Form.Handle) then
+  begin
+   if Form.Visible then
+    begin
+     Placement.length:= SizeOf(Placement);
+     FWasMaximized:= GetWindowPlacement(Form.Handle, @Placement) AND ((Placement.flags AND WPF_RESTORETOMAXIMIZED) <> 0);
+    end;
+  end
+ else
+   if Form.WindowState <> wsMinimized
+   then FWasMaximized:= Form.WindowState = wsMaximized;
+end;
+
+
+procedure TCubicTrayIcon.PutIconInTaskbar;
+VAR WasMinimized: Boolean;
+begin
+ if Application.MainForm.Visible
+ then rememberState;                                 { The program did not use PutIconInSystray, or the window is not in the tray }
+
+ Self.Visible := FALSE;                              { Hide the tray icon and show the window, as it was before it went into the tray }
  Application.MainForm.Show;
- Application.MainForm.WindowState:= wsNormal;
+ WasMinimized:= Application.MainForm.WindowState = wsMinimized;
+ if WasMinimized                                     { A window that is not minimized keeps its state }
+ then Application.MainForm.WindowState:= wsNormal;
  ShowWindow(Application.Handle, SW_SHOW);            { This is mandatory with D2007 and up else the main form won't show when Application.MainFormOnTaskBar:= false;                http://delphi.about.com/od/delphitips2008/qt/hide_taskbutton.htm }
  Application.Restore;
+ if WasMinimized AND FWasMaximized
+ then Application.MainForm.WindowState:= wsMaximized;  { After Application.Restore, which can bring the window to its normal size }
  if FocusFormOnShow
  then Application.BringToFront;
 end;
@@ -80,6 +115,7 @@ end;
 procedure TCubicTrayIcon.PutIconInSystray;
 begin
 { ShowWindow(Application.Handle, SW_HIDE); }
+ rememberState;
  Application.MainForm.Hide;
  Application.MainForm.WindowState:= wsMinimized;
  Self.Visible:= TRUE;                                { Show the animated tray icon }

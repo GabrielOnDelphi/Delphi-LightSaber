@@ -65,6 +65,7 @@ TYPE
     procedure setContentHints     (CONST Value: Boolean);
     function  getCount    : Integer;
     procedure doAutoRowHeight;
+    procedure clearDataRows;
 
     procedure SizeLargestColumn;
     
@@ -176,6 +177,16 @@ TYPE
     property OnBeforeDelete     : TNotifyEvent   read FBeforeDelete   write FBeforeDelete;   { Appears before deleting the content of a cell }
     property OnAfterDelete      : TNotifyEvent   read FAfterDelete    write FAfterDelete;
     property OnResize;
+
+    { DEFAULTS
+      The constructor sets these inherited properties to other values than the VCL does, so their 'default' is declared again here.
+      Each 'default' MUST match the constructor, otherwise the VCL's own default, chosen in the Object Inspector, is not written to the DFM and is lost at run time. }
+    property Anchors stored TRUE  default [akLeft, akTop, akRight, akBottom];
+    property DefaultColWidth      default 80;
+    property DefaultRowHeight     default 15;
+    property Options              default [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRowSelect, goDrawFocusSelected, goColSizing, goRowMoving, goThumbTracking];
+    property ParentDoubleBuffered default FALSE;     { FALSE because the constructor writes DoubleBuffered (TWinControl.SetDoubleBuffered) }
+    property ParentShowHint       default FALSE;
    end;
 
 
@@ -222,39 +233,50 @@ begin
  FColorEnabled    := clBlack;
  
  FTextSpacing     := 7;
- FAutoRowHeight   := FALSE; 
+ FAutoRowHeight   := FALSE;
+
+ { Set these here, not in CreateWnd. CreateWnd runs after the DFM is read and after the form is scaled to the DPI of the monitor,
+   and SetDefaultColWidth/SetDefaultRowHeight (Vcl.Grids.pas) also discard every individual ColWidths/RowHeights. }
+ DefaultColWidth  := 80;
+ DefaultRowHeight := 15;
 end;
 
 
-{One of the statements in your constructor requires a valid window
-handle to have been created. The window handle isn't created in the
-object constructor, it is created "much" later, in Creatend. Move the
-offending statement(s) into an overridden Creatend method, like this: }
+{ Initialized tells a descendant that the window was created at least once }
 procedure TBaseStrGrid.CreateWnd;
 begin
  inherited CreateWnd;
-
- if NOT Initialized then  { Make sure we don't call this code twice }
-  begin
-   Initialized:= TRUE;
-   DefaultColWidth  := 80;
-   DefaultRowHeight := 15;
-  end;
+ Initialized:= TRUE;
 end;
 //CreateWnd can be called more than once:  http://docs.embarcadero.com/products/rad_studio/delphiAndcpp2009/HelpUpdate2/EN/html/delphivclwin32/Controls_TWinControl_CreateWnd.html
 
 
  
 
+{ Empties every row below the header.
+  TStringGrid keeps the text and the object of a cell after RowCount shrinks: they come back when RowCount grows again, and the object may have been freed meanwhile. }
+procedure TBaseStrGrid.clearDataRows;
+VAR r: Integer;
+begin
+ for r:= 1 to RowCount-1 DO
+  begin
+   if OwnObjects then FreeObject(r);
+   Rows[r].Clear;                                                                                  { Text and objects, in all columns }
+  end;
+end;
+
+
 procedure TBaseStrGrid.Clear;
 begin
  FileName:= '';
+ clearDataRows;
  RowCount:= 1;                                                                                     { Keep the header. Keep the columns }
 end;
 
 
 procedure TBaseStrGrid.ClearAll;
 begin
+ clearDataRows;
  ColCount := 1;      { ColCount cannot be zero }
  RowCount := 1;
  Rows[0].Clear;   { Clear header }
@@ -510,8 +532,8 @@ end;
 procedure TBaseStrGrid.AddRowAndFocus;                                                             { add empty row at the end of the grid and focus on it }
 begin
  RowCount:= RowCount+ 1;
+ Rows[RowCount-1].Clear;                                                                           { Text and objects, before the cursor moves there: the move fires OnCurPosChanged. This fixes: There is a problem with the grid: when I add a row in a grid and there previously there was another row (now deleted) it will show the data from that (deleted) row }
  Row:= RowCount-1;                                                                                 { move focus to the latest row }
- ClearRow(Row);                                                                                    { This fixes: There is a problem with the grid: when I add a row in a grid and there previously there was another row (now deleted) it will show the data from that (deleted) row }
 end;
 
 
@@ -586,7 +608,8 @@ begin
    if Shift = [ssCtrl]
    then
     case Key of
-      86: Cells[Col, Row]:= StringFromClipboard;
+      86: if goEditing in Options               { Without goEditing the user cannot type into the cells, so he cannot paste into them either }
+         then Cells[Col, Row]:= StringFromClipboard;
       67: StringToClipboard(Cells[Col, Row]);
       else inherited KeyDown(Key, Shift);    { Let the grid handle Ctrl+Home/End/PgUp/PgDn navigation }
     end
@@ -746,7 +769,7 @@ end;
 --------------------------------------------------------------------------------------------------}
 { Search all cells. Highlight the cell where text was found. If the text could not be found anymore, start from the beginning. }
 function TBaseStrGrid.FindNext(CONST Text: string; CaseSens: boolean): Boolean;
-VAR SearchCol, Cl, Rw: Integer;
+VAR Step, Cl, Rw: Integer;
 
    function SearchIt: Boolean;
    begin
@@ -764,37 +787,33 @@ VAR SearchCol, Cl, Rw: Integer;
 begin
  Result:= FALSE;
 
- { Are we in the last cell? }
- if (Col= ColCount-1) AND (Row= RowCount-1) then
+ { Start after the current cell. With goRowSelect the VCL puts Col back to FixedCols after every move (TCustomGrid.MoveCurrent),
+   so there the whole current row counts as searched. Otherwise the search would stop at the same row for ever. }
+ Rw:= Row;
+ if goRowSelect in Options
+ then Cl:= ColCount-1
+ else Cl:= Col;
+
+ { Visit every cell below the header once. The start cell comes last. The cursor moves only when the text was found. }
+ for Step:= 1 to (RowCount- FixedRows)* ColCount DO
   begin
-   Row:= FixedRows+1;
-   Col:= FixedCols+1;
+   Inc(Cl);
+   if Cl >= ColCount then
+    begin
+     Cl:= 0;
+     Inc(Rw);
+     if Rw >= RowCount
+     then Rw:= FixedRows;                { Start from the beginning }
+    end;
+
+   if SearchIt
+   AND SelectCell(Cl, Rw) then           { If cell cannot be selected, move on }
+    begin
+     Row:= Rw;
+     Col:= Cl;
+     EXIT(TRUE);
+    end;
   end;
-
- { Are we in the last column? }
- if Col>= ColCount-1 then
-  begin
-   Row:= Row+1;
-   Col:= 0;
-  end;
-
- SearchCol:= Col+1;
-
- for Rw:= Row to RowCount-1 DO
-  for Cl:= SearchCol to ColCount-1 DO  { Start the search from the next cell }
-   begin
-    if SearchIt then
-      if SelectCell(Cl, Rw)
-      then
-       begin
-        Row:= Rw;
-        Col:= Cl;
-        EXIT(TRUE);
-       end
-      else Continue;   { If cell cannot be selected, move on }
-    SearchCol:= 0;
-   end;
-
 end;
 
 
@@ -1028,10 +1047,14 @@ begin
   for VAR i:= 0 to ColCount-1 DO
     if i <> LargeColumn
     then NewSize:= NewSize+ ColWidths[i];
-  if IsVerticalScrollVisible
-  then NewSize:= NewSize + Self.GetSystemMetrics(SM_CXVSCROLL);   { TControl.GetSystemMetrics: the metric for the grid's monitor DPI }
 
-  ColWidths[LargeColumn]:= ClientWidth - NewSize;  // expand this cell so that we fills the whole window
+  { The grid draws one line after every column (TCustomGrid.CalcFixedInfo) }
+  if [goFixedVertLine, goVertLine] * Options <> []
+  then NewSize:= NewSize+ ColCount* ActualGridLineWidth;
+
+  NewSize:= ClientWidth - NewSize;                 // expand this cell so that we fills the whole window. ClientWidth does not include the vertical scroll bar
+  NotSmallerThan(NewSize, ScaleValue(MinColWidth));
+  ColWidths[LargeColumn]:= NewSize;
 end;
 
 
@@ -1051,8 +1074,8 @@ begin
 
  Result:= Canvas.TextWidth(Cells[ACol, 0]) + (TextSpacing* 2);
 
- NotHigherThan (Result, MaxColWidth);   { Ensure maxwidth }
- NotSmallerThan(Result, MinColWidth);   { Ensure minwidth }
+ NotHigherThan (Result, ScaleValue(MaxColWidth));   { Ensure maxwidth }
+ NotSmallerThan(Result, ScaleValue(MinColWidth));   { Ensure minwidth }
 
  ColWidths[ACol]:= Result;
 end;
@@ -1091,7 +1114,7 @@ begin
       VAR sHdr := ResizeColHeader(Cl);
       VAR sCell:= ResizeColText(Cl);
       if sHdr > sCell
-      then ColWidths[Cl]:= ColWidths[Cl]+ 24;    // Make the column header some pixels larger, to fit the chevron
+      then ColWidths[Cl]:= ColWidths[Cl]+ ScaleValue(24);  // Make the column header some pixels larger, to fit the chevron
     end;
 
  sizeLargestColumn;
@@ -1106,7 +1129,7 @@ VAR
 begin
  // if Parent= NIL then EXIT; { This prevents the 'Controlhas no Parent window' message that happens during construction IF the control is created as RunTime (not at the design time) }
 
- Result:= MinColWidth;
+ Result:= ScaleValue(MinColWidth);
  Canvas.Font.Assign(Font);
 
   // Check text on each row
@@ -1117,9 +1140,9 @@ begin
    then Result:= CurWidth;
   end;
 
- Result:= Result+ (TextSpacing* 2);     { Spacing }
- NotHigherThan (Result, MaxColWidth);   { Ensure maxwidth }
- NotSmallerThan(Result, MinColWidth);   { Ensure minwidth }
+ Result:= Result+ (TextSpacing* 2);                 { Spacing }
+ NotHigherThan (Result, ScaleValue(MaxColWidth));   { Ensure maxwidth }
+ NotSmallerThan(Result, ScaleValue(MinColWidth));   { Ensure minwidth }
 
  { Store it }
  if Result > ColWidths[aCol]

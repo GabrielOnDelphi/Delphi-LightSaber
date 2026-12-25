@@ -109,7 +109,7 @@ end;
 procedure TTimeLine.ProgressMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   if FProgress.ClientWidth > 0
-  then FProgress.Position:= Round(X * FProgress.Max / FProgress.ClientWidth);
+  then FProgress.Position:= Round(Int64(X) * FProgress.Max / FProgress.ClientWidth);   { Int64: pixels * Duration passes 2^31 when Duration is in milliseconds }
 
   if Assigned(FPositionChanged)
   then FPositionChanged(Self);
@@ -119,9 +119,18 @@ end;
 { Returns how many pixels correspond to one unit of duration.
   Returns 0 if Duration is 0 (to prevent division by zero). }
 function TTimeLine.PixelsPerUnit: Double;
+VAR BarWidth: Integer;
 begin
+  { ClientWidth creates the window, which raises "has no parent window" when Duration or MarkerPos is set before Parent.
+    Without a window use our own width: the bar is alTop, so it gets that width, less a bevel or border.
+    Windows sends WM_SIZE while it creates our window. Resize then places the marker from the real width.
+    So test our own window here, not the one of the bar: the bar gets its window later. }
+  if HandleAllocated
+  then BarWidth:= FProgress.ClientWidth
+  else BarWidth:= Width;
+
   if FProgress.Max > 0
-  then Result:= FProgress.ClientWidth / FProgress.Max
+  then Result:= BarWidth / FProgress.Max
   else Result:= 0;
 end;
 

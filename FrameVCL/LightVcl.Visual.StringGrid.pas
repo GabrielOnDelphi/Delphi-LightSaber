@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.StringGrid;
 
 {=============================================================================================================
-   2026.12.03
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -72,8 +72,8 @@ TYPE
     CenteredColumns: array of Boolean;                                                                  { Indexed in 0. Set its length to 0 to disable this feature. If enabled, the length of this matrix MUST be identical with the number of columns. Set an element to true, to center the text in the corresponding column. Has no effect if CenterAllColumns is true. }
 
     constructor Create (AOwner: TComponent);     override;
-    procedure   CreateWnd;                       override;
     procedure   DeleteRow (ARow: Longint);       override;
+    procedure   DeleteCurrentRow;                override;
     procedure   KeyDown (VAR Key: Word; Shift: TShiftState); override;
 
     { SORT }
@@ -121,6 +121,8 @@ TYPE
     { SORT }
     property MouseSort          : TMouseSortType read FMouseSort      Write FMouseSort           default msNoSort;      { msSortClick: Allows sort by column when the user clicks on grid's header.  msSortShiftClick: The user needs to press Shift in order to sort. MouseSort needs to be enabled also. }
     property OnSort             : TCellEvent     read FOnSort         write FOnSort;
+    {}
+    property DrawingStyle default gdsGradient;                                                                          { MUST match the constructor, otherwise gdsThemed chosen in the Object Inspector is not written to the DFM and is lost at run time }
    end;
 
 
@@ -155,13 +157,6 @@ begin
 end;
 
 
-//CreateWnd can be called more than once:  http://docs.embarcadero.com/products/rad_studio/delphiAndcpp2009/HelpUpdate2/EN/html/delphivclwin32/Controls_TWinControl_CreateWnd.html
-procedure TEnhStrGrid.CreateWnd;
-begin
-  inherited CreateWnd;
-end;
-
-
 { ToggleHeader (and MouseEditHeader, which calls it on Alt+Click) sets FixedRows to 0. The top row then becomes an ordinary row: it can be selected, and every FixedRows test in the ancestor stops protecting it.
   ForceKeepHeaders is the switch for "row 0 is my header whatever FixedRows says", so it is guarded here, on the one routine every delete path goes through.
   The ancestor clears Rows[ARow] before it tests RowCount, so without this the row would lose its text even where it survives as a row. }
@@ -169,6 +164,14 @@ procedure TEnhStrGrid.DeleteRow(ARow: Longint);
 begin
   if FForceKeepHdr AND (ARow = 0) then EXIT;
   inherited DeleteRow(ARow);
+end;
+
+
+{ With 2 rows or fewer the ancestor does not call DeleteRow: it empties the current row itself }
+procedure TEnhStrGrid.DeleteCurrentRow;
+begin
+  if FForceKeepHdr AND (Row = 0) then EXIT;
+  inherited DeleteCurrentRow;
 end;
 
 
@@ -272,7 +275,8 @@ begin
  MouseToCell(X, Y, ACol, ARow);
 
  { Check sort conditions }
- if  (ARow= 0)
+ if  (Button= mbLeft)
+ AND (ARow= 0)
  AND (FixedRows> 0)
  AND MouseOnSortPos(x, ACol)
  then
@@ -755,16 +759,12 @@ function TEnhStrGrid.MouseOnSortPos(MouseX, MouseColumn: Integer): Boolean;
 CONST
    Trigger= 8;                                                                                                 { The user has to click 8 pixels inside the header (left/right) in order to sort the grid. Otherwise the click will be ignored (no sorting will take place). This is needed in order to prevent conflict between the 'Resize column' function and 'Sort' function }
 VAR
-   cl, CellStart, CellEnd: Integer;
+   R: TRect;
 begin
- CellStart:= 0;
- for cl:= 0 to MouseColumn-1
-  DO CellStart:= CellStart+ ColWidths[cl];                                                                   { Sum the widths of the columns before this one }
+ R:= CellRect(MouseColumn, 0);                      { The header cell on screen: CellRect takes the horizontal scroll, the grid lines and right-to-left into account. MouseUp calls us only when row 0 is a fixed row, so it is never scrolled out }
 
- CellEnd:= CellStart+ ColWidths[MouseColumn];
-
- Result:= (MouseX > CellStart + Trigger)            { Cell start }
-      AND (MouseX < CellEnd   - Trigger);           { Cell end }
+ Result:= (MouseX > R.Left + Trigger)               { Cell start }
+      AND (MouseX < R.Right- Trigger);              { Cell end }
 end;
 
 
@@ -786,8 +786,13 @@ Begin
 
   { Reverse sort }
   Ascending:= NOT Ascending;
-  if NOT Ascending
-  then ReverseOrder;
+  if Ascending
+  then SortDirection:= sdAZ                         { DrawChevron reads it }
+  else
+   begin
+    SortDirection:= sdZA;
+    ReverseOrder;
+   end;
  FINALLY
   Cursor:= crDefault;
   EndUpdate;
