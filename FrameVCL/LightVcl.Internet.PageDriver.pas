@@ -1,7 +1,7 @@
 UNIT LightVcl.Internet.PageDriver;
 
 {=============================================================================================================
-   2026.12.01
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Drives ONE web page in a TEdgeBrowser (WebView2) through a queue of steps:
@@ -271,6 +271,7 @@ TYPE
     FAttachOn   : Boolean;       { Target.setAutoAttach is on in the page session. See USER AGENT OVERRIDE in the header. }
     FAttachRecv : ICoreWebView2DevToolsProtocolEventReceiver;   { the receiver of Target.attachedToTarget; NIL until the handler is registered }
     FAttachToken: EventRegistrationToken;
+    FRemade     : Boolean;       { Vcl.Edge made the WebView again while the queue ran, so what Run sent before the first step is gone. See startNavigate. }
     FPointerX   : Integer;       { the viewport point (CSS pixels) of the last mouse event sent; -1 = none sent yet. See MOVE POINTER and WHEEL in the header. }
     FPointerY   : Integer;
     FPathX      : Integer;       { the end of the path the current MovePointer sends }
@@ -1144,17 +1145,20 @@ VAR
 begin
   stopAll;
 
-  { # Auto-attach off (USER AGENT OVERRIDE in the header). Before the loop below, so the loop also disarms the handler of its answer. }
-  if FAttachOn AND (FBrowser <> NIL) AND (FBrowser.DefaultInterface <> NIL) then
+  { # Auto-attach off (USER AGENT OVERRIDE in the header). Before the loop below, so the loop also disarms the handler of its answer.
+      The receiver is the test, not FAttachOn: FAttachOn is set by the answer, and a run that ended before the answer (Cancel, a time-out) leaves auto-attach on in the browser. }
+  if (FAttachRecv <> NIL) AND (FBrowser <> NIL) AND (FBrowser.DefaultInterface <> NIL) then
     begin
       Handler:= TAnswerHandler.Create(Self, 0);   { held in a variable, never passed as a temporary }
       FBrowser.DefaultInterface.CallDevToolsProtocolMethod(AutoAttachMethod, AutoAttachOff, Handler);
       Handler:= NIL;
     end;
 
-  { See trap 3. The handlers first, so the navigation handler that remove_NavigationCompleted releases below finds a NIL driver. }
-  for i:= 0 to FHandlers.Count-1 do
-    TDriverHandler(FHandlers[i]).FDriver:= NIL;
+  { See trap 3. The handlers first, so the navigation handler that remove_NavigationCompleted releases below finds a NIL driver.
+    FHandlers is NIL when the constructor raised before it made the list. }
+  if FHandlers <> NIL then
+    for i:= 0 to FHandlers.Count-1 do
+      TDriverHandler(FHandlers[i]).FDriver:= NIL;
 
   if FBrowser <> NIL then
     begin
@@ -1263,6 +1267,18 @@ begin
 end;
 
 
+{ The time-out of a step that sends Calls DevTools calls and waits WaitsMs in all, in Waits waits above 0 (TYPE KEYS in the header).
+  A TimeOut near MaxInt ("no limit") stays at MaxInt: an Integer sum would overflow, and a negative interval ends the step after 1 ms (restartTimer). }
+function totalTimeOut(TimeOut, WaitsMs, Calls, Waits: Integer): Integer;
+VAR Total: Int64;
+begin
+  Total:= Int64(TimeOut) + WaitsMs + Int64(Calls) * KeyCallMs + Int64(Waits) * TimerTickMs;
+  if Total > MaxInt
+  then Result:= MaxInt
+  else Result:= Integer(Total);
+end;
+
+
 { TYPE TEXT in the header }
 procedure TPageDriver.TypeText(CONST Selector: string; CONST Texts: TStringDynArray; CONST PausesMs: TIntegerDynArray; TimeOut: Integer);
 VAR
@@ -1288,7 +1304,7 @@ begin
       else Inc(Calls);      { Input.insertText }
     end;
 
-  Step:= addStep(skTypeText, 'TypeText ' + Selector + ' in ' + IntToStr(Length(Texts)) + ' parts, ' + IntToStr(Sum) + ' ms of pauses', Selector, TimeOut + Sum + Calls * KeyCallMs + Waits * TimerTickMs);
+  Step:= addStep(skTypeText, 'TypeText ' + Selector + ' in ' + IntToStr(Length(Texts)) + ' parts, ' + IntToStr(Sum) + ' ms of pauses', Selector, totalTimeOut(TimeOut, Sum, Calls, Waits));
   Step.Texts := Copy(Texts);
   Step.Pauses:= Copy(PausesMs);
 end;
@@ -1333,7 +1349,7 @@ begin
     end;
 
   Step:= addStep(skTypeKeys, 'TypeKeys ' + Selector + ': ' + IntToStr(Length(Keys)) + ' parts, ' + IntToStr(AllPresses) + ' key presses, ' + IntToStr(Inserts) + ' inserted texts, '
-                 + IntToStr(Calls) + ' calls, ' + IntToStr(Sum) + ' ms of gaps and holds', Selector, TimeOut + Sum + Calls * KeyCallMs + Waits * TimerTickMs);
+                 + IntToStr(Calls) + ' calls, ' + IntToStr(Sum) + ' ms of gaps and holds', Selector, totalTimeOut(TimeOut, Sum, Calls, Waits));
   Step.Texts := Copy(Keys);
   Step.Pauses:= Copy(GapsMs);
   Step.Holds := Copy(HoldsMs);
@@ -1369,7 +1385,7 @@ begin
     end;
 
   Step:= addStep(skMovePointer, 'MovePointer ' + Selector + ': ' + IntToStr(Length(WaitsMs)) + ' points, ' + IntToStr(Sum) + ' ms', Selector,
-                 TimeOut + Sum + Length(WaitsMs) * KeyCallMs + Waits * TimerTickMs);
+                 totalTimeOut(TimeOut, Sum, Length(WaitsMs), Waits));
   Step.Pauses:= Copy(WaitsMs);
   Step.PointX:= XPermille;
   Step.PointY:= YPermille;
@@ -1383,7 +1399,7 @@ begin
   if HoldMs < 0
   then raise EArgumentException.Create('TPageDriver.PressPointer: the hold is negative');
 
-  Step:= addStep(skPressPointer, 'PressPointer ' + Selector + ': hold ' + IntToStr(HoldMs) + ' ms', Selector, TimeOut + HoldMs + 2 * KeyCallMs + TimerTickMs);
+  Step:= addStep(skPressPointer, 'PressPointer ' + Selector + ': hold ' + IntToStr(HoldMs) + ' ms', Selector, totalTimeOut(TimeOut, HoldMs, 2, 1));
   Step.HoldMs:= HoldMs;
 end;
 
@@ -1414,7 +1430,7 @@ begin
     end;
 
   Step:= addStep(skWheel, 'Wheel: ' + IntToStr(Length(DeltasY)) + ' events, deltaY sum ' + IntToStr(DeltaSum) + ', ' + IntToStr(Sum) + ' ms', '',
-                 TimeOut + Sum + Length(DeltasY) * KeyCallMs + Waits * TimerTickMs);
+                 totalTimeOut(TimeOut, Sum, Length(DeltasY), Waits));
   Step.Deltas:= Copy(DeltasY);
   Step.Pauses:= Copy(WaitsMs);
 end;
@@ -1475,6 +1491,7 @@ begin
   Assert(NOT FBusy, 'TPageDriver.Run: the queue already runs!');
   FBusy    := TRUE;
   FStarting:= FALSE;
+  FRemade  := FALSE;
   FIndex   := -1;
   Inc(FTicket);
 
@@ -1516,14 +1533,8 @@ end;
 
 
 class function TPageDriver.JsString(CONST S: string): string;
-VAR Value: TJSONString;
 begin
-  Value:= TJSONString.Create(S);
-  TRY
-    Result:= Value.ToJSON;   { escapes quotes, backslashes, control characters and every character above 127 }
-  FINALLY
-    FreeAndNil(Value);
-  END;
+  Result:= LightVcl.Internet.Browser.JsString(S);
 end;
 
 
@@ -1536,6 +1547,22 @@ end;
 procedure TPageDriver.browserCreated(Sender: TCustomEdgeBrowser; AResult: HResult);
 VAR Info: string;
 begin
+  { Every success announces a NEW WebView. Vcl.Edge makes one again when the window handle of the browser is recreated (TCustomEdgeBrowser.CreateWnd), or on ReinitializeWebView.
+    Whatever this driver registered in the old one is gone with it: Run sends the document script, the override and the auto-attach again, and a Navigate step hooks its handler again.
+    A queue that runs at that moment does not send the first three again: see startNavigate. }
+  if Winapi.Windows.Succeeded(AResult) then
+    begin
+      FNavHooked := FALSE;
+      FDocSent   := '';
+      FUaSent    := '';
+      FAttachOn  := FALSE;
+      FAttachRecv:= NIL;
+      FPointerX  := -1;
+      FPointerY  := -1;
+      FPressSel  := '';
+      FRemade    := FBusy AND NOT FStarting;
+    end;
+
   if NOT FStarting then EXIT;   { not started by Run, or after a Cancel or a time-out }
 
   TRY
@@ -1607,6 +1634,7 @@ VAR
   Handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
   HR: HResult;
 begin
+  FUaCall:= 'Emulation.setUserAgentOverride';   { before the test below: failUserAgent takes the step name from it }
   if FBrowser.DefaultInterface = NIL then
     begin
       failUserAgent('the browser has no WebView');
@@ -1614,7 +1642,6 @@ begin
     end;
 
   FUaSending:= TRUE;
-  FUaCall   := 'Emulation.setUserAgentOverride';
   FStepStart:= GetTickCount64;
   Inc(FTicket);
   doLog('Sending Emulation.setUserAgentOverride ' + UserAgentOverride);
@@ -1683,7 +1710,7 @@ begin
 end;
 
 
-{ The second part of the override, once per driver (USER AGENT OVERRIDE in the header). FUaSending stays TRUE, so its answer comes back to userAgentAnswered. }
+{ The second part of the override, once per WebView (USER AGENT OVERRIDE in the header). FUaSending stays TRUE, so its answer comes back to userAgentAnswered. }
 procedure TPageDriver.sendAutoAttach;
 VAR
   Handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
@@ -1797,13 +1824,14 @@ VAR
   Handler: ICoreWebView2NavigationCompletedEventHandler;
   HR: HResult;
 begin
-  if FNavHooked then EXIT(TRUE);
-
+  { Before the test of FNavHooked: while Vcl.Edge makes the WebView again (browserCreated), FNavHooked still speaks of the old one and DefaultInterface is NIL. }
   if FBrowser.DefaultInterface = NIL then
     begin
       failStep('the browser has no WebView');
       EXIT(FALSE);
     end;
+
+  if FNavHooked then EXIT(TRUE);
 
   Handler:= TNavHandler.Create(Self, 0);   { held in a variable, never passed as a temporary, so its reference count is 1 during the call }
   HR:= FBrowser.DefaultInterface.add_NavigationCompleted(Handler, FNavToken);
@@ -1870,6 +1898,7 @@ end;
 procedure TPageDriver.stepTimeOut(Sender: TObject);
 VAR Info: string;
 begin
+  if NOT FStepTimer.Enabled then EXIT;   { a tick can still arrive after the timer was stopped (KillTimer leaves a posted WM_TIMER in the queue): the step has ended }
   FStepTimer.Enabled:= FALSE;
   if NOT FBusy then EXIT;
 
@@ -1968,6 +1997,14 @@ end;
 procedure TPageDriver.startNavigate;
 VAR HR: HResult;
 begin
+  { Only Run sends the override and the document script, and the WebView that got them is gone (browserCreated).
+    No page may see the browser's own identity when the caller asked for another one, so the step fails; the next Run sends them again. }
+  if FRemade AND ((UserAgentOverride <> '') OR (DocumentScript <> '')) then
+    begin
+      failStep('the browser was made again while the queue ran, so the user-agent override or the document script is gone: not navigated');
+      EXIT;
+    end;
+
   if NOT hookNavigation then EXIT;
 
   FPressSel  := '';   { a new page: no PressPointer before a new MovePointer }
