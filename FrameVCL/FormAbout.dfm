@@ -87,10 +87,13 @@ object frmAboutApp: TfrmAboutApp
     end
     object imgLogo: TImage
       AlignWithMargins = True
-      Left = 4
+      Left = 64
       Top = 75
-      Width = 497
-      Height = 300
+      Width = 377
+      Height = 225
+      Margins.Left = 63
+      Margins.Right = 63
+      Margins.Bottom = 78
       Align = alClient
       Center = True
       Stretch = True
@@ -108,7 +111,7 @@ object frmAboutApp: TfrmAboutApp
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clBlue
       Font.Height = -11
-      Font.Name = 'MS Sans Serif'
+      Font.Name = 'Microsoft Sans Serif'
       Font.Style = [fsUnderline]
       ParentFont = False
       ParentShowHint = False
@@ -150,7 +153,7 @@ object frmAboutApp: TfrmAboutApp
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clBlack
       Font.Height = -11
-      Font.Name = 'MS Sans Serif'
+      Font.Name = 'Microsoft Sans Serif'
       Font.Style = [fsBold]
       Font.Quality = fqClearTypeNatural
       ParentFont = False
@@ -190,7 +193,7 @@ object frmAboutApp: TfrmAboutApp
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWindowText
       Font.Height = -11
-      Font.Name = 'MS Sans Serif'
+      Font.Name = 'Microsoft Sans Serif'
       Font.Style = []
       Font.Quality = fqProof
       ImageIndex = 81
@@ -200,16 +203,16 @@ object frmAboutApp: TfrmAboutApp
     end
     object btnOrderNow: TButton
       AlignWithMargins = True
-      Left = 403
-      Top = 93
+      Left = 311
+      Top = 323
       Width = 86
       Height = 29
-      Anchors = [akTop, akRight]
+      Anchors = [akRight, akBottom]
       Caption = 'Order now'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWindowText
       Font.Height = -11
-      Font.Name = 'MS Sans Serif'
+      Font.Name = 'Microsoft Sans Serif'
       Font.Style = []
       Font.Quality = fqProof
       ImageIndex = 82

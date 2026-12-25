@@ -1,7 +1,7 @@
 UNIT FormAbout;
 
 {=============================================================================================================
-   2026.10.06
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -19,6 +19,8 @@ UNIT FormAbout;
        cpProteusAbout.ShowAboutBox(MainForm.Proteus, TRUE, TRUE);
      Without a license library:
        TfrmAboutApp.CreateFormModal(FALSE, FALSE);
+
+   License agreement: set TfrmAboutApp.EulaURL to show the link 'Online License Agreement'.
 
    DON'T ADD IT TO ANY DPK!
 
@@ -55,6 +57,7 @@ TYPE
   private
     FOnEnterKey: TEnterKeyFunc;
   public
+    class var EulaURL: string;      { Web address of the license agreement of the program. Set it before the form is created. Empty = no link. }
     { License UI. FormCreate always runs before a caller can pass license data (the form is
       instantiated inside CreateFormModal/CreateFormParented), so it is applied here, not in FormCreate. }
     procedure SetLicense(OrderNow: Boolean; CONST ExpireText: string; aOnEnterKey: TEnterKeyFunc);
@@ -70,10 +73,6 @@ IMPLEMENTATION {$R *.dfm}
 
 USES
    System.SysUtils, LightVcl.Common.CenterControl, LightCore.AppData, LightCore.Debugger, LightVcl.Visual.AppData, LightVcl.Common.Dialogs, LightVcl.Common.ExecuteShell;
-
-CONST
-  EulaURL = 'http://www.BionixWallpaper.com/contact/LicenseAgreement.txt';
-
 
 
 
@@ -97,9 +96,14 @@ var
   Form: TfrmAboutApp;
 begin
   AppData.CreateForm(TfrmAboutApp, Form, FALSE, asFull);
-  Form.SetLicense(ShowOrderNow, ExpireText, aOnEnterKey);
-  Form.btnEnterKey.Visible:= ShowEnterKey AND Assigned(aOnEnterKey);
-  Form.ShowModal;
+  try
+    Form.SetLicense(ShowOrderNow, ExpireText, aOnEnterKey);
+    Form.btnEnterKey.Visible:= ShowEnterKey AND Assigned(aOnEnterKey);
+    if NOT AppData.Unattended    // With nobody at the keyboard, ShowModal blocks for ever
+    then Form.ShowModal;
+  finally
+    FreeAndNil(Form);            // Closing a modal form only hides it. The owner (Application) would keep it until the program ends
+  end;
 end;
 
 
@@ -141,6 +145,7 @@ begin
   btnOrderNow.Visible:= FALSE;
   btnEnterKey.Visible:= FALSE;
   lblExpire.Caption:= '';
+  inetEULA.Visible:= EulaURL <> '';
 
   // Populate application info from AppData
   lblCompany.Caption:= AppData.CompanyName;
