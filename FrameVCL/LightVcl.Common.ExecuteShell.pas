@@ -3,7 +3,7 @@ UNIT LightVcl.Common.ExecuteShell;
 {=============================================================================================================
    SYSTEM - Execute Process (ShellExecute)
 
-   2026.06.10
+   2026.12.25
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 ==============================================================================================================
@@ -116,7 +116,7 @@ procedure ExecuteControlPanel_ScreenRes;
 IMPLEMENTATION
 
 USES
-   LightCore.IO, LightCore.AppData, LightCore.Internet, LightCore.Win.IO;
+   LightCore.IO, LightCore.AppData, LightCore.Internet, LightCore.Win.IO, LightVcl.Common.ExecuteProc;
 
 
 CONST
@@ -292,10 +292,6 @@ function ExecuteFileAndWait(CONST ExeFile: string; Params: string = '';
   Hide: Boolean = FALSE; WaitTime: Cardinal = INFINITE): Boolean;
 VAR
   ShellInfo: TShellExecuteInfo;
-  WaitRes, Remaining: DWORD;
-  StartTime, Elapsed: UInt64;
-CONST
-  bWaitAll = FALSE;
 begin
   if not FileExists(ExeFile) then raise Exception.Create('ExecuteFileAndWait: file not found: ' + ExeFile);
 
@@ -318,28 +314,10 @@ begin
     end;
 
   { hProcess can be 0 even on success - "hProcess will be NULL if no process was launched", e.g. the
-    document was handed to an already-running application (MSDN, SHELLEXECUTEINFO.hProcess).
-    Do NOT turn the loop below into 'WHILE WaitRes <> WAIT_OBJECT_0'. Waiting on a 0 handle makes MsgWaitForMultipleObjects return WAIT_FAILED at once, and such a loop would spin at 100% CPU inside ProcessMessages.
-    It would also ignore WAIT_TIMEOUT, so the WaitTime parameter would never take effect. }
+    document was handed to an already-running application (MSDN, SHELLEXECUTEINFO.hProcess). }
   if ShellInfo.hProcess <> 0 then
     begin
-      { Wait for process while keeping UI responsive.
-        Each message ends the call to MsgWaitForMultipleObjects, so the next call gets only the time that is left. With the full WaitTime in each call, a program with a running TTimer would never time out. }
-      StartTime:= GetTickCount64;
-      Remaining:= WaitTime;
-      REPEAT
-        WaitRes:= MsgWaitForMultipleObjects(1, ShellInfo.hProcess, bWaitAll, Remaining, QS_ALLINPUT);
-        if WaitRes = WAIT_OBJECT_0 + 1
-        then Application.ProcessMessages;
-
-        if WaitTime <> INFINITE then
-          begin
-            Elapsed:= GetTickCount64 - StartTime;
-            if Elapsed >= WaitTime then Break;
-            Remaining:= WaitTime - DWORD(Elapsed);
-          end;
-      UNTIL WaitRes <> WAIT_OBJECT_0 + 1;   { Exit on: process finished (WAIT_OBJECT_0), WAIT_TIMEOUT or WAIT_FAILED }
-
+      WaitForProcess(ShellInfo.hProcess, WaitTime);
       CloseHandle(ShellInfo.hProcess);
     end;
 
