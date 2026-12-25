@@ -899,6 +899,7 @@ begin
    Exit;
   end;
 
+ aDate:= Int(aDate);               // The time is not stored
  if FCalendarDate <> aDate then
   begin
    FCalendarDate := aDate;
@@ -1076,7 +1077,7 @@ begin
   DecodeDate(JDate, yy, mm, dd);
 
   { Get week 1 start of previous year }
-  if yy > 0 then
+  if yy > 1 then                    // EncodeDate raises for year 0
    begin
     d2:= EncodeDate(yy-1, 12, 31);
     W2:= JulDate1stWeek(d2);

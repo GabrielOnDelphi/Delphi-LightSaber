@@ -76,12 +76,17 @@ USES
 function CreateThumbnail(Owner, Parent: TWinControl; CONST FileName: string): TLightCaptionThumbnail;
 begin
   Result:= TLightCaptionThumbnail.Create(Owner);
-  Result.Parent:= Parent;
-  Result.Width:= 141;
-  Result.AlignWithMargins:= True;
-  Result.Align:= alLeft;
-  Result.ThumbBMP.LoadFromFile(FileName); //ToDo: for speed reasons, we might want to load the image in a temp bitmap then resize it to have the EXACT size as the panel (minus borders)
-  Result.Caption:= ExtractOnlyName(FileName);
+  try
+    Result.Parent:= Parent;
+    Result.Width:= 141;
+    Result.AlignWithMargins:= True;
+    Result.Align:= alLeft;
+    Result.ThumbBMP.LoadFromFile(FileName); //ToDo: for speed reasons, we might want to load the image in a temp bitmap then resize it to have the EXACT size as the panel (minus borders)
+    Result.Caption:= ExtractOnlyName(FileName);
+  except
+    FreeAndNil(Result);                     { Don't leave an empty thumbnail on the parent when the image cannot be loaded }
+    raise;
+  end;
 end;
 
 
@@ -207,6 +212,7 @@ end;
 
 procedure TLightCaptionThumbnail.CMMouseEnter(var msg: TMessage);
 begin
+  inherited;        { Fires OnMouseEnter }
   Cursor:= crHandPoint;
   Highlight:= TRUE;
   Invalidate;
@@ -214,6 +220,7 @@ end;
 
 procedure TLightCaptionThumbnail.CMMouseLeave(var msg: TMessage);
 begin
+  inherited;        { Fires OnMouseLeave }
   Cursor:= crDefault;
   Highlight:= FALSE;
   Invalidate;
@@ -242,6 +249,8 @@ begin
      TextHeight:= ThumbBMP.Canvas.TextHeight(FCaption);
      DrawShadowText (ThumbBMP.Canvas, FCaption, iLeft, ThumbBMP.Height-TextHeight-BorderSizeV, clWhite, clDkGray, 2);
     end;
+
+  Invalidate;       { ThumbBMP changed. Show it }
 end;
 
 

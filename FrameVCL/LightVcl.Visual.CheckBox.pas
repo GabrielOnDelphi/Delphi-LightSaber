@@ -10,7 +10,7 @@ UNIT LightVcl.Visual.CheckBox;
   It intercepts CMTextChanged where it recomputes the new Width
 
   Features:
-      + property AutoSize ->  Autoresize width to fix the text inside
+      + property AutoSize ->  Autoresize width to fit the text inside. The height grows when one line of text does not fit, and never shrinks.
 
   Note:
     AdjustBounds measures the text through the desktop DC, not through the control's own canvas,
@@ -46,6 +46,7 @@ TYPE
   protected
      procedure CreateWnd; override;
      procedure Loaded; override;
+     procedure UpdateStyleElements; override;
   public
      constructor Create(AOwner: TComponent); override;
   published
@@ -65,15 +66,17 @@ const
   GLYPH_GAP            = 4;   // Gap between glyph and text
 
 
-{ The glyph width the active VCL style/theme reports, querying the current VCL style/theme.
+{ The glyph width that the style of the control reports. A control can have its own style (StyleName, also taken over from its parent):
+  TCheckBoxStyleHook.Paint draws with that style, not with the global one, and the glyphs differ by up to 5 px at 96 DPI.
+  Not covered: a control without seClient in StyleElements is painted by Windows, so it gets a few pixels too much.
   Same approach used by VCL's own TCheckListBox (Vcl.CheckLst.pas). }
-function GetThemedCheckWidth(DPI: Integer): Integer;
+function GetThemedCheckWidth(Control: TControl; DPI: Integer): Integer;
 var
   DC: HDC;
   LSize: TSize;
   LStyle: TCustomStyleServices;
 begin
-  LStyle:= StyleServices;
+  LStyle:= StyleServices(Control);
   if LStyle.Enabled then
   begin
     DC:= CreateCompatibleDC(0);
@@ -99,9 +102,9 @@ end;
   Never less than the classic glyph scaled to DPI: on a 96 PPI system the theme answered 13 px at 144 and at 192 PPI too
   (measured with ScaleForPPI, T102), so the caption was cut by 6 and 10 px.
   Why the theme answers so: [UNVERIFIED] GetThemePartSize may size the part for the memory DC, which has the system DPI. }
-function GetSysCheckWidth(DPI: Integer): Integer;
+function GetSysCheckWidth(Control: TControl; DPI: Integer): Integer;
 begin
-  Result:= Max(GetThemedCheckWidth(DPI), MulDiv(FALLBACK_GLYPH_WIDTH, DPI, 96));
+  Result:= Max(GetThemedCheckWidth(Control, DPI), MulDiv(FALLBACK_GLYPH_WIDTH, DPI, 96));
 end;
 
 
@@ -136,8 +139,11 @@ begin
       { The DPI the control is scaled to. VCL sets Font.PixelsPerInch when it scales the control (TFont.ChangeScale).
         Not GetDeviceCaps(DC, LOGPIXELSX): the desktop DC gives the system DPI, so on a monitor with another scale (per-monitor v2) the glyph was measured at the wrong size and the text was cut. }
       DPI:= Font.PixelsPerInch;
-      CheckWidth:= GetSysCheckWidth(DPI) + MulDiv(GLYPH_GAP, DPI, 96);
+      CheckWidth:= GetSysCheckWidth(Self, DPI) + MulDiv(GLYPH_GAP, DPI, 96);
       Width:= Canvas.TextWidth(Caption) + CheckWidth;
+      { Only grows: a height that the designer chose bigger than the text is part of the layout }
+      if Height < Canvas.TextHeight('gp')
+      then Height:= Canvas.TextHeight('gp');
     FINALLY
       Canvas.Handle:= 0;  { Detach handle before releasing DC }
       ReleaseDC(HWND_DESKTOP, DC);  { Must release to the same window we got it from }
@@ -177,6 +183,15 @@ end;
   (TWinControl.WndProc broadcasts it, Vcl.Controls.pas:11324). The new style may have another glyph width, so measure again.
   Message.Result stays 0: TWinControl.Broadcast stops at the first control that returns non-zero (Vcl.Controls.pas:10319). }
 procedure TLightCheckBox.CMStyleChanged(var Message: TMessage);
+begin
+  inherited;
+  if AutoSize
+  then AdjustBounds;
+end;
+
+
+{ A new StyleName of this control. TCustomCheckBox.UpdateStyleElements only repaints, and the new style may have another glyph width. }
+procedure TLightCheckBox.UpdateStyleElements;
 begin
   inherited;
   if AutoSize

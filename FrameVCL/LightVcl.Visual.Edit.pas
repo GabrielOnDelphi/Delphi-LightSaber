@@ -8,6 +8,7 @@ UNIT LightVcl.Visual.Edit;
   Features:
      Added OnPressEnter event - Event is triggered when the user pressed Enter
      If CheckFileExistence=true then the control gets red if the text entered is not an existent file
+     The red is visible also under a VCL style (skin). See ShowEditColor.
 
   Known bug:
      Why does TEdit.OnChange trigger when Ctrl+A is pressed?            http://stackoverflow.com/questions/42230077/why-does-tedit-onchange-trigger-when-ctrla-is-pressed
@@ -25,6 +26,8 @@ TYPE
      FCheckFileEx: Boolean;   { Make it red if file does not exist }
      FCheckDirEx : Boolean;
      FPressEnter : TNotifyEvent;
+     FStyleOff   : TStyleElements;   { What ShowEditColor took out of StyleElements }
+     procedure showColor(aColor: TColor);
      procedure SetCheckFileEx(CONST Value: Boolean);
      procedure SetCheckDirEx (CONST Value: Boolean);
    protected
@@ -42,10 +45,44 @@ TYPE
      property CheckDirExistence : Boolean read FCheckDirEx  write SetCheckDirEx  default FALSE;
   end;
 
+{ Gives an edit a warning color that a VCL style does not hide. clWindow = back to normal. StyleOff is a field of the edit, for this routine only. Used also by TCubicLabelEdit }
+procedure ShowEditColor(Edit: TCustomEdit; aColor: TColor; VAR StyleOff: TStyleElements);
+
 procedure Register;
 
 IMPLEMENTATION
 USES LightCore.Colors;
+
+TYPE
+  TEditAccess = class(TCustomEdit);   { Opens the protected Color }
+
+
+{ With seClient in StyleElements, a VCL style paints the edit in the color of the style and ignores Color.
+  seFont goes too: the light text of a dark style cannot be read on the light red and the light green.
+  StyleOff remembers what was taken out here, so an element that the programmer switched off stays off.
+  Not at design time: the IDE would save the changed StyleElements into the DFM. }
+procedure ShowEditColor(Edit: TCustomEdit; aColor: TColor; VAR StyleOff: TStyleElements);
+begin
+ if NOT (csDesigning in Edit.ComponentState) then
+   if aColor = clWindow then
+    begin
+     Edit.StyleElements:= Edit.StyleElements + StyleOff;
+     StyleOff:= [];
+    end
+   else
+    begin
+     StyleOff:= StyleOff + (Edit.StyleElements * [seClient, seFont]);
+     Edit.StyleElements:= Edit.StyleElements - [seClient, seFont];
+    end;
+
+ TEditAccess(Edit).Color:= aColor;
+end;
+
+
+procedure TLightEdit.showColor(aColor: TColor);
+begin
+ ShowEditColor(Self, aColor, FStyleOff);
+end;
 
 
 
@@ -88,6 +125,8 @@ begin
  if FCheckFileEx <> Value then
    begin
     FCheckFileEx:= Value;
+    if NOT Value AND (Color = clRedFade)
+    then showColor(clWindow);    { UpdateBkgColor changes nothing when no check is active, so the red of the check that ends here is removed here }
     UpdateBkgColor;
    end;
 end;
@@ -98,6 +137,8 @@ begin
  if FCheckDirEx <> Value then
    begin
     FCheckDirEx:= Value;
+    if NOT Value AND (Color = clRedFade)
+    then showColor(clWindow);    { Same reason as in SetCheckFileEx }
     UpdateBkgColor;
    end;
 end;
@@ -121,13 +162,13 @@ begin
 
  if CheckFileExistence then
    if (Text = '') OR FileExists(Text)
-   then Color:= clWindow
-   else Color:= clRedFade;
+   then showColor(clWindow)
+   else showColor(clRedFade);
 
  if CheckDirExistence then
    if (Text = '') OR DirectoryExists(Text)
-   then Color:= clWindow
-   else Color:= clRedFade;
+   then showColor(clWindow)
+   else showColor(clRedFade);
 end;
 
 

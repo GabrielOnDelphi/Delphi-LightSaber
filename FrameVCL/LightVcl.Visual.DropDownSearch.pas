@@ -62,6 +62,7 @@ TYPE
      function   SelectedObject: TObject;
      function   WordCount: Integer;
    published
+     property   AlignWithMargins default TRUE;                                              { The value that Create sets. With the default of TControl (FALSE), a FALSE chosen in the IDE was not saved in the DFM }
      property   OnEndSearch: TSelectNotifyEvent read FOnEndSearch write FOnEndSearch;       { Triggered when the user selected an item from the list }
      property   MaxDropHeight: Integer read FMaxDropHeight write FMaxDropHeight default 50; { In percents }
   end;
@@ -174,9 +175,16 @@ begin
   if NOT FIsNavigating then  // Ignore changes caused by arrow key navigation
   begin
     FCurrentFilter:= Text;  // Update filter with current text
+
+    // Text set by a DFM or by code before the control sits on a form: there is no form to put the list on
+    if (csLoading in ComponentState) OR (GetParentForm(Self) = NIL) then EXIT;
+
     SetHost;                // Ensure dropdown is parented correctly (needed if user tabs into the control)
     FilterItems;
-    showDropDown;
+
+    // Text set by code while the user is in another control: nothing would close the list again, it closes when this control loses the focus
+    if Focused
+    then showDropDown;
   end;
 end;
 
@@ -222,14 +230,28 @@ end;
 { Completes the search operation: copies selected item to the edit text, fires OnEndSearch event, and closes the dropdown.
   If no item is selected (ItemIndex < 0), only closes the dropdown. }
 procedure TLightDownSearch.EndSearch(Sender: TObject);
+VAR
+  ItemText: string;
+  ItemObj: TObject;
 begin
   if (lbxSearch.ItemIndex >= 0) then
     begin
       // This handles when the user clicks an item in the list
-      Self.Text:= lbxSearch.SelectedItem;
+      ItemText:= lbxSearch.SelectedItem;
+      ItemObj := lbxSearch.SelectedObject;
+
+      // FIsNavigating: Change must not filter the list again. It would select the first item that contains ItemText, which can be another item.
+      FIsNavigating:= TRUE;
+      TRY
+        Self.Text:= ItemText;
+      FINALLY
+        FIsNavigating:= FALSE;
+      END;
+      FCurrentFilter:= ItemText;
+      FCurrentIndex := -1;     // The next arrow key starts from the item that was picked now, not from the last one reached with the arrows
 
       if Assigned(FOnEndSearch)
-      then FOnEndSearch(Self, lbxSearch.SelectedObject);
+      then FOnEndSearch(Self, ItemObj);
     end;
 
   lbxSearch.Visible := FALSE;
@@ -286,6 +308,13 @@ procedure TLightDownSearch.HandleArrowKeys(Key: Word);
 var
   ItemCount: Integer;
 begin
+  // The user tabbed into the control and pressed an arrow before typing anything: the list has no host yet and is empty
+  if lbxSearch.Parent = NIL then
+  begin
+    SetHost;
+    FilterItems;
+  end;
+
   ItemCount := lbxSearch.Items.Count;
   if ItemCount = 0 then EXIT;
 
@@ -326,6 +355,7 @@ var
   i: Integer;
 begin
   if (lbxSearch = NIL) OR (csDesigning in ComponentState) then EXIT;
+  if lbxSearch.Parent = NIL then EXIT;   // The list was never opened (Escape can be the first key). Its Items need a window handle, and SetHost was not called yet.
 
   lbxSearch.Items.BeginUpdate;
   try
@@ -338,7 +368,10 @@ begin
     lbxSearch.Items.EndUpdate;
   end;
 
-  lbxSearch.SelectFirstItem;
+  i:= lbxSearch.FindItem(FCurrentFilter);
+  if i >= 0
+  then lbxSearch.SelectItemSafe(i)       // The text is exactly this item. The first item can be another one that only contains the text ('Big Queen' before 'Queen').
+  else lbxSearch.SelectFirstItem;
   FCurrentIndex:= -1;  // Reset current index when filtering
 end;
 
@@ -372,14 +405,18 @@ end;
 {-------------------------------------------------------------------------------------------------------------
    ACCESS
 -------------------------------------------------------------------------------------------------------------}
+{ Both return nothing until the user opens the list for the first time: lbxSearch has no Parent before that, and reading its selection would raise 'Control has no parent window' }
 function TLightDownSearch.SelectedObject: TObject;
 begin
+  if lbxSearch.Parent = NIL then EXIT(NIL);
   Result:= lbxSearch.SelectedObject;
 end;
 
 
 function TLightDownSearch.SelectedString: string;
 begin
+  if lbxSearch.Parent = NIL then EXIT('');
+
   if lbxSearch.ItemIndex >= 0
   then Result := lbxSearch.Items[lbxSearch.ItemIndex]
   else Result := '';

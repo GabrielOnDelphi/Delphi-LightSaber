@@ -48,6 +48,7 @@ TYPE
     function  SelectDualItem (const ScreenName: string): Integer;
     function  SelectedDualItem: string;
    published
+    property Style default csOwnerDrawFixed;                                           { The value that Create sets. With the default of TComboBox (csDropDown), a csDropDown chosen in the IDE was not saved in the DFM }
     property IsDualItem: Boolean read FDualItem write FDualItem default FALSE;         { Indicates if the items contained are 'dual items' (two strings per item, separated by '|' ) }
    end;
 
@@ -76,7 +77,8 @@ VAR s: string;
 begin
  // if csCreating in ControlState then exit;
 
- if Index < 0 then
+ if (Index < 0)
+ OR Assigned(OnDrawItem) then      { The inherited routine calls the OnDrawItem of the program }
   begin
     inherited;
     EXIT;

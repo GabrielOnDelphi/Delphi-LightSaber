@@ -1,7 +1,7 @@
 UNIT LightVcl.Visual.CountDown;
 
 {=============================================================================================================
-   2026.03 FINAL
+   2026.12.25
    A control that counts down from 'StartValue' to 0ms.
 
    Every 'Resolution' ms a Tick event is generated.
@@ -33,6 +33,7 @@ TYPE
    procedure TimerTimer(Sender: TObject);
    procedure setResolution(Value: Cardinal);
    function  getResolution: Cardinal;
+   procedure showProgress;
  public
    Taskbar      : TTaskbar;            { Associated indicators. Show time progress }
    ActivityIndic: TActivityIndicatorC; { Associated indicators. Show time progress }
@@ -80,6 +81,15 @@ begin
 end;
 
 
+{ Sets the maximum too, not only in setStartValue: the Taskbar may be assigned after StartValue. Its default maximum is 0, which cuts every ProgressValue to 0 }
+procedure TLightCountDown.showProgress;
+begin
+ if Taskbar = NIL then EXIT;
+ Taskbar.ProgressMaxValue:= StartValue DIV MSecsPerSec;     { In seconds }
+ Taskbar.ProgressValue   := (StartValue - FTimeLeft) DIV MSecsPerSec;
+end;
+
+
 procedure TLightCountDown.Tick;
 begin
  if Enabled then
@@ -89,12 +99,7 @@ begin
    then FTimeLeft:= 0
    else FTimeLeft:= FTimeLeft - Resolution;
 
-   { Update taskbar progress }
-   if Taskbar <> NIL then
-    begin
-     Taskbar.ProgressMaxValue:= StartValue DIV MSecsPerSec;  { Also here, not only in setStartValue: the Taskbar may be assigned after StartValue. Its default maximum is 0, which cuts every ProgressValue to 0 }
-     Taskbar.ProgressValue:= (StartValue - FTimeLeft) DIV MSecsPerSec;
-    end;
+   showProgress;
 
    if Assigned(OnTick)
    then OnTick(Self);
@@ -151,11 +156,7 @@ begin
  if Result then
   begin
    Timer.Enabled:= TRUE;  { Continue from current FTimeLeft, don't reset }
-   if Taskbar <> NIL then
-    begin
-     Taskbar.ProgressMaxValue:= StartValue DIV MSecsPerSec;
-     Taskbar.ProgressValue:= (StartValue - FTimeLeft) DIV MSecsPerSec;
-    end;
+   showProgress;
   end;
  if ActivityIndic <> NIL then ActivityIndic.Animate:= Result;
 end;
@@ -216,11 +217,7 @@ begin
    iTime:= Round(Value / 2);            { Compute animation speed for aciCountDown }
    LightCore.Math.EnsureRange(iTime, 50, 1000);  { 50 is hit at 1min 38sec. 100 is hit at 33 minutes }
    if ActivityIndic <> NIL then ActivityIndic.FrameDelay:= iTime;
-   if Taskbar <> NIL then
-    begin
-     Taskbar.ProgressMaxValue:= Value DIV MSecsPerSec;  { In seconds }
-     Taskbar.ProgressValue:= 0;
-    end;
+   showProgress;
 
    if Assigned(FIntervalChg)
    then FIntervalChg(Self, Value);   { We let the user know that the StartValue was changed }
