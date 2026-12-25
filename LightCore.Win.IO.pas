@@ -5,7 +5,7 @@ UNIT LightCore.Win.IO;
 {$ENDIF}
 
 {=============================================================================================================
-   2026.10.01
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -17,6 +17,7 @@ UNIT LightCore.Win.IO;
      - The list of all the special folders, and a test for whether a path is one of them
      - The full path of the Task Manager, taskmgr.exe
      - Drives, named by their letter: the type, the volume label, whether the drive is valid and holds a disk, the free space
+     - A test for whether a path is on the network
      - The NTFS compression attribute of a file or folder
 
    See also:
@@ -59,6 +60,7 @@ USES
 --------------------------------------------------------------------------------------------------}
  function  GetDriveType       (CONST Path: string): Integer;
  function  GetDriveTypeS      (CONST Path: string): string;                           { Returns drive type asstring }
+ function  PathIsOnNetwork    (CONST Path: string): Boolean;                          { TRUE for \\server\share and for a drive letter that stands for a network share }
  function  GetVolumeLabel     (CONST Drive: Char): string;                            { Returns volume label of a disk }
 
  { Validity }
@@ -324,6 +326,7 @@ VAR
    Handle: THandle;
    Flags: DWORD;
    BytesReturned: DWORD;
+   CompFormat: Word;    { FSCTL_SET_COMPRESSION reads a 2-byte USHORT. With a 1-byte buffer it fails with error 87, "The parameter is incorrect" }
 begin
   if FileName = ''
   then raise Exception.Create('SetCompressionAtr: FileName parameter cannot be empty');
@@ -340,7 +343,8 @@ begin
   then RaiseLastOSError;
 
   TRY
-    if not DeviceIoControl(Handle, FSCTL_SET_COMPRESSION, @CompressionFormat, SizeOf(CompressionFormat), nil, 0, BytesReturned, nil)
+    CompFormat:= CompressionFormat;
+    if not DeviceIoControl(Handle, FSCTL_SET_COMPRESSION, @CompFormat, SizeOf(CompFormat), nil, 0, BytesReturned, nil)
     then RaiseLastOSError;
   FINALLY
     CloseHandle(Handle);
@@ -377,6 +381,29 @@ begin
    DRIVE_REMOTE     : Result:= 'Remote Drive';
    DRIVE_CDROM      : Result:= 'CD ROM Drive';
    DRIVE_RAMDISK    : Result:= 'RAM Drive';
+ end;
+end;
+
+
+{ TRUE for \\server\share and for a drive letter that stands for a network share. FALSE for \\?\C:\folder. Does not ask the server }
+function PathIsOnNetwork(CONST Path: string): Boolean;
+VAR s: string;
+begin
+ s:= StringReplace(Trim(Path), '/', '\', [rfReplaceAll]);
+
+ if SameText(Copy(s, 1, 8), '\\?\UNC\') then EXIT(TRUE);
+ if (Copy(s, 1, 4) = '\\?\')
+ OR (Copy(s, 1, 4) = '\\.\')
+ then Delete(s, 1, 4)
+ else
+   if Copy(s, 1, 2) = '\\' then EXIT(TRUE);
+
+ if Copy(s, 2, 1) <> ':' then EXIT(FALSE);
+ case GetDriveType(Copy(s, 1, 2)) of
+   DRIVE_REMOTE     : Result:= TRUE;
+   DRIVE_NO_ROOT_DIR: Result:= RegKeyExist(HKEY_CURRENT_USER, 'Network\'+ s[1]);   { A network drive that Windows could not connect at the logon. Windows keeps the drives to connect in this key }
+ else
+   Result:= FALSE;
  end;
 end;
 
@@ -506,10 +533,30 @@ end;
 
 { Returns free space for the drive containing the specified path.
   Extracts the drive letter from a full path (file or directory) automatically.
-  Example: DriveFreeSpaceF('C:\Windows\System32\file.txt') returns free space on C: }
+  Example: DriveFreeSpaceF('C:\Windows\System32\file.txt') returns free space on C:
+  Works also with a network path (\\server\share\folder) and with the long form (\\?\C:\folder). Returns 0 when Windows cannot reach the drive or the share.
+  For a network path GetDiskFreeSpaceEx wants the root of the share with a trailing backslash:
+  https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdiskfreespaceexw }
 function DriveFreeSpaceF(CONST FullPath: string): Int64;
+VAR
+  Path: string;
+  FreeForUser, Total: Int64;
 begin
- Result:= DriveFreeSpace(System.IOUtils.TDirectory.GetDirectoryRoot(FullPath)[1]);
+ Path:= FullPath;
+ if SameText(System.Copy(Path, 1, 8), '\\?\UNC\')
+ then Path:= '\\' + System.Copy(Path, 9, MaxInt)
+ else
+   if System.Copy(Path, 1, 4) = '\\?\'
+   then Path:= System.Copy(Path, 5, MaxInt);
+
+ if System.Copy(Path, 1, 2) = '\\' then
+  begin
+   if NOT GetDiskFreeSpaceEx(PChar(IncludeTrailingPathDelimiter(ExtractFileDrive(Path))), FreeForUser, Total, NIL)
+   then FreeForUser:= 0;
+   EXIT(FreeForUser);
+  end;
+
+ Result:= DriveFreeSpace(System.IOUtils.TDirectory.GetDirectoryRoot(Path)[1]);
 end;
 
 
