@@ -11,7 +11,7 @@ USES
   LightVcl.Visual.StatusBar, LightVcl.Visual.StatusBarSlide, LightCore.NoticeQueue, LightVcl.Visual.Splitter, LightVcl.Visual.ScrollBox, LightVcl.Visual.RichEdit, LightVcl.Visual.RadioButton, LightVcl.Visual.ProxyList, LightVcl.Visual.Panel,
   LightVcl.Visual.MinimalPathLabel, LightVcl.Visual.Memo, LightVcl.Visual.LstEditor, LightVcl.Visual.GroupBox, LightVcl.Visual.GraphChart, LightVcl.Visual.FreeDiskSpace,
   LightVcl.Visual.FileFilter, LightVcl.Visual.Edit, LightVcl.Visual.DirectoryListBox, LightVcl.Visual.CountDown, LightVcl.Visual.ComboBox, LightVcl.Visual.CheckListBox, LightVcl.Visual.AssociateExt, LightVcl.Visual.DropDownSearch,
-  LightVcl.Visual.AppDataForm;
+  LightVcl.Visual.AppData, LightVcl.Visual.AppDataForm;
 
 TYPE
   TfrmMain = class(TLightForm)
@@ -87,6 +87,8 @@ TYPE
     btnBackground         : TButton;
     btnSkin               : TButton;
     StatusBarSlide        : TStatusBarSlide;
+    btnTray               : TButton;
+    btnMinimize           : TButton;
     procedure FormShow(Sender: TObject);
     procedure btnNoticeClick(Sender: TObject);
     procedure btnNotices3Click(Sender: TObject);
@@ -101,10 +103,16 @@ TYPE
     procedure btnBackgroundClick(Sender: TObject);
     procedure btnSkinClick(Sender: TObject);
     procedure DropDownSearchBoxEndSearch(Sender, SelectedItem: TObject);
+    procedure btnTrayClick(Sender: TObject);
+    procedure CubicTrayIconClick(Sender: TObject);
+    procedure btnMinimizeClick(Sender: TObject);
   private
     FPercent: Integer;
     procedure sendNotices(HowMany: Integer);
+    procedure backFromTray;
+    procedure backFromMinimized;
   public
+    destructor Destroy; override;
     procedure CreateSearchBox; // Dynamically created. del
   end;
 
@@ -236,6 +244,51 @@ begin
   else StatusBarSlide.ShowNotice('The skin cannot be loaded: '+ FileName, nkError);
 end;
 
+
+
+{--------------------------------------------------------------------------------------------------
+   TCubicTrayIcon
+--------------------------------------------------------------------------------------------------}
+procedure TfrmMain.btnTrayClick(Sender: TObject);
+begin
+  {$IFDEF AUTOPILOT} CubicTrayIcon.FocusFormOnShow:= FALSE; {$ENDIF}   { Do not take the keyboard from the person at the computer }
+  CubicTrayIcon.PutIconInSystray;
+  TThread.ForceQueue(NIL, backFromTray, 3000);
+end;
+
+
+procedure TfrmMain.CubicTrayIconClick(Sender: TObject);
+begin
+  TThread.RemoveQueuedEvents(backFromTray);
+  backFromTray;
+end;
+
+
+procedure TfrmMain.backFromTray;
+begin
+  CubicTrayIcon.PutIconInTaskbar;
+end;
+
+
+procedure TfrmMain.btnMinimizeClick(Sender: TObject);
+begin
+  AppData.Minimize;
+  TThread.ForceQueue(NIL, backFromMinimized, 3000);
+end;
+
+
+procedure TfrmMain.backFromMinimized;
+begin
+  AppData.Restore;
+end;
+
+
+destructor TfrmMain.Destroy;
+begin
+  TThread.RemoveQueuedEvents(backFromMinimized);
+  TThread.RemoveQueuedEvents(backFromTray);
+  inherited Destroy;
+end;
 
 
 //del

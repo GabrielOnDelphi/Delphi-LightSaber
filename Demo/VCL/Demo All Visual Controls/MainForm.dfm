@@ -804,6 +804,33 @@ object frmMain: TfrmMain
         Button.ParentFont = False
         Button.TabOrder = 0
       end
+      object btnTray: TButton
+        Left = 256
+        Top = 290
+        Width = 190
+        Height = 27
+        Hint =
+          'TCubicTrayIcon - unit LightVcl.Visual.TrayIcon'#13#10'Hides the window ' +
+          'and shows an icon in the tray. The window comes back after 3 sec' +
+          'onds, or when you click the icon. A maximized window comes back ' +
+          'maximized.'
+        Caption = 'To the tray for 3 seconds'
+        TabOrder = 2
+        OnClick = btnTrayClick
+      end
+      object btnMinimize: TButton
+        Left = 256
+        Top = 325
+        Width = 190
+        Height = 27
+        Hint =
+          'AppData.Minimize and AppData.Restore - unit LightVcl.Visual.AppD' +
+          'ata'#13#10'Minimizes the program. The window comes back after 3 second' +
+          's. A maximized window comes back maximized.'
+        Caption = 'Minimize for 3 seconds'
+        TabOrder = 3
+        OnClick = btnMinimizeClick
+      end
     end
     object tabStatusBar: TTabSheet
       Caption = 'StatusBarSlide'
@@ -969,6 +996,7 @@ object frmMain: TfrmMain
     Top = 408
   end
   object CubicTrayIcon: TCubicTrayIcon
+    OnClick = CubicTrayIconClick
     Left = 719
     Top = 408
   end
