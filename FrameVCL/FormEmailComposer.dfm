@@ -7,7 +7,7 @@ object frmComposer: TfrmComposer
   BorderStyle = bsSizeToolWin
   Caption = 'Email composer'
   ClientHeight = 372
-  ClientWidth = 668
+  ClientWidth = 678
   Color = clBtnFace
   DoubleBuffered = True
   Font.Charset = DEFAULT_CHARSET
@@ -22,19 +22,21 @@ object frmComposer: TfrmComposer
   OnDestroy = FormDestroy
   TextHeight = 13
   object splitComposer: TCubicSplitter
-    Left = 176
+    Left = 186
     Top = 0
     Height = 329
     ResizeStyle = rsUpdate
   end
   object pnlBottom: TPanel
     AlignWithMargins = True
-    Left = 182
+    Left = 192
     Top = 3
     Width = 483
     Height = 323
     Align = alClient
     BevelOuter = bvNone
+    DoubleBuffered = False
+    ParentDoubleBuffered = False
     TabOrder = 0
     DesignSize = (
       483
@@ -64,7 +66,7 @@ object frmComposer: TfrmComposer
     object lblInfoAttachment: TLabel
       AlignWithMargins = True
       Left = 3
-      Top = 263
+      Top = 255
       Width = 477
       Height = 13
       Align = alBottom
@@ -78,7 +80,7 @@ object frmComposer: TfrmComposer
       Left = 9
       Top = 72
       Width = 465
-      Height = 185
+      Height = 177
       Hint = 'Email body'
       Margins.Left = 9
       Margins.Top = 9
@@ -142,9 +144,9 @@ object frmComposer: TfrmComposer
     object edtAttachment: TlightPathEdit
       AlignWithMargins = True
       Left = 9
-      Top = 279
+      Top = 271
       Width = 465
-      Height = 41
+      Height = 49
       Margins.Left = 9
       Margins.Right = 9
       InputType = itFile
@@ -158,7 +160,7 @@ object frmComposer: TfrmComposer
     AlignWithMargins = True
     Left = 2
     Top = 331
-    Width = 664
+    Width = 674
     Height = 39
     Margins.Left = 2
     Margins.Top = 2
@@ -170,7 +172,7 @@ object frmComposer: TfrmComposer
     TabOrder = 1
     object btnServSett: TButton
       AlignWithMargins = True
-      Left = 552
+      Left = 562
       Top = 5
       Width = 105
       Height = 25
@@ -183,13 +185,13 @@ object frmComposer: TfrmComposer
     end
     object btnSaveIni: TButton
       AlignWithMargins = True
-      Left = 493
+      Left = 481
       Top = 5
-      Width = 53
+      Width = 75
       Height = 25
       Hint = 
-        'Save current settings.'#13#10'The settings are saved anyway automatica' +
-        'lly when you close the program.'
+        'Save the text of the email.'#13#10'It is also saved automatically when' +
+        ' you close this window.'
       Margins.Top = 5
       Margins.Bottom = 5
       Align = alRight
@@ -237,18 +239,18 @@ object frmComposer: TfrmComposer
     AlignWithMargins = True
     Left = 3
     Top = 3
-    Width = 170
+    Width = 180
     Height = 323
     Align = alLeft
     BevelOuter = bvNone
     TabOrder = 2
     DesignSize = (
-      170
+      180
       323)
     object ledFrom: TLabeledEdit
       Left = 10
       Top = 28
-      Width = 153
+      Width = 163
       Height = 21
       Hint = 'Your email address'
       Anchors = [akLeft, akTop, akRight]
@@ -266,7 +268,7 @@ object frmComposer: TfrmComposer
     object edtTo: TLabeledEdit
       Left = 10
       Top = 76
-      Width = 153
+      Width = 163
       Height = 21
       Hint = 
         'Your friend'#39's email.'#13#10'You can add more email addresses, comma se' +
@@ -287,10 +289,10 @@ object frmComposer: TfrmComposer
       AlignWithMargins = True
       Left = 9
       Top = 303
-      Width = 158
+      Width = 168
       Height = 17
       Hint = 
-        'Check it if you want to send HTML formated emails (if you have H' +
+        'Check it if you want to send HTML formatted emails (if you have H' +
         'TML code in the '#39'Email body'#39').'
       Margins.Left = 9
       Align = alBottom
@@ -302,19 +304,18 @@ object frmComposer: TfrmComposer
       AlignWithMargins = True
       Left = 9
       Top = 280
-      Width = 158
+      Width = 168
       Height = 17
       Hint = 
-        'We pewconfigured for you a Gmail account.'#13#10'However, GMail is fam' +
+        'We preconfigured a Gmail account for you.'#13#10'However, GMail is fam' +
         'ous for blocking some messages.'#13#10'If it fails, use your own Gmail' +
         ' account or a different email server (see the '#39'Server settings'#39' ' +
         'button).'
       Margins.Left = 9
       Align = alBottom
       Caption = 'Use internal email server'
-      Checked = True
-      State = cbChecked
       TabOrder = 4
+      Visible = False
       OnClick = chkInternalSMTPClick
       AutoSize = True
     end
@@ -342,6 +343,8 @@ object frmComposer: TfrmComposer
     MaxLineAction = maException
     Port = 587
     DefaultPort = 0
+    SSLOptions.Method = sslvSSLv23
+    SSLOptions.SSLVersions = [sslvTLSv1, sslvTLSv1_1, sslvTLSv1_2]
     SSLOptions.Mode = sslmClient
     SSLOptions.VerifyMode = []
     SSLOptions.VerifyDepth = 0

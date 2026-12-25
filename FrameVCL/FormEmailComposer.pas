@@ -46,6 +46,7 @@ USES
 
 CONST
   EMAIL_BODY_FILENAME = 'Email body.txt';  // File used to persist email body text
+  SMTP_TIMEOUT        = 30000;             // ms. The longest wait for the connection, and for each answer of the server
 
 TYPE
   TfrmComposer = class(TLightForm)
@@ -87,6 +88,7 @@ TYPE
   private
     frmSmtpSettings: TfrmSmtpSettings;
     procedure SaveSettings;
+    procedure growToFont;
     function GetEmailBodyPath: string;
   public
     Advert: string;  // Optional advertisement/signature appended to emails
@@ -99,8 +101,8 @@ TYPE
 IMPLEMENTATION {$R *.dfm}
 
 USES
-  System.IOUtils,
-  LightVcl.Visual.INIFile, LightCore, LightCore.Time, LightCore.Types, LightVcl.Common.SystemTime, LightVcl.Common.Clipboard,
+  System.IOUtils, System.Math,
+  LightVcl.Common.Translate, LightVcl.Visual.INIFile, LightCore, LightCore.Time, LightCore.Types, LightVcl.Common.SystemTime, LightVcl.Common.Clipboard,
   LightVcl.Common.Dialogs, LightCore.INIFile, LightCore.Sound, LightCore.AppData, LightVcl.Visual.AppData,
   LightCore.IO, LightCore.TextFile, LightVcl.Common.IO, LightCore.Internet.EmailSender, LightVcl.Common.System;
 
@@ -121,11 +123,17 @@ var
 begin
   // Create SMTP settings form (freed automatically via Owner)
   frmSmtpSettings:= TfrmSmtpSettings.Create(Self);
+  TranslateForm(frmSmtpSettings);
   frmSmtpSettings.Initialize;
+
+  // The mail is sent on the main thread. Without a limit Indy waits for ever, and a silent server freezes the window
+  SMTP.ConnectTimeout:= SMTP_TIMEOUT;
+  SMTP.ReadTimeout   := SMTP_TIMEOUT;
 
   // Inherit font from main form if available
   if Application.MainForm <> NIL
   then Font:= Application.MainForm.Font;
+  growToFont;
 
   // Reload previously saved email body
   EmailBodyPath:= GetEmailBodyPath;
@@ -137,7 +145,26 @@ begin
         AppData.LogWarn('Could not load email body: ' + E.Message);
     end;
 
+  // The box is hidden: the program holds no login for the internal server. A settings file of an older version can still switch it on
+  chkInternalSMTP.Checked:= FALSE;
   chkInternalSMTPClick(Self);
+end;
+
+
+{ Moves the edit boxes down when the font of the program is larger than the one in the DFM, so a box does not cover the label of the next one.
+  Never moves a box up. }
+procedure TfrmComposer.growToFont;
+var
+  LabelH: Integer;
+begin
+  LabelH:= ledFrom.EditLabel.Height + ledFrom.LabelSpacing;
+  ledFrom.Top:= Max(ledFrom.Top, LabelH);
+  edtTo.Top  := Max(edtTo.Top  , ledFrom.Top + ledFrom.Height + LabelH + ScaleValue(4));
+
+  edtSubject.Top:= Max(edtSubject.Top, edtSubject.EditLabel.Height + edtSubject.LabelSpacing);
+  Panel1.Height := Max(Panel1.Height , edtSubject.Top + edtSubject.Height + ScaleValue(4));
+
+  edtAttachment.GrowToFont;
 end;
 
 
@@ -162,7 +189,7 @@ end;
 procedure TfrmComposer.SaveSettings;
 begin
   try
-    mmoEmailBody.Lines.SaveToFile(GetEmailBodyPath);
+    mmoEmailBody.Lines.SaveToFile(GetEmailBodyPath, TEncoding.UTF8);
   except
     on E: Exception do
       AppData.LogWarn('Could not save email body: ' + E.Message);
@@ -201,6 +228,14 @@ begin
   if Trim(edtTo.Text) = '' then
     begin
       MessageWarning('Where do you want to send the email? Please fill in the field...');
+      EXIT;
+    end;
+
+  // EmailSender.SendEmail skips a missing attachment without an error
+  if (edtAttachment.Path <> '')
+  AND NOT FileExists(edtAttachment.Path) then
+    begin
+      MessageWarning('The attached file does not exist: ' + edtAttachment.Path);
       EXIT;
     end;
 
@@ -255,8 +290,7 @@ end;
 { Sends the email when the Send button is clicked.
   If SMTP is not configured, opens the settings dialog instead.
 
-  HOW TO SET GMAIL TO ALLOW MY APP TO SEND EMAILS:
-  https://stackoverflow.com/questions/20337040/getting-error-while-sending-email-through-gmail-smtp-please-log-in-via-your-w }
+  GMail needs an app password: https://support.google.com/mail/answer/185833 }
 procedure TfrmComposer.btnSendMailClick(Sender: TObject);
 var
   Success: Boolean;
@@ -320,7 +354,7 @@ end;
 procedure TfrmComposer.SMTPTLSNotAvailable(ASender: TObject; var VContinue: Boolean);
 begin
   AppData.LogError('TLS not available on SMTP server');
-  // VContinue defaults to False - connection will be aborted
+  VContinue:= FALSE;  // Indy passes TRUE here, and would then send the user name and password without encryption (TIdExplicitTLSClient.DoOnTLSNotAvailable)
 end;
 
 
