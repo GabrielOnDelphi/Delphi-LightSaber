@@ -351,23 +351,23 @@ begin
       if ValueExists(Ctrl.Name, 'Top')
 	  AND ValueExists(Ctrl.Name, 'Left') then
         begin
-          FormPos:= formPosition;
-          Ctrl.SetBounds(FormPos.X, FormPos.Y, Ctrl.Width, Ctrl.Height);     { One move. When the form lands on a monitor with another scale, CurrentPPI is the scale of that monitor from here on, and the size below uses it }
+          { A place on the screen is not a size: convert it back with the scale it was saved with (key PPI), not with the scale of the monitor the new form is on.
+            An INI file of an older version has no such key. An embedded form has no place on the screen. Both use CurrentPPI. }
+          SavedPPI:= Ctrl.CurrentPPI;
+          if Ctrl.Parent = NIL
+          then SavedPPI:= ReadInteger(Ctrl.Name, 'PPI', SavedPPI);
+          FormPos.X:= MulDiv(ReadInteger(Ctrl.Name, 'Left', 0), SavedPPI, 96);
+          FormPos.Y:= MulDiv(ReadInteger(Ctrl.Name, 'Top',  0), SavedPPI, 96);
         end
       else
         begin
-          if Application.MainForm <> NIL then
-            begin
-              VAR WorkArea: TRect:= Application.MainForm.Monitor.WorkareaRect;
-              Ctrl.Top := WorkArea.Top  + ((WorkArea.Height - Ctrl.Height) div 2);
-              Ctrl.Left:= WorkArea.Left + ((WorkArea.Width  - Ctrl.Width)  div 2);
-            end
-          else
-            begin
-              Ctrl.Top := (Screen.Height - Ctrl.Height) DIV 2;
-              Ctrl.Left:= (Screen.Width  - Ctrl.Width)  DIV 2;
-            end;
+          VAR Area: TRect:= Rect(0, 0, Screen.Width, Screen.Height);
+          if Application.MainForm <> NIL
+          then Area:= Application.MainForm.Monitor.WorkareaRect;
+          FormPos.X:= Area.Left + ((Area.Width  - Ctrl.Width)  div 2);
+          FormPos.Y:= Area.Top  + ((Area.Height - Ctrl.Height) div 2);
         end;
+      Ctrl.SetBounds(FormPos.X, FormPos.Y, Ctrl.Width, Ctrl.Height);     { One move. When the form lands on a monitor with another scale, CurrentPPI is the scale of that monitor from here on, and the size below uses it }
 
       { Read size only for resizable forms and only if value exists.
         Using 0 as default would corrupt the form size. }
@@ -379,11 +379,8 @@ begin
       //AND ValueExists(Ctrl.Name, 'Height')
       then Ctrl.Height:= ReadCanonical(Ctrl.Name, 'Height', Ctrl.Height);   { ReadCanonical (not FromCanonical(ReadInteger)) - the default is in CURRENT DPI and must be pre-canonicalised, otherwise a missing key on a HiDPI display inflates the height by CurrentPPI/96 }
 
-      { A change of monitor above makes Windows send WM_DPICHANGED, and TCustomForm.WMDpiChanged then takes the bounds that Windows proposes }
-      if ValueExists(Ctrl.Name, 'PPI')
-      AND ValueExists(Ctrl.Name, 'Top') AND ValueExists(Ctrl.Name, 'Left')
-      AND ((Ctrl.Left <> FormPos.X) OR (Ctrl.Top <> FormPos.Y))
-      then Ctrl.SetBounds(FormPos.X, FormPos.Y, Ctrl.Width, Ctrl.Height);
+      { A change of monitor above makes Windows send WM_DPICHANGED, and TCustomForm.WMDpiChanged then takes the bounds that Windows proposes. SetBounds does nothing when the form is already there }
+      Ctrl.SetBounds(FormPos.X, FormPos.Y, Ctrl.Width, Ctrl.Height);
 
       { Validate form position setting }
       if ShowPositionWarn
@@ -406,12 +403,6 @@ begin
       Ctrl.Width := ReadCanonical(Ctrl.Owner.Name, Ctrl.Name + '.Width',  Ctrl.Width);
       Ctrl.Height:= ReadCanonical(Ctrl.Owner.Name, Ctrl.Name + '.Height', Ctrl.Height);
     end;
-end;
-
-
-function TIniFileApp.monitorPPI(CONST Bounds: TRect): Integer;
-begin
-  Result:= Screen.MonitorFromRect(Bounds, mdNearest).PixelsPerInch;
 end;
 
 
@@ -568,7 +559,15 @@ end;
 function TIniFileApp.ReadComp(Comp: TComponent): Boolean;
 VAR
   s: string;
-  Index: Integer;
+
+  { The saved index of a page or line. An INI file of an older version can hold one that no longer exists: then the current one stays. -1 is valid: nothing was selected }
+  function readIndex(Count, Current: Integer): Integer;
+  begin
+    Result:= ReadInteger(Comp.Owner.Name, Comp.Name, 0);
+    if Result >= Count
+    then Result:= Current;
+  end;
+
 begin
   if Comp.Name = ''
   then raise Exception.Create('TIniFileApp.ReadComp: The control has no name! Class: ' + Comp.ClassName);
@@ -647,13 +646,8 @@ begin
 
       { Page controls }
       else 
-	  if Comp.InheritsFrom(TPageControl) then
-        begin
-          Index:= ReadInteger(Comp.Owner.Name, Comp.Name, 0);
-          { An INI file of an older version can hold the index of a tab that no longer exists. ActivePageIndex would then show no page at all, so the page set in the DFM stays. -1 is valid: no page was active }
-          if Index < TPageControl(Comp).PageCount
-          then TPageControl(Comp).ActivePageIndex:= Index;
-        end
+	  if Comp.InheritsFrom(TPageControl)
+      then TPageControl(Comp).ActivePageIndex:= readIndex(TPageControl(Comp).PageCount, TPageControl(Comp).ActivePageIndex)
 
       { Hot keys }
       else 
@@ -665,22 +659,14 @@ begin
 	  if Comp.InheritsFrom(TFilterComboBox) 
 	  then
         begin
-          Index:= ReadInteger(Comp.Owner.Name, Comp.Name, 0);
-          if Index < TFilterComboBox(Comp).Items.Count     { See TCustomComboBox below }
-          then TFilterComboBox(Comp).ItemIndex:= Index;    // the ItemIndex is changed but the FileList is not informed about the change...
+          TFilterComboBox(Comp).ItemIndex:= readIndex(TFilterComboBox(Comp).Items.Count, TFilterComboBox(Comp).ItemIndex);    // the ItemIndex is changed but the FileList is not informed about the change...
           if TFilterComboBox(Comp).FileList <> NIL
           then TFilterComboBox(Comp).FileList.Mask := TFilterComboBox(Comp).Mask; // ...so we need this
         end
 
       { Combo boxes }
-      else if Comp.InheritsFrom(TCustomComboBox) then
-        begin
-          Index:= ReadInteger(Comp.Owner.Name, Comp.Name, 0);
-          { An INI file of an older version can hold the index of a line that no longer exists. Then the line set in the DFM stays. -1 is valid: nothing was selected.
-            Microsoft documents that such an index clears the selection (CB_SETCURSEL). Windows 11 keeps the selection }
-          if Index < TCustomComboBox(Comp).Items.Count
-          then TCustomComboBox(Comp).ItemIndex:= Index;
-        end
+      else if Comp.InheritsFrom(TCustomComboBox)
+      then TCustomComboBox(Comp).ItemIndex:= readIndex(TCustomComboBox(Comp).Items.Count, TCustomComboBox(Comp).ItemIndex)
 
       { Radio groups }
       else if Comp.InheritsFrom(TRadioGroup)
