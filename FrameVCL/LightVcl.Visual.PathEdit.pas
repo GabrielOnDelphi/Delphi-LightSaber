@@ -2,7 +2,7 @@ UNIT LightVcl.Visual.PathEdit;
 
 {=============================================================================================================
    www.GabrielMoraru.com
-   2026.03.21
+   2026.12.25
 --------------------------------------------------------------------------------------------------------------
 
   TlightPathEdit - An edit box that allows user to choose/enter a file or folder path.
@@ -16,6 +16,11 @@ UNIT LightVcl.Visual.PathEdit;
 
      Backspace     - Lets user go one folder up by pressing a shortcut
      CheckCanWrite - If true, the control will verify if it has write access to the folder selected by the user.
+
+  Network paths (\\server\share, and a drive letter that stands for a share):
+     Windows can need 11 seconds and more to answer for a server that is off.
+     So the box asks in a worker thread, a short pause after the last change. Until the answer comes the box has the neutral color and the Apply button is disabled.
+     PathIsValid, PathIsValidMsg and PathHasValidChars still ask at once and wait for the answer.
 
 
   Tester:
@@ -34,6 +39,8 @@ USES
   LightCore, LightVcl.Common.Dialogs;
 
 TYPE
+  TNetworkAnswer = (naWaiting, naValid, naInvalid, naAway);  { What the worker thread found about a network path. naAway = the share itself is not there, so no folder can be created on it }
+
   TValidity= (vaNone, vaValid, vaInvalid);                   { Normal / Green / Red color }
   TInputType= (itFile, itFolder);                            { What kind of path will the user type in this control: folder or file }
 
@@ -58,6 +65,18 @@ TYPE
      FOnCreateFolder : TNotifyEvent;
      FOnPathChanged  : TNotifyEvent;
      FOnPressEnter   : TNotifyEvent;
+     FStyleOff       : TStyleElements;                       { For ShowEditColor }
+     FNetTimer       : TTimer;                               { NIL until the first network path. First waits for a pause in the typing, then looks for the answer }
+     FNetAnswer      : TFunc<TNetworkAnswer>;                { Reads the answer of the running question. NIL = no question runs. An old question keeps its own answer, so nobody reads it }
+     FNetPathChanged : Boolean;                              { The path was changed: the answer must also update the buttons and the linked list boxes }
+     function  textHasValidChars: string;
+     procedure askNetworkLater;
+     procedure cancelNetwork;
+     procedure netTimerTick  (Sender: TObject);
+     procedure showNetworkAnswer(Answer: TNetworkAnswer);
+     procedure showValidity(IsValid: Boolean);               { Green or red }
+     procedure syncDirectory;
+     procedure syncFileList(IsValid: Boolean);
      procedure btnCreateClick  (Sender: TObject);
      procedure btnBrowseClick  (Sender: TObject);
      procedure btnExploreClick (Sender: TObject);
@@ -68,7 +87,7 @@ TYPE
      procedure edtKeyDown    (Sender: TObject; var Key: Word; Shift: TShiftState);
      procedure setFileList   (const Value: TFileListBox);
      procedure setDirListBox (const Value: TDirectoryListBox);
-     function  canWriteToFolder(const Folder: string): Boolean;
+     class function canWriteToFolder(const Folder: string): Boolean; static;
      procedure setPath         (const Value: string);
      procedure setInputType    (const Value: TInputType);
      procedure setOpenSrc      (const Value: Boolean);
@@ -78,17 +97,20 @@ TYPE
      function  isFilterStored: Boolean;
      function  getReadOnly: Boolean;
      procedure inputTypeChanged;
+     procedure loadIcons(Side: Integer);
      procedure setShowApply(const Value: Boolean);
    protected
      procedure PathChanged;
      procedure CheckPathValidity;           { Makes the control green when the path exists and red when it doesn't exist }
      procedure Click; override;
      procedure CreateWnd; override;
+     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
      procedure SetEnabled(Value: Boolean); override;
      procedure Notification(AComponent: TComponent; Operation: TOperation); override;
      procedure NavigateUp;
    public
      constructor Create(aOwner: TComponent);  override;
+     procedure GrowToFont;                  { Makes the control higher when its font is too large for it. Never makes it smaller }
      function  PathHasValidChars: string;   { Returns '' when the input string (path) is valid and and error msg when it is not valid }
      function  PathIsValid: string;         { Returns '' when the input string (path) is valid and and error msg when it is not valid }
      function  PathIsValidMsg: boolean;     { Returns true when the input string (path) is valid and and error msg when it is not valid }
@@ -175,14 +197,18 @@ procedure Register;
 IMPLEMENTATION {$R LightVcl.Visual.PathEdit.res}
 
 USES
-   LightCore.Colors, LightVcl.Common.ExecuteShell, LightCore.IO, LightCore.TextFile, LightVcl.Common.IO, LightCore.Win.IO;
+   LightCore.Colors, LightVcl.Visual.Edit, LightVcl.Common.ExecuteShell, LightCore.IO, LightCore.TextFile, LightVcl.Common.IO, LightCore.Win.IO;
+
+CONST
+   IconSize = 16;                 { Of the folder icon, at 100 % Windows scale }
+   NetTypingPause = 500;          { ms without a change before a network path is checked }
+   NetLookPause   = 100;          { ms between two looks for the answer }
 
 
 constructor TlightPathEdit.Create(aOwner: TComponent);
-VAR myIcon: TIcon;
 begin
  inherited Create(aOwner); // Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create
- Height     := 41;
+ Height     := 49;            // Below 49 the edit box cuts the lower part of the text in the default font of the application (Segoe UI 10)
  Width      := 350;
  FileListBox:= NIL;
  FInputType := itFolder;
@@ -191,15 +217,7 @@ begin
  FShowApply := FALSE;                          // Invisible until Changed is triggered. The it is put to visible ONLY if the user set so in ObjectInspector
 
  ImgList:= TImageList.Create(Self);   { Freed by Self }
- myicon := TIcon.Create;
- TRY
-   myicon.LoadFromResourceName(HInstance, 'xFOLDER');         { IMPORTANT: This must start with X. Reason: Icon resources are sorted alphabetically when linked, and the Windows shell uses the first icon for executables. Since VCL assumes 'MAINICON', all other icons must have names that appear after 'MAINICON' in alphabetical order. }
-   ImgList.AddIcon(myicon);
-   myicon.LoadFromResourceName(HInstance, 'xFOLDER_OPEN');
-   ImgList.AddIcon(myicon);
- FINALLY
-   FreeAndNil(myicon);
- end;
+ loadIcons(IconSize);
 
  edtPath:= TButtonedEdit.Create(Self);
  edtPath.Name                := 'PathEdit';
@@ -264,7 +282,7 @@ begin
  btnCreate.Visible          := FShowCreate;
  btnCreate.Enabled          := FALSE;                 // Not enabled until Changed is triggered
  btnCreate.Align            := alRight;
- btnCreate.Width            := 48;
+ btnCreate.Width            := 56;            // 48 cut the caption 'Create' in the default font of the application (Segoe UI)
  btnCreate.Margins.Left     := 1;
  btnCreate.Margins.Top      := 1;
  btnCreate.Margins.Right    := 1;
@@ -274,6 +292,55 @@ begin
  btnCreate.Caption          := 'Create';
  btnCreate.TabOrder         := 3;
  btnCreate.OnClick          := btnCreateClick;
+end;
+
+
+{ Fills imgList with the two folder icons, Side x Side pixels. AddIcon stretches the icon of the resource to the size of the list }
+procedure TlightPathEdit.loadIcons(Side: Integer);
+VAR myicon: TIcon;
+begin
+ imgList.SetSize(Side, Side);         { Empties the list }
+ myicon := TIcon.Create;
+ TRY
+   myicon.LoadFromResourceName(HInstance, 'xFOLDER');         { IMPORTANT: This must start with X. Reason: Icon resources are sorted alphabetically when linked, and the Windows shell uses the first icon for executables. Since VCL assumes 'MAINICON', all other icons must have names that appear after 'MAINICON' in alphabetical order. }
+   ImgList.AddIcon(myicon);
+   myicon.LoadFromResourceName(HInstance, 'xFOLDER_OPEN');
+   ImgList.AddIcon(myicon);
+ FINALLY
+   FreeAndNil(myicon);
+ end;
+end;
+
+
+{ VCL scales the controls to the PPI of the monitor, but an image list keeps its size }
+procedure TlightPathEdit.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+ inherited ChangeScale(M, D, isDpiChange);
+
+ if isDpiChange AND (imgList.Width <> ScaleValue(IconSize)) then
+  begin
+   edtPath.Images:= NIL;
+   loadIcons(ScaleValue(IconSize));
+   edtPath.Images:= imgList;          { Assigned after the icons exist: SetImages sizes the button to the list }
+  end;
+end;
+
+
+{ Two lines of text (the caption of the group box and the path) plus 15 pixels for the borders and margins }
+procedure TlightPathEdit.GrowToFont;
+VAR
+   Bmp: TBitmap;
+   Needed: Integer;
+begin
+ Bmp:= TBitmap.Create;
+ TRY
+   Bmp.Canvas.Font:= Font;
+   Needed:= 2* Bmp.Canvas.TextHeight('Wg')+ ScaleValue(15);
+ FINALLY
+   FreeAndNil(Bmp);
+ END;
+ if Height < Needed
+ then Height:= Needed;
 end;
 
 
@@ -309,31 +376,64 @@ end;
 
 { Called when the path changes. Updates button states, linked controls, and triggers events. }
 procedure TlightPathEdit.PathChanged;
-VAR
-   OldEvent: TNotifyEvent;
 begin
+ cancelNetwork;
+ btnApply.Visible:= ShowApplyBtn;
+
+ if PathIsOnNetwork(edtPath.Text) then
+  begin
+   if NOT (csLoading in ComponentState)
+   then ShowEditColor(edtPath, clWindow, FStyleOff);
+   btnCreate.Enabled:= FALSE;       { Enter in the box presses Create, which would wait for the server on the main thread }
+   btnApply .Enabled:= FALSE;
+   FNetPathChanged:= TRUE;
+   askNetworkLater;                 { Its answer does the rest: showNetworkAnswer }
+
+   if Assigned(FOnPathChanged)
+   then FOnPathChanged(Self);
+   EXIT;
+  end;
+
  CheckPathValidity;
 
  btnCreate.Enabled:= PathHasValidChars = '';
  btnApply .Enabled:= PathIsValid = '';
- btnApply .Visible:= ShowApplyBtn;
 
  { Sync the linked TDirectoryListBox if the path is valid }
- if DirectoryExists(Path) AND Assigned(Directory) then
-  begin
-   OldEvent:= Directory.OnChange;    // Temporarily disable event to prevent recursion
-   Directory.OnChange:= NIL;
-   Directory.Directory:= Path;
-   Directory.OnChange:= OldEvent;
-  end;
+ if DirectoryExists(Path)
+ then syncDirectory;
 
  { Trigger the OnPathChanged event }
  if Assigned(FOnPathChanged)
  then FOnPathChanged(Self);
 
  { Sync the linked TFileListBox }
+ if (FFileList <> NIL) AND (InputType = itFolder)
+ then syncFileList(PathIsValid = '');
+end;
+
+
+procedure TlightPathEdit.syncDirectory;
+VAR
+   OldEvent: TNotifyEvent;
+begin
+ if Assigned(Directory) then
+  begin
+   OldEvent:= Directory.OnChange;    // Temporarily disable event to prevent recursion
+   Directory.OnChange:= NIL;
+   TRY
+     Directory.Directory:= Path;     // Raises EInOutError for a folder that exists but cannot be opened (access denied)
+   FINALLY
+     Directory.OnChange:= OldEvent;
+   END;
+  end;
+end;
+
+
+procedure TlightPathEdit.syncFileList(IsValid: Boolean);
+begin
  if (FFileList <> NIL) AND (InputType = itFolder) then
-   if PathIsValid = ''
+   if IsValid
    then FFileList.Directory:= Path
    else FFileList.Directory:= GetMyDocuments;
 end;
@@ -414,32 +514,129 @@ end;
    CHECK VALIDITY
 -----------------------------------------------------------------------------------------------------------------------}
 
+{ Checks Path in a worker thread. The result reads the answer, at any time.
+  Not a method: the control can be freed while Windows still waits for the server, so the thread must not know the control. }
+function askInThread(CONST Path: string; InputType: TInputType; NeedWrite: Boolean): TFunc<TNetworkAnswer>;
+VAR Answer: TNetworkAnswer;
+begin
+ Answer:= naWaiting;
+ TThread.CreateAnonymousThread(
+   procedure
+   VAR IsValid: Boolean;
+   begin
+     if InputType = itFile
+     then IsValid:= FileExists(Path)
+     else IsValid:= DirectoryExists(Path) AND (NOT NeedWrite OR TlightPathEdit.canWriteToFolder(Path));
+
+     if IsValid
+     then Answer:= naValid
+     else
+       if DirectoryExists(Trail(ExtractFileDrive(Path)))
+       then Answer:= naInvalid
+       else Answer:= naAway;
+   end).Start;
+
+ Result:=
+   function: TNetworkAnswer
+   begin
+     Result:= Answer;
+   end;
+end;
+
+
+{ Forgets the running question. Its thread ends by itself }
+procedure TlightPathEdit.cancelNetwork;
+begin
+ FNetAnswer     := NIL;
+ FNetPathChanged:= FALSE;
+ if FNetTimer <> NIL
+ then FNetTimer.Enabled:= FALSE;
+end;
+
+
+procedure TlightPathEdit.askNetworkLater;
+begin
+ if FNetTimer = NIL then
+  begin
+   FNetTimer:= TTimer.Create(Self);        { Freed by Self }
+   FNetTimer.OnTimer:= netTimerTick;
+  end;
+
+ FNetAnswer:= NIL;
+ FNetTimer.Enabled := FALSE;               { Restarts the pause }
+ FNetTimer.Interval:= NetTypingPause;
+ FNetTimer.Enabled := TRUE;
+end;
+
+
+procedure TlightPathEdit.netTimerTick(Sender: TObject);
+VAR Answer: TNetworkAnswer;
+begin
+ { The pause is over: ask }
+ if NOT Assigned(FNetAnswer) then
+  begin
+   FNetAnswer:= askInThread(Path, InputType, FCheckCanWrite);
+   FNetTimer.Interval:= NetLookPause;
+   EXIT;
+  end;
+
+ Answer:= FNetAnswer();
+ if Answer <> naWaiting
+ then showNetworkAnswer(Answer);
+end;
+
+
+procedure TlightPathEdit.showNetworkAnswer(Answer: TNetworkAnswer);
+VAR IsValid, AfterChange: Boolean;
+begin
+ IsValid    := Answer = naValid;
+ AfterChange:= FNetPathChanged;
+ cancelNetwork;                            { First: a linked list box can raise below }
+
+ showValidity(IsValid);
+
+ { Only after a change of the path, as for a local path. A click in the box asks only for the color: it must not enable Apply again }
+ if AfterChange then
+  begin
+   btnCreate.Enabled:= (Answer <> naAway) AND Enabled AND (textHasValidChars = '');
+   btnApply .Enabled:= IsValid AND Enabled AND (textHasValidChars = '');
+
+   if IsValid AND (InputType = itFolder)
+   then syncDirectory;
+   syncFileList(IsValid);
+  end;
+end;
+
+
 procedure TlightPathEdit.CheckPathValidity; { Makes the control green when the path exists and red when it doesn't exist }
 begin
  if csLoading in ComponentState then EXIT;
 
+ if PathIsOnNetwork(edtPath.Text) then
+  begin
+   askNetworkLater;          { The color stays until the answer comes }
+   EXIT;
+  end;
+
  { Empty path - neutral color instead of red }
  if edtPath.Text = '' then
   begin
-   edtPath.Color:= clWindow;
+   ShowEditColor(edtPath, clWindow, FStyleOff);
    EXIT;
   end;
 
  case InputType of
-  itFile:
-     if FileExists(Path)
-     then edtPath.Color:= clGreenWashed
-     else edtPath.Color:= clRedFade;
-  itFolder:
-     if DirectoryExists(Path) then
-      begin
-       if FCheckCanWrite 
-	   AND NOT CanWriteToFolder(Path)
-       then edtPath.Color:= clRedFade
-       else edtPath.Color:= clGreenWashed;
-      end
-     else edtPath.Color:= clRedFade;
+  itFile  : showValidity(FileExists(Path));
+  itFolder: showValidity(DirectoryExists(Path) AND (NOT FCheckCanWrite OR canWriteToFolder(Path)));
  end;
+end;
+
+
+procedure TlightPathEdit.showValidity(IsValid: Boolean);
+begin
+ if IsValid
+ then ShowEditColor(edtPath, clGreenWashed, FStyleOff)
+ else ShowEditColor(edtPath, clRedFade, FStyleOff);
 end;
 
 
@@ -448,9 +645,22 @@ end;
   Does NOT check if the file/folder exists. }
 function TlightPathEdit.PathHasValidChars: string;
 begin
+ Result:= textHasValidChars;
+
+ { Disk in drive }
+ if (Result = '')
+ AND (InputType= itFolder)
+ AND NOT DiskInDrive(System.IOUtils.TDirectory.GetDirectoryRoot(edtPath.Text))
+ then Result:= 'Lock on folder failed. Disk not in drive!';
+end;
+
+
+{ The part of PathHasValidChars that reads only the text, never the disk }
+function TlightPathEdit.textHasValidChars: string;
+begin
  Result:= '';
 
- if edtPath.Text = ''
+ if Trim(edtPath.Text) = ''            { Only spaces: TDirectory.GetDirectoryRoot, called by PathHasValidChars, raises for such a path }
  then EXIT('The path is empty!');
 
  if Length(Trail(edtPath.Text)) > MAXPATH
@@ -476,10 +686,6 @@ begin
   begin
    if NOT PathNameIsValid(edtPath.Text)
    then EXIT('Invalid characters in path!');
-
-   { Disk in drive }
-   if NOT DiskInDrive(System.IOUtils.TDirectory.GetDirectoryRoot(edtPath.Text))
-   then EXIT('Lock on folder failed. Disk not in drive!');
   end;
 end;
 
@@ -604,7 +810,9 @@ begin
 
  if (InputType= itFolder)
  then ForceDirectoriesMsg(Path)
- else StringToFile(Path, '', woAppend);
+ else
+   if NOT FileExists(Path)     { StringToFile opens an existing file for writing, which raises for a read-only file, a file in use or one in Program Files }
+   then StringToFile(Path, '', woAppend);
 
  PathChanged;
 
@@ -743,7 +951,7 @@ end;
 
 { Checks write access by creating a temporary file with FILE_FLAG_DELETE_ON_CLOSE.
   No exception swallowing, no leftover temp files. }
-function TlightPathEdit.CanWriteToFolder(const Folder: string): Boolean;
+class function TlightPathEdit.canWriteToFolder(const Folder: string): Boolean;
 VAR
   TempFile: string;
   H: THandle;
