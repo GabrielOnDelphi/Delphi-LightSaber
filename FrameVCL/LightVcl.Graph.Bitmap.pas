@@ -144,8 +144,8 @@ end;
 function CreateBitmap(Width, Height: Integer; PixelFormat: TPixelFormat= pf24bit): TBitmap;
 begin
  Result:= TBitmap.Create;
- Result.PixelFormat:= PixelFormat;
  TRY
+   Result.PixelFormat:= PixelFormat;      { Raises for pfCustom }
    SetLargeSize(Result, Width, Height);   { Set size }
  EXCEPT
    FreeAndNil(Result); { Free result ONLY in case of error }
@@ -158,7 +158,12 @@ end;
 function CreateBlankBitmap(Width, Height: Integer; BkgClr: TColor= clBlack; PixelFormat: TPixelFormat= pf24bit): TBitmap;
 begin
   Result:= CreateBitmap(Width, Height, PixelFormat);
-  FillBitmap(Result, BkgClr);   { Make it black }
+  TRY
+    FillBitmap(Result, BkgClr);   { Make it black }
+  EXCEPT
+    FreeAndNil(Result);           { Free result ONLY in case of error }
+    RAISE;
+  END;
 end;
 
 
@@ -326,25 +331,43 @@ begin
 end;
 
 
-{ Returns how much RAM will that BMP required after setting its size to the new values. The result is in bytes }
+{ An image over 4 GB does not fit in the Cardinal that PredictBitmapRamSize returns: give the largest Cardinal, not the low 32 bits }
+function limitToCardinal(Value: Int64): Cardinal;
+begin
+ if Value > High(Cardinal)
+ then Result:= High(Cardinal)
+ else
+   if Value < 0
+   then Result:= 0
+   else Result:= Cardinal(Value);
+end;
+
+
+{ Returns how much RAM will that BMP required after setting its size to the new values. The result is in bytes.
+  Images over 4 GB return High(Cardinal). }
 function PredictBitmapRamSize(BMP: TBitmap; CONST NewWidth, NewHeight: Integer): Cardinal;
+VAR BitsPerPixel: Integer;
 begin
  if BMP = NIL
  then raise Exception.Create('PredictBitmapRamSize: BMP parameter cannot be nil');
 
- { Int64 intermediate: Width*Height*BytesPerPix overflows Integer for images over ~26000x26000 }
- Result:= Cardinal(Int64(NewWidth) * Int64(NewHeight) * (LightVcl.Graph.Loader.Resolution.GetBitsPerPixel(BMP) DIV 8));
+ BitsPerPixel:= LightVcl.Graph.Loader.Resolution.GetBitsPerPixel(BMP);
+ if BitsPerPixel = 15
+ then BitsPerPixel:= 16;   { A pf15bit pixel is stored in 2 bytes }
+
+ { Int64 intermediate: Width*Height*BitsPerPixel overflows Integer. DIV 8 comes last: pf1bit and pf4bit have less than one byte per pixel }
+ Result:= limitToCardinal(Int64(NewWidth) * Int64(NewHeight) * BitsPerPixel DIV 8);
 end;
 
 
 
 { Returns how much RAM a BMP of this resolution will require.
   It supposes that the BMP will be pf24.
-  The result is in bytes } //old name: BmpRequiredRAM
+  The result is in bytes. Images over 4 GB return High(Cardinal). } //old name: BmpRequiredRAM
 function PredictBitmapRamSize(NewWidth, NewHeight: Integer): Cardinal;
 begin
  { Int64 intermediate: Width*Height*3 overflows Integer for images over ~26000x26000 }
- Result:= Cardinal(Int64(NewWidth) * Int64(NewHeight) * 3);  { pf24 = 3 bytes}
+ Result:= limitToCardinal(Int64(NewWidth) * Int64(NewHeight) * 3);  { pf24 = 3 bytes}
 end;
 
 
@@ -557,6 +580,11 @@ begin
  then InDest.Assign(Source)
  else
   begin
+    { An empty bitmap has Handle = 0, which SelectObject refuses. There is nothing to copy }
+    if (Source.Width = 0) OR (Source.Height = 0)
+    OR (InDest.Width = 0) OR (InDest.Height = 0)
+    then EXIT;
+
     { Calculate vertical (Y) coordinates }
     if Source.Height < InDest.Height
     then
@@ -630,6 +658,8 @@ begin
     FINALLY
       DeleteDC(SrcDC);
     END;
+
+    InDest.Modified:= TRUE;   { Calls TBitmap.Changed (drops the old transparency mask, fires OnChange, so a TImage repaints). Drawing through a private DC does not do it }
   end;
 end;
 
