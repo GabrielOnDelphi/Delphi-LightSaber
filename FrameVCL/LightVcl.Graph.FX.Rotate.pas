@@ -124,8 +124,8 @@ begin
 end;
 
 
-{ Turns the picture by 180 degrees in its own memory. BMP is a DIB of 2, 3 or 4 bytes per pixel }
-procedure turnHalf(BMP: TBitmap; BytesPerPixel: Integer);
+{ Rotates the picture by 180 degrees in its own memory. BMP is a DIB of 2, 3 or 4 bytes per pixel }
+procedure rotate180(BMP: TBitmap; BytesPerPixel: Integer);
 VAR
   x, y, Count: Integer;
   Pixel: Cardinal;
@@ -151,8 +151,8 @@ begin
 end;
 
 
-{ Turns the picture by 90 or 270 degrees clockwise. Needs the memory of one more picture. BMP is a DIB of 2, 3 or 4 bytes per pixel }
-procedure turnQuarter(BMP: TBitmap; Clockwise: Boolean; BytesPerPixel: Integer);
+{ Rotates the picture by 90 or 270 degrees clockwise. Needs the memory of one more picture. BMP is a DIB of 2, 3 or 4 bytes per pixel }
+procedure rotate90(BMP: TBitmap; Clockwise: Boolean; BytesPerPixel: Integer);
 CONST
   TileSize = 64;    { A row of the source becomes a column of the result. The copy goes tile by tile, so that it stays in the CPU cache }
 VAR
@@ -225,11 +225,11 @@ begin
 end;
 
 
-{ Turns the picture by 90, 180 or 270 degrees clockwise. It moves whole pixels, so each pixel keeps its exact bytes, and what was opaque stays opaque.
+{ Rotates the picture by 90, 180 or 270 degrees clockwise. It moves whole pixels, so each pixel keeps its exact bytes, and what was opaque stays opaque.
   Memory: 180 degrees needs no second picture, 90 and 270 degrees need one. So a 108 megapixel photo fits into a 32-bit program. GDI+ RotateFlip and DrawImage need about three more.
   Raises EOutOfResources when the memory is not enough. BMP is then not changed.
   Uses no canvas. Runs on the BioniX thumbnail worker (ExtractThumbnailJpg -> RotateExif): see LightVcl.Graph.Bitmap.ReleaseCanvasDC }
-procedure turnExact(BMP: TBitmap; QuarterTurns: Integer);
+procedure rotateRightAngle(BMP: TBitmap; QuarterTurns: Integer);
 VAR BytesPerPixel: Integer;
 begin
  if (QuarterTurns = 0) OR (BMP.Width = 0) OR (BMP.Height = 0) then EXIT;
@@ -248,8 +248,8 @@ begin
 
  if BMP.Handle = 0 then RaiseLastOSError;                          { Reading Handle frees the DC of the canvas (TBitmap.GetHandle) }
  if QuarterTurns = 2
- then turnHalf(BMP, BytesPerPixel)
- else turnQuarter(BMP, QuarterTurns = 1, BytesPerPixel);
+ then rotate180(BMP, BytesPerPixel)
+ else rotate90(BMP, QuarterTurns = 1, BytesPerPixel);
 
  BMP.Modified:= TRUE;                                              { Fires OnChange. Writing through ScanLine does not do it }
 end;
@@ -262,7 +262,7 @@ VAR QuarterTurns: Integer;
 begin
  Assert(BMP <> NIL, 'RotateBitmap: BMP cannot be NIL');
  if fillsBitmap(BMP, Degs, AdjustSize, QuarterTurns)
- then turnExact(BMP, QuarterTurns)
+ then rotateRightAngle(BMP, QuarterTurns)
  else
    {$IFDEF GR32}
      RotateBitmapGR32(Bmp, Degs, AdjustSize, BkColor, TRUE, 13);
@@ -283,7 +283,7 @@ begin
 end;
 
 
-{ Based on GDI+, except for 90, 180 and 270 degrees: see turnExact.
+{ Based on GDI+, except for 90, 180 and 270 degrees: see rotateRightAngle.
   Raises an exception when the picture cannot be rotated, for example when a very large photo does not fit into the memory of a 32-bit program.
   BMP can be empty after that: do not save it over the original file. }
 procedure RotateBitmapGDI(BMP: TBitmap; Degs: Single; AdjustSize: Boolean= TRUE; BkColor: TColor = clNone);
@@ -300,7 +300,7 @@ begin
   Assert(Bmp <> NIL, 'RotateBitmapGDI: BMP cannot be NIL');
   if fillsBitmap(BMP, Degs, AdjustSize, QuarterTurns) then
    begin
-    turnExact(BMP, QuarterTurns);
+    rotateRightAngle(BMP, QuarterTurns);
     EXIT;
    end;
   Degs:= FMod(Degs, 360);   { Whole turns change nothing }
