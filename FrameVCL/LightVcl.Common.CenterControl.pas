@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.CenterControl;
 
 {=============================================================================================================
-   2026.12.24
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Functions for centering and positioning controls and forms.
@@ -11,6 +11,7 @@ UNIT LightVcl.Common.CenterControl;
      - Control positioning (within parent bounds)
      - Centering controls/forms (horizontally, vertically, or both)
      - MDI child window positioning
+     - Size of the panel beside a splitter
 
    Key concepts:
      Screen.WorkArea      -> Specifies the work area on the Primary monitor (excludes taskbar).
@@ -23,7 +24,7 @@ INTERFACE
 USES
    Winapi.Windows,
    System.SysUtils, System.Types, System.Math,
-   Vcl.Controls, Vcl.Forms;
+   Vcl.Controls, Vcl.Forms, Vcl.ExtCtrls;
 
 {=============================================================================================================
    FORM POSITIONING
@@ -68,6 +69,12 @@ procedure CenterChild(Ctrl, Parent: TControl);
 
 { Center child horizontally in parent client area }
 procedure CenterChildX(Ctrl, Parent: TControl);
+
+{ Size of the panel that the splitter resizes, in pixels: its width for a splitter aligned alLeft or alRight, its height for alTop or alBottom. 0 = no panel }
+function  GetSplitterPanelSize(Splitter: TSplitter): Integer;
+
+{ Resizes the panel beside the splitter. The outer edge of the panel stays where it is, and VCL puts the splitter beside the panel }
+procedure SetSplitterPanelSize(Splitter: TSplitter; NewSize: Integer);
 
 
 IMPLEMENTATION
@@ -318,6 +325,78 @@ begin
  if NewLeft < 0                             { Child is wider than parent }
  then Ctrl.Left:= 0
  else Ctrl.Left:= NewLeft;
+end;
+
+
+{=============================================================================================================
+   SPLITTER
+   The FMX twin: LightFmx.Common.CenterControl.pas.
+=============================================================================================================}
+
+{ The edge by which VCL sorts the controls with the same Align (InsertBefore in TWinControl.AlignControls, Vcl.Controls.pas). A control further outside has a smaller value. }
+function outerEdge(Ctrl: TControl): Integer;
+begin
+  case Ctrl.Align of
+    alLeft  : Result:= Ctrl.Left;
+    alTop   : Result:= Ctrl.Top;
+    alRight : Result:= -(Ctrl.Left + Ctrl.Width);
+    alBottom: Result:= -(Ctrl.Top  + Ctrl.Height);
+  else
+    Result:= 0;
+  end;
+end;
+
+
+{ The panel that the user resizes with this splitter, or NIL: the nearest control outside the splitter, with the same Align.
+  Not the control under a point beside the splitter, as in TSplitter.FindControl (Vcl.ExtCtrls.pas): in a parent without a window VCL aligns nothing, and a panel that has just grown lies over its neighbours.
+  A hidden splitter finds its hidden panel. }
+function findSplitterPanel(Splitter: TSplitter): TControl;
+VAR
+  i: Integer;
+  Ctrl: TControl;
+begin
+  Result:= NIL;
+  if (Splitter.Parent = NIL)
+  OR NOT (Splitter.Align in [alLeft, alRight, alTop, alBottom]) then EXIT;
+
+  for i:= 0 to Splitter.Parent.ControlCount - 1 do
+    begin
+      Ctrl:= Splitter.Parent.Controls[i];
+      if (Ctrl <> Splitter)
+      AND (Ctrl.Align = Splitter.Align)
+      AND (Ctrl.Visible = Splitter.Visible)
+      AND (outerEdge(Ctrl) <= outerEdge(Splitter))                       { Equal: a panel dragged shut }
+      AND ((Result = NIL) OR (outerEdge(Ctrl) > outerEdge(Result)))
+      then Result:= Ctrl;
+    end;
+end;
+
+
+function GetSplitterPanelSize(Splitter: TSplitter): Integer;
+VAR Panel: TControl;
+begin
+  Panel:= findSplitterPanel(Splitter);
+  if Panel = NIL then EXIT(0);
+
+  if Splitter.Align in [alLeft, alRight]
+  then Result:= Panel.Width
+  else Result:= Panel.Height;
+end;
+
+
+{ alRight and alBottom need SetBounds: VCL aligns after every single change of position or size, and between two changes the panel could jump over a neighbour }
+procedure SetSplitterPanelSize(Splitter: TSplitter; NewSize: Integer);
+VAR Panel: TControl;
+begin
+  Panel:= findSplitterPanel(Splitter);
+  if Panel = NIL then EXIT;
+
+  case Splitter.Align of
+    alLeft  : Panel.Width := NewSize;
+    alTop   : Panel.Height:= NewSize;
+    alRight : Panel.SetBounds(Panel.Left + Panel.Width - NewSize, Panel.Top, NewSize, Panel.Height);
+    alBottom: Panel.SetBounds(Panel.Left, Panel.Top + Panel.Height - NewSize, Panel.Width, NewSize);
+  end;
 end;
 
 
