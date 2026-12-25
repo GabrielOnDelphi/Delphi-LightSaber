@@ -274,6 +274,10 @@ begin
  if csAligning         in Control.ControlState then Result:= Result+ 'csAligning, ';
  if csGlassPaint       in Control.ControlState then Result:= Result+ 'csGlassPaint, ';
  if csPrintClient      in Control.ControlState then Result:= Result+ 'csPrintClient, ';
+ {$IF Declared(csDPIIsolated)}   // Not in Delphi 11
+ if csReadingProps     in Control.ControlState then Result:= Result+ 'csReadingProps, ';
+ if csDPIIsolated      in Control.ControlState then Result:= Result+ 'csDPIIsolated, ';
+ {$ENDIF}
 end;
 
 
@@ -287,6 +291,7 @@ begin
  if csLoading          in Component.ComponentState then Result:= Result+ 'csLoading, ';
  if csReading          in Component.ComponentState then Result:= Result+ 'csReading, ';
  if csWriting          in Component.ComponentState then Result:= Result+ 'csWriting, ';
+ if csDestroying       in Component.ComponentState then Result:= Result+ 'csDestroying, ';
  if csDesigning        in Component.ComponentState then Result:= Result+ 'csDesigning, ';
  if csAncestor         in Component.ComponentState then Result:= Result+ 'csAncestor, ';
  if csUpdating         in Component.ComponentState then Result:= Result+ 'csUpdating, ';
@@ -313,6 +318,7 @@ begin
  Control.Update;
  Sleep(100);
  Control.Visible:= TRUE;
+ Control.Update;
  Sleep(100);
  Control.Visible:= FALSE;
  Control.Update;
@@ -347,11 +353,11 @@ begin
 
  Result:= Control.CanFocus AND Control.Enabled AND Control.Visible;
  if Result
- AND NOT Control.InheritsFrom(TForm)
  AND (Control.Parent <> NIL)
  then
    { Recursive call:
-     This control might be hosted by a panel which could be also invisible/disabled. So, we need to check all the parents down the road. We stop when we encounter the parent Form.
+     This control might be hosted by a panel which could be also invisible/disabled. So, we need to check all the parents down the road. We stop at the control that has no parent: the top form.
+     A form embedded in another form is only a stop on the way: TWinControl.SetFocus gives the focus to the top form, and TCustomForm.SetFocus raises EInvalidOperation when that one is invisible or disabled.
      Also see: GetParentForm }
    Result:= CanFocus(Control.Parent);
 end;
@@ -624,10 +630,15 @@ begin
   then raise Exception.Create('CreateControl: Parent parameter cannot be nil');
 
   Result := ControlClass.Create(Parent);
-  Result.Parent := Parent;
-  Result.Name   := ControlName;
-  Result.SetBounds(X, Y, W, H);
-  Result.Visible:= True;
+  TRY
+    Result.Parent := Parent;
+    Result.Name   := ControlName;      { Raises EComponentError when the name is invalid or Parent already owns a component with this name }
+    Result.SetBounds(X, Y, W, H);
+    Result.Visible:= True;
+  EXCEPT
+    FreeAndNil(Result);
+    RAISE;
+  END;
 end;
 
 
