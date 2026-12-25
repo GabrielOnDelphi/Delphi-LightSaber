@@ -15,16 +15,13 @@
         <Projects Include="FMX\Demo LightLog\FMX_Demo_Log.dproj">
             <Dependencies/>
         </Projects>
-        <Projects Include="FMX\Demo LightPanel\FMX_Demo_LightPanel.dproj">
+        <Projects Include="FMX\Demos\FMX_Demos.dproj">
             <Dependencies/>
         </Projects>
         <Projects Include="FMX\Demo AutoHeightRectangle\FMX_Demo_AutoSizeRect.dproj">
             <Dependencies/>
         </Projects>
         <Projects Include="FMX\Demo Message boxes\FMX_Demo_MessageBoxes.dproj">
-            <Dependencies/>
-        </Projects>
-        <Projects Include="FMX\Demo SystemReport\FMX_Demo_SystemReport.dproj">
             <Dependencies/>
         </Projects>
         <Projects Include="FMX\Demo Animated Text TMemo\FMX_Demo_AnimatedTextMemo.dproj">
@@ -83,14 +80,14 @@
     <Target Name="FMX_Demo_Log:Make">
         <MSBuild Projects="FMX\Demo LightLog\FMX_Demo_Log.dproj" Targets="Make"/>
     </Target>
-    <Target Name="FMX_Demo_LightPanel">
-        <MSBuild Projects="FMX\Demo LightPanel\FMX_Demo_LightPanel.dproj"/>
+    <Target Name="FMX_Demos">
+        <MSBuild Projects="FMX\Demos\FMX_Demos.dproj"/>
     </Target>
-    <Target Name="FMX_Demo_LightPanel:Clean">
-        <MSBuild Projects="FMX\Demo LightPanel\FMX_Demo_LightPanel.dproj" Targets="Clean"/>
+    <Target Name="FMX_Demos:Clean">
+        <MSBuild Projects="FMX\Demos\FMX_Demos.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="FMX_Demo_LightPanel:Make">
-        <MSBuild Projects="FMX\Demo LightPanel\FMX_Demo_LightPanel.dproj" Targets="Make"/>
+    <Target Name="FMX_Demos:Make">
+        <MSBuild Projects="FMX\Demos\FMX_Demos.dproj" Targets="Make"/>
     </Target>
     <Target Name="FMX_Demo_AutoSizeRect">
         <MSBuild Projects="FMX\Demo AutoHeightRectangle\FMX_Demo_AutoSizeRect.dproj"/>
@@ -109,15 +106,6 @@
     </Target>
     <Target Name="FMX_Demo_MessageBoxes:Make">
         <MSBuild Projects="FMX\Demo Message boxes\FMX_Demo_MessageBoxes.dproj" Targets="Make"/>
-    </Target>
-    <Target Name="FMX_Demo_SystemReport">
-        <MSBuild Projects="FMX\Demo SystemReport\FMX_Demo_SystemReport.dproj"/>
-    </Target>
-    <Target Name="FMX_Demo_SystemReport:Clean">
-        <MSBuild Projects="FMX\Demo SystemReport\FMX_Demo_SystemReport.dproj" Targets="Clean"/>
-    </Target>
-    <Target Name="FMX_Demo_SystemReport:Make">
-        <MSBuild Projects="FMX\Demo SystemReport\FMX_Demo_SystemReport.dproj" Targets="Make"/>
     </Target>
     <Target Name="FMX_Demo_AnimatedTextMemo">
         <MSBuild Projects="FMX\Demo Animated Text TMemo\FMX_Demo_AnimatedTextMemo.dproj"/>
@@ -156,13 +144,13 @@
         <MSBuild Projects="FMX\Demo Styles2\FMX_Demo_Styles2.dproj.dproj" Targets="Make"/>
     </Target>
     <Target Name="Build">
-        <CallTarget Targets="FMX_MinimalApp;FMX_MinimalApp_WithLog1;FMX_MinimalApp_WithLog2;FMX_Demo_Log;FMX_Demo_LightPanel;FMX_Demo_AutoSizeRect;FMX_Demo_MessageBoxes;FMX_Demo_SystemReport;FMX_Demo_AnimatedTextMemo;FMX_Demo_ScreenCapture;FMX_Demo_Styles;FMX_Demo_Styles2_dproj"/>
+        <CallTarget Targets="FMX_MinimalApp;FMX_MinimalApp_WithLog1;FMX_MinimalApp_WithLog2;FMX_Demo_Log;FMX_Demos;FMX_Demo_AutoSizeRect;FMX_Demo_MessageBoxes;FMX_Demo_AnimatedTextMemo;FMX_Demo_ScreenCapture;FMX_Demo_Styles;FMX_Demo_Styles2_dproj"/>
     </Target>
     <Target Name="Clean">
-        <CallTarget Targets="FMX_MinimalApp:Clean;FMX_MinimalApp_WithLog1:Clean;FMX_MinimalApp_WithLog2:Clean;FMX_Demo_Log:Clean;FMX_Demo_LightPanel:Clean;FMX_Demo_AutoSizeRect:Clean;FMX_Demo_MessageBoxes:Clean;FMX_Demo_SystemReport:Clean;FMX_Demo_AnimatedTextMemo:Clean;FMX_Demo_ScreenCapture:Clean;FMX_Demo_Styles:Clean;FMX_Demo_Styles2_dproj:Clean"/>
+        <CallTarget Targets="FMX_MinimalApp:Clean;FMX_MinimalApp_WithLog1:Clean;FMX_MinimalApp_WithLog2:Clean;FMX_Demo_Log:Clean;FMX_Demos:Clean;FMX_Demo_AutoSizeRect:Clean;FMX_Demo_MessageBoxes:Clean;FMX_Demo_AnimatedTextMemo:Clean;FMX_Demo_ScreenCapture:Clean;FMX_Demo_Styles:Clean;FMX_Demo_Styles2_dproj:Clean"/>
     </Target>
     <Target Name="Make">
-        <CallTarget Targets="FMX_MinimalApp:Make;FMX_MinimalApp_WithLog1:Make;FMX_MinimalApp_WithLog2:Make;FMX_Demo_Log:Make;FMX_Demo_LightPanel:Make;FMX_Demo_AutoSizeRect:Make;FMX_Demo_MessageBoxes:Make;FMX_Demo_SystemReport:Make;FMX_Demo_AnimatedTextMemo:Make;FMX_Demo_ScreenCapture:Make;FMX_Demo_Styles:Make;FMX_Demo_Styles2_dproj:Make"/>
+        <CallTarget Targets="FMX_MinimalApp:Make;FMX_MinimalApp_WithLog1:Make;FMX_MinimalApp_WithLog2:Make;FMX_Demo_Log:Make;FMX_Demos:Make;FMX_Demo_AutoSizeRect:Make;FMX_Demo_MessageBoxes:Make;FMX_Demo_AnimatedTextMemo:Make;FMX_Demo_ScreenCapture:Make;FMX_Demo_Styles:Make;FMX_Demo_Styles2_dproj:Make"/>
     </Target>
     <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
 </Project>
