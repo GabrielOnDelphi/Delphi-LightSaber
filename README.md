@@ -11,7 +11,7 @@ LightSaber gives you all of them, so you write only the code that makes your pro
 ## Why LightSaber
 
 * **Mature.** Started about 15 years before the AI era, so its foundation was established long before AI slop.
-* **Production-ready.** Used in complex commercial apps. Over 2,700 unit tests.
+* **Production-ready.** Used in complex commercial apps. Over 4,000 unit tests.
 * **Light.** A lightweight replacement for the mammoth Jedi library. Low bloat. The VCL part builds in under 4 seconds.
 * **Readable.** Simple, crystal clear, non-obfuscated, fully commented and curated code. Clean architecture.
 * **Easy to install.** No (direct) external dependencies. Modern packages (DPK).
@@ -20,7 +20,7 @@ LightSaber gives you all of them, so you write only the code that makes your pro
 
 _________________
 
-## Buil a complete commercial application with only 3 lines
+## Build a complete commercial application with only 3 lines
 
 With these 3 lines:
 
@@ -54,15 +54,15 @@ With a few extra lines of code:
 | Auto-updater and news | Checks your website for a new version or for news, and shows it to the user. | 4 lines |
 
 All the boilerplate code that you need to deliver your application to your customers is gone.
-But this is only about 3% from what the library can do for you! 
+But this is only about 3% of what the library can do for you! 
 
-The library expends existing Delphi classes and VCL components 
+The library extends existing Delphi classes and VCL components 
  - TAppData - A dramatically improved TApplication object. Implements lots of goodies such as `RunningHome`, `RunningFirstTime`, `BetaTesterMode`, `UserPath`, `LastUsedFolder`, `Restore`, `Restart`, `SelfDelete` (used by the uninstaller), `RunSelfAtStartUp`, `HideFromTaskbar`...
- - Memory strams - Write binary files to disk like a pro.
- - TIniFile - extent TIniFile to support more data formats. Plus the application get an INI file of its own. No more boiler plate to write your own settings to INI files.
+ - Memory streams - Write binary files to disk like a pro.
+ - TIniFile - extends TIniFile to support more data formats. Plus, the application gets an INI file of its own. No more boilerplate to write your own settings to INI files.
  
 What else can you do with a single line of code?
- - Download file/webpages
+ - Download files/webpages
  - Open/resize/rotate/etc popular image formats
  - Shadows
  - Support for Jpeg 2000
@@ -77,7 +77,7 @@ What else can you do with a single line of code?
 1. Open LightSaberAll.groupproj in IDE, and choose "Build all", then right click the packages and press "Install".
 2. Run the demos in: `Demo\` folder (see list of demo applications below).
 
-Alternativelly ask the AI to help you get started. Ask the AI: "what this library can do for me?"
+Alternatively, ask the AI to help you get started. Ask the AI: "What can this library do for me?"
 
 _________________
 
@@ -417,7 +417,7 @@ Demo apps in `/Demo/` serve as both tests and documentation:
 | FMX | FMX_Demo_Log | FMX logging |
 | FMX | FMX_Demo_MessageBoxes | Message box variants |
 | FMX | FMX_Demo_SearchBoxes | Search and filter controls |
-| FMX | FMX_Demo_Styles | FMX styles |
+| FMX | FMX_Demo_Styles, FMX_Demo_Styles2 | FMX styles |
 | FMX | FMX_Demo_AnimatedTextMemo | Animated text memo control |
 | FMX | FMX_Demo_AutoSizeRect | Auto-sizing rectangle |
 | FMX | FMX_Demo_ScreenCapture | Screen capture (TfrmScreenCapture) |
@@ -429,37 +429,34 @@ _________________
 
 ### Unit Tests 
 
-The `UnitTesting/` folder contains DUnitX-based unit tests with TestInsight support (7 test projects that link 200 test units, plus the stale `Tests_LightVcl.Translator` copy described below).
-The translator tests sit in `FrameVCL\AutoTranslator\UnitTesting\` (2 test projects that link 5 test units).
+The `UnitTesting/` folder contains DUnitX-based unit tests with TestInsight support (7 test projects that link about 200 test units, plus the stale `Tests_LightVcl.Translator` copy described below).
+The translator tests sit in `FrameVCL\AutoTranslator\UnitTesting\` (2 test projects).
 
-Whole-suite run, 2026-08-11 (Win32 Debug, every project built and executed): **2703 of 2715 pass, 0 leaked.**
+Whole-suite run, 2026-11-04 (Win32 Debug): **4180 tests, 0 failed.**
+77 of them are ignored on purpose, because they show a window on the screen.
 
-| Test Project | Tests Package | Status |
-|--------------|---------------|--------|
-| `Tests_LightCore.dpr` | `LightCore.dpk` | 1138/1138 |
-| `Tests_LightVcl.Common.dpr` | `LightVcl.Common.dpk` | 441/453 - 12 depend on the environment |
-| `Tests_LightVcl.Forms.dpr` | `LightVcl.Visual.dpk` (forms) | 379/379 |
-| `Tests_LightVcl.Graphics.dpr` | `LightVcl.Graphics.dpk` | 277/277 |
-| `Tests_LightVcl.Internet.dpr` | `LightVcl.Internet.dpk` | 5/5 |
-| `Tests_LightVcl.Visual.dpr` | `LightVcl.Visual.dpk` (components) | 48/48 |
-| `Tests_LightVcl.Translator.dpr` | Translator | 59/59 - the LIVE one is `FrameVCL\AutoTranslator\UnitTesting\` |
-| `Tests_LightFmx.dpr` | FMX packages | 356/356 |
+| Test Project | Tests Package | Passed | Ignored |
+|--------------|---------------|--------|---------|
+| `Tests_LightCore.dpr` | `LightCore.dpk`, `LightCore.Win.dpk` | 1877 | 0 |
+| `Tests_LightVcl.Common.dpr` | `LightVcl.Common.dpk` | 324 | 0 |
+| `Tests_LightVcl.Forms.dpr` | `LightVcl.Visual.dpk` (forms) | 359 | 16 |
+| `Tests_LightVcl.Graphics.dpr` | `LightVcl.Graphics.dpk` | 796 | 0 |
+| `Tests_LightVcl.Internet.dpr` | `LightVcl.Internet.dpk` | 16 | 0 |
+| `Tests_LightVcl.Visual.dpr` | `LightVcl.Visual.dpk` (components) | 329 | 61 |
+| `Tests_LightVcl.Translator.dpr` | Translator (in `FrameVCL\AutoTranslator\UnitTesting\`) | 59 | 0 |
+| `Tests_LightFmx.dpr` | FMX packages | 343 | 0 |
 
 ⚠ **There are TWO `Tests_LightVcl.Translator` projects.**
-The live one is `FrameVCL\AutoTranslator\UnitTesting\`.
-The copy in `UnitTesting\` is a stale leftover from the AutoTranslator move: it still points at `..\FrameVCL\LightVcl.Common.TranslatorAPI.pas` and other paths that no longer exist, so it cannot build.
-Build the AutoTranslator one.
-
-`Tests_LightFmx.dpr` links all 21 `Test.LightFmx*.pas` units on disk.
-It linked only 6 of them until 2026-08-09; wiring the other 15 added 254 tests that had never executed.
+Build the one in `FrameVCL\AutoTranslator\UnitTesting\`.
+The copy in `UnitTesting\` is a leftover that points at paths that no longer exist, so it cannot build.
 
 **Running Tests**
 
 1. Open the test project in Delphi
-2. With TestInsight (recommended): Define `TESTINSIGHT` in project options, run from IDE
-3. Without TestInsight: Build and run as console application
+2. With TestInsight (recommended): in the project options, rename the define `TESTINSIGHT_` to `TESTINSIGHT`, then run from the IDE
+3. Without TestInsight (the default): build and run as a console application
 
-Build each `UnitTesting\Tests_*.dproj`, then run the test EXE. (The old `Build_Tests_*.cmd` wrappers were deleted 2026-07-26.)
+Build each `UnitTesting\Tests_*.dproj`, then run the test EXE.
 
 _________________
 
