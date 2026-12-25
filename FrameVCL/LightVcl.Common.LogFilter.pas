@@ -34,6 +34,10 @@ TYPE
      procedure setVerbosity   (Value: TLogVerbLvl);
      procedure setLog         (Value: TLogViewer);
      procedure setShowDebugMsg(Value: Boolean);
+     procedure updateLabel;
+   protected
+     procedure Loaded; override;
+     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
    public
      constructor Create(AOwner: TComponent); override;
      procedure TrackBarChange(Sender: TObject);
@@ -101,7 +105,7 @@ begin
  if csLoading in ComponentState then EXIT;
 
  { The label follows the trackbar also when no Log is wired yet }
- VerboLabel.Caption:= 'Verbosity: '+ Verbosity2String(Verbosity);
+ updateLabel;
 
  { Silent EXIT if Log is not yet wired. Showing a modal dialog from a trackbar
    change handler is intrusive — and the trackbar may legitimately fire before the host code calls SetLog (e.g., during early form construction). }
@@ -110,6 +114,22 @@ begin
  Log.Verbosity:= Verbosity;
  Log.Populate;
 end;
+
+
+procedure TLogVerbFilter.updateLabel;
+begin
+ VerboLabel.Caption:= 'Verbosity: '+ Verbosity2String(Verbosity);
+end;
+
+
+{ TrackBarChange exits while the DFM is read, so the label still shows the level set by the constructor.
+  Verbosity, TrackBar.Position and Log (setLog takes over the level of the Log) can all have moved the trackbar in the meantime. }
+procedure TLogVerbFilter.Loaded;
+begin
+ inherited Loaded;
+ updateLabel;
+end;
+
 
 
 
@@ -133,9 +153,20 @@ begin
   FLog:= Value;
   if FLog <> NIL then
     begin
+      FLog.FreeNotification(Self);    { For a Log that has another owner. See Notification }
       Verbosity:= FLog.Verbosity;
       FLog.RegisterVerbFilter(Self);  { Let the Log know that its verbosity is controlled by this TrackBar }
     end;
+end;
+
+
+{ The Log can be freed before the filter, for example when the programmer deletes it in the form designer }
+procedure TLogVerbFilter.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if (Operation = opRemove)
+  AND (AComponent = FLog)
+  then FLog:= NIL;
 end;
 
 
