@@ -63,6 +63,8 @@ begin
  else
   if HandleAllocated then
    begin
+     inherited DrawFrame;     { While stopped it paints only the background. The control answers WM_ERASEBKGND without painting, so without this call the last frame of the animation stays under the triangle }
+
      Canvas.Pen.Style  := psSolid;
      Canvas.Brush.Style:= bsClear;
      Canvas.Pen.Color  := clRed;
