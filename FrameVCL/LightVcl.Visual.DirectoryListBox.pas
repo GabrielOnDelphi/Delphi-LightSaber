@@ -75,14 +75,16 @@ procedure TLightDirListBox.SetShowSystem(Value: boolean);
 begin
  if FShowSystem= Value then Exit;
  FShowSystem:= Value;
- BuildList;   { Must rebuild the list, not just repaint (Update only repaints) }
+ if HandleAllocated    { Without a window there is nothing to rebuild: CreateWnd calls BuildList. BuildList would create the window too early, or raise when there is no Parent. }
+ then BuildList;       { Must rebuild the list, not just repaint (Update only repaints) }
 end;
 
 procedure TLightDirListBox.SetShowHidden(Value: boolean);
 begin
  if FShowHidden= Value then Exit;
  FShowHidden:= Value;
- BuildList;   { Must rebuild the list, not just repaint (Update only repaints) }
+ if HandleAllocated    { Same reason as in SetShowSystem }
+ then BuildList;       { Must rebuild the list, not just repaint (Update only repaints) }
 end;
 
 
