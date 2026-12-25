@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.LogViewer;
 
 {=============================================================================================================
-   2026.11.12
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    A log viewer based on TStringGrid.
@@ -89,7 +89,7 @@ TYPE
      procedure FixFixedRow;
      procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
      procedure resizeColumns;
-     procedure fitRowHeight;
+     procedure resizeRows;
      procedure setVerbFilter(const Value: TLogVerbLvl);
      function  getLineFiltered(Row: Integer): PLogLine;
      procedure scrollBarChange(Sender: TObject);
@@ -165,7 +165,7 @@ USES
    LightCore.Colors, LightVcl.Common.Clipboard, LightVcl.Common.LogFilter;
 
 CONST
-   MinRowHeight = 22;   { At 96 PPI. A bigger font makes the rows higher: see fitRowHeight }
+   MinRowHeight = 22;   { At 96 PPI. A bigger font makes the rows higher: see resizeRows }
    TextTop      = 2;    { The text of a row starts this many pixels below the top of the cell (GridDrawCell, and TStringGrid.DrawCell for the header) }
 
   DefaultTimeFormat = 'hh:nn';
@@ -705,14 +705,14 @@ begin
   inherited;
   if FGrid <> NIL then
     begin
-      fitRowHeight;
+      resizeRows;
       resizeColumns;
     end;
 end;
 
 
 { The rows are as high as one line of text, and never lower than MinRowHeight at the scale of the monitor. So a small font gets the normal height back. }
-procedure TLogViewer.fitRowHeight;
+procedure TLogViewer.resizeRows;
 VAR
   BMP: TBitmap;
   NewHeight: Integer;
@@ -739,7 +739,7 @@ procedure TLogViewer.ChangeScale(M, D: Integer; isDpiChange: Boolean);
 begin
   inherited ChangeScale(M, D, isDpiChange);
   if FGrid <> NIL
-  then fitRowHeight;
+  then resizeRows;
 end;
 
 
