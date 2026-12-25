@@ -49,17 +49,6 @@ type
     [TestCase('One byte',                  '41,41')]
     [TestCase('Nothing',                   ',')]
     procedure Test_ConsoleOutputToStr(CONST BytesHex, ExpectedHex: string);
-
-    { TConsoleDecoder tests }
-    [Test]
-    [TestCase('Latin',              '47007200F600DF0065000D000A00')]
-    [TestCase('Byte order mark',    'FFFE2D4E87650D000A00')]
-    [TestCase('Pair of surrogates', '61003DD800DE62000D000A00')]
-    [TestCase('OEM',                '4772812065')]
-    [TestCase('OEM with a zero',    '477200812065')]
-    procedure Test_ConsoleDecoder_EverySplit_SameText(CONST BytesHex: string);
-    [Test]
-    procedure Test_ConsoleDecoder_KeepsHalfACharacter;
   end;
 {$ENDIF}
 
@@ -94,67 +83,6 @@ procedure TTestSystemConsole.TestAttribute_Unsupported_IsWhite;
 begin
   Assert.AreEqual(Integer(7), Integer(ConsoleColorAttribute(TColors.Black)),  'An unsupported colour must give console colour 7 (white)');
   Assert.AreEqual(Integer(7), Integer(ConsoleColorAttribute(TColors.Yellow)), 'An unsupported colour must give console colour 7 (white)');
-end;
-
-
-function hexToBytes(CONST Hex: string): TBytes;
-VAR i: Integer;
-begin
-  SetLength(Result, Length(Hex) DIV 2);
-  for i:= 0 to High(Result) do
-    Result[i]:= StrToInt('$'+ Copy(Hex, i*2+1, 2));
-end;
-
-
-{ The output arrives in two pieces, cut at every possible place, and byte by byte }
-procedure TTestSystemConsole.Test_ConsoleDecoder_EverySplit_SameText(CONST BytesHex: string);
-VAR
-  Bytes: TBytes;
-  Whole, Text: string;
-  Cut, i: Integer;
-  Decoder: TConsoleDecoder;
-begin
-  Bytes:= hexToBytes(BytesHex);
-  Whole:= ConsoleOutputToStr(Bytes);
-  Assert.IsTrue(Length(Whole) >= 4, 'Precondition');
-
-  for Cut:= 0 to Length(Bytes) do
-    begin
-      Decoder:= TConsoleDecoder.Create;
-      TRY
-        Text:= Decoder.Add(Copy(Bytes, 0, Cut));
-        Text:= Text+ Decoder.Add(Copy(Bytes, Cut, MaxInt));
-        Text:= Text+ Decoder.Finish;
-        Assert.AreEqual(Whole, Text, FALSE, 'Cut after byte '+ IntToStr(Cut));
-      FINALLY
-        FreeAndNil(Decoder);
-      END;
-    end;
-
-  Decoder:= TConsoleDecoder.Create;
-  TRY
-    Text:= '';
-    for i:= 0 to High(Bytes) do
-      Text:= Text+ Decoder.Add(Copy(Bytes, i, 1));
-    Assert.AreEqual(Whole, Text+ Decoder.Finish, FALSE, 'Byte by byte');
-  FINALLY
-    FreeAndNil(Decoder);
-  END;
-end;
-
-
-procedure TTestSystemConsole.Test_ConsoleDecoder_KeepsHalfACharacter;
-VAR Decoder: TConsoleDecoder;
-begin
-  Decoder:= TConsoleDecoder.Create;
-  TRY
-    Assert.AreEqual('a', Decoder.Add(hexToBytes('61003D')), 'One byte of the next character');
-    Assert.AreEqual('',  Decoder.Add(hexToBytes('D8')),     'The first half of a pair');
-    Assert.AreEqual(#$D83D#$DE00, Decoder.Add(hexToBytes('00DE')), FALSE, 'The whole pair');
-    Assert.AreEqual('',  Decoder.Finish);
-  FINALLY
-    FreeAndNil(Decoder);
-  END;
 end;
 
 

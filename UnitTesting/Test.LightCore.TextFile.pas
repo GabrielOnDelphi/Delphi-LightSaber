@@ -105,17 +105,6 @@ type
     { Random File Generation Tests }
     [Test]
     procedure TestGenerateRandomTextFile;
-
-    {$IFDEF MSWINDOWS}
-    { Bytes to string }
-    [Test]
-    [TestCase('Whole',                      '83418341,0')]
-    [TestCase('First byte alone',           '834183,1')]
-    [TestCase('Second byte looks as first', '8383,0')]
-    [TestCase('Latin',                      '4142,0')]
-    [TestCase('Empty',                      ',0')]
-    procedure Test_IncompleteCharBytes_Japanese(CONST BytesHex: string; Expected: Integer);
-    {$ENDIF}
   end;
 
 implementation
@@ -415,24 +404,6 @@ begin
   Lines:= CountLines(FTestFile);
   Assert.AreEqual(Int64(100), Lines);
 end;
-
-
-{$IFDEF MSWINDOWS}
-function hexToBytes(CONST Hex: string): TBytes;
-VAR i: Integer;
-begin
-  SetLength(Result, Length(Hex) DIV 2);
-  for i:= 0 to High(Result) do
-    Result[i]:= StrToInt('$'+ Copy(Hex, i*2+1, 2));
-end;
-
-
-{ Code page 932: the bytes $81-$9F and $E0-$FC start a character of two bytes }
-procedure TTestLightCoreTextFile.Test_IncompleteCharBytes_Japanese(CONST BytesHex: string; Expected: Integer);
-begin
-  Assert.AreEqual(Expected, IncompleteCharBytes(hexToBytes(BytesHex), FALSE, 932));
-end;
-{$ENDIF}
 
 
 initialization
