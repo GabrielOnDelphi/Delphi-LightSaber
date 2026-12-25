@@ -1,7 +1,7 @@
 UNIT LightFmx.Common.CenterControl;
 
 {=============================================================================================================
-   2026.01.31
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Functions for centering and positioning controls and forms in FMX.
@@ -9,6 +9,7 @@ UNIT LightFmx.Common.CenterControl;
    Includes:
      - Form positioning (within primary screen or parent form)
      - Control positioning (within parent bounds)
+     - Size of the panel beside a splitter
 
    Note: FMX uses Single (floating-point) for coordinates, unlike VCL's Integer.
 =============================================================================================================}
@@ -19,6 +20,7 @@ USES
   System.Math,
   System.Types,
   FMX.Controls,
+  FMX.StdCtrls,
   FMX.Forms,
   FMX.Types,
   FMX.Platform;
@@ -46,6 +48,12 @@ procedure EnsureControlVisible(Ctrl: TControl); overload;
 
 // Clamps a control's position ensuring the control never extends outside the given rectangle.
 procedure EnsureControlVisible(Ctrl: TControl; const AParentWidth, AParentHeight: Single); overload;
+
+// Size of the panel that the splitter resizes: its width for a splitter aligned Left or Right, its height for Top or Bottom. 0 = no panel.
+function  GetSplitterPanelSize(Splitter: TSplitter): Single;
+
+// Resizes the panel beside the splitter. The outer edge of the panel stays where it is, and FMX puts the splitter beside the panel.
+procedure SetSplitterPanelSize(Splitter: TSplitter; NewSize: Single);
 
 
 IMPLEMENTATION
@@ -179,6 +187,81 @@ begin
 
   Ctrl.Position.X:= EnsureRange(Ctrl.Position.X, 0, Max(0, AParentWidth  - Ctrl.Width));
   Ctrl.Position.Y:= EnsureRange(Ctrl.Position.Y, 0, Max(0, AParentHeight - Ctrl.Height));
+end;
+
+
+{-------------------------------------------------------------------------------------------------------------
+   SPLITTER
+   Only the aligns Left, Right, Top and Bottom are supported.
+   The VCL twin: LightVcl.Common.CenterControl.pas.
+-------------------------------------------------------------------------------------------------------------}
+
+{ The edge by which FMX sorts the controls with the same Align (InsertBefore in AlignObjects, FMX.Types.pas). A control further outside has a smaller value. }
+function outerEdge(Ctrl: TControl): Single;
+begin
+  case Ctrl.Align of
+    TAlignLayout.Left  : Result:= Ctrl.Position.X;
+    TAlignLayout.Top   : Result:= Ctrl.Position.Y;
+    TAlignLayout.Right : Result:= -(Ctrl.Position.X + Ctrl.Width);
+    TAlignLayout.Bottom: Result:= -(Ctrl.Position.Y + Ctrl.Height);
+  else
+    Result:= 0;
+  end;
+end;
+
+
+{ The panel that the user resizes with this splitter, or NIL: the nearest control outside the splitter, with the same Align.
+  Not the control under a point beside the splitter, as in TSplitter.FindObject (FMX.StdCtrls.pas): while a form loads, FMX aligns nothing, and a panel that has just grown lies over its neighbours.
+  A hidden splitter finds its hidden panel. }
+function findSplitterPanel(Splitter: TSplitter): TControl;
+VAR
+  i: Integer;
+  Ctrl: TControl;
+begin
+  Result:= NIL;
+  if (Splitter.Parent = NIL)
+  OR NOT (Splitter.Align in [TAlignLayout.Left, TAlignLayout.Right, TAlignLayout.Top, TAlignLayout.Bottom]) then EXIT;
+
+  for i:= 0 to Splitter.Parent.ChildrenCount - 1 do
+    if (Splitter.Parent.Children[i] is TControl)
+    AND (Splitter.Parent.Children[i] <> Splitter) then
+      begin
+        Ctrl:= TControl(Splitter.Parent.Children[i]);
+        if (Ctrl.Align = Splitter.Align)
+        AND (Ctrl.Visible = Splitter.Visible)
+        AND (outerEdge(Ctrl) <= outerEdge(Splitter))                       { Equal: a panel dragged shut }
+        AND ((Result = NIL) OR (outerEdge(Ctrl) > outerEdge(Result)))
+        then Result:= Ctrl;
+      end;
+end;
+
+
+function GetSplitterPanelSize(Splitter: TSplitter): Single;
+VAR Panel: TControl;
+begin
+  Panel:= findSplitterPanel(Splitter);
+  if Panel = NIL then EXIT(0);
+
+  if Splitter.Align in [TAlignLayout.Left, TAlignLayout.Right]
+  then Result:= Panel.Width
+  else Result:= Panel.Height;
+end;
+
+
+{ Right and Bottom need SetBounds: FMX aligns after every single change of position or size, and between two changes the panel could jump over a neighbour.
+  The size is not limited to the parent: while a form loads, its window and its panels still have their design size. }
+procedure SetSplitterPanelSize(Splitter: TSplitter; NewSize: Single);
+VAR Panel: TControl;
+begin
+  Panel:= findSplitterPanel(Splitter);
+  if Panel = NIL then EXIT;
+
+  case Splitter.Align of
+    TAlignLayout.Left  : Panel.Width := NewSize;
+    TAlignLayout.Top   : Panel.Height:= NewSize;
+    TAlignLayout.Right : Panel.SetBounds(Panel.Position.X + Panel.Width - NewSize, Panel.Position.Y, NewSize, Panel.Height);
+    TAlignLayout.Bottom: Panel.SetBounds(Panel.Position.X, Panel.Position.Y + Panel.Height - NewSize, Panel.Width, NewSize);
+  end;
 end;
 
 
