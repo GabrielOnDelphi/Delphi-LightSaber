@@ -41,13 +41,23 @@ Uses
 {--------------------------------------------------------------------------------------------------
                                      EMAIL
 --------------------------------------------------------------------------------------------------}
+
+{ Percent-encodes one segment of a mailto: link.
+  TNetEncoding.URL.Encode writes a space as '+', which a mail program cannot tell from a real plus sign: RFC 6068, section 5 asks for %20.
+  A real '+' in the text is already %2B at that point, so the replace touches only the spaces. }
+function encodeMailto(CONST Text: string): string;
+begin
+  Result:= StringReplace(TNetEncoding.URL.Encode(Text), '+', '%20', [rfReplaceAll]);
+end;
+
+
 procedure SendEmail(CONST sTo, sSubject, sBody: string);
 VAR s: string;
 begin
   // URL-encode each segment to prevent CRLF/query-string injection into the user's default mail client
-  s := 'mailto:' + TNetEncoding.URL.Encode(sTo)
-     + '?subject=' + TNetEncoding.URL.Encode(sSubject)
-     + '&body='    + TNetEncoding.URL.Encode(sBody);
+  s := 'mailto:' + encodeMailto(sTo)
+     + '?subject=' + encodeMailto(sSubject)
+     + '&body='    + encodeMailto(sBody);
   ExecuteURL(s);
 end;
 
@@ -56,9 +66,9 @@ function OpenDefaultEmail(CONST recipient, subject, mesaj: String): Cardinal;
 VAR MailBody : String;
 begin
  // URL-encode each segment to prevent CRLF/query-string injection into the mail client
- MailBody:= 'mailto:' + TNetEncoding.URL.Encode(recipient)
-          + '?subject=' + TNetEncoding.URL.Encode(subject)
-          + '&body='    + TNetEncoding.URL.Encode(mesaj);
+ MailBody:= 'mailto:' + encodeMailto(recipient)
+          + '?subject=' + encodeMailto(subject)
+          + '&body='    + encodeMailto(mesaj);
  Result:= Winapi.ShellAPI.ShellExecute(vcl.Forms.Application.Handle, 'open', PChar(MailBody), NIL, NIL, SW_Normal);
 (*
  Sleep(500);                                                                                       {give mail prog time to open}
@@ -145,12 +155,17 @@ begin
       @SM := GetProcAddress(MAPIModule, 'MAPISendMail');
       if @SM <> NIL
       then Result := SM(0, Application.Handle, Message, MAPI_DIALOG or MAPI_LOGON_UI, 0)
-      else Result := 1;
+      else
+       begin
+        Result := 1;
+        AppDataCore.LogError('OpenDefaultEmailEx: MAPISendMail not found in '+ MAPIDLL);
+       end;
     FINALLY
       FreeLibrary(MAPIModule);
     END;
 
-  if Result <> 0
+  if  (Result <> 0)
+  AND (Result <> MAPI_USER_ABORT)     { The user closed the mail window without sending: not a failure }
   then
     AppDataCore.LogError('OpenDefaultEmailEx: MAPISendMail failed with code '+ IntToStr(Result));
 end;
