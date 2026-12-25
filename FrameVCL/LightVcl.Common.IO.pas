@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Common.IO;
 
 {=============================================================================================================
-   2026.12.24
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Extension for LightCore.IO.pas
@@ -29,7 +29,6 @@ USES
  function  ForceDirectoriesMsg  (CONST FullPath: string): Boolean;                                 { Wrapper around LightCore.IO.ForceDirectoriesB. Returns True if directory exists or was created, False on failure. Shows error dialog on failure. }
 
  procedure MoveFolderMsg        (CONST FromFolder, ToFolder: String; SilentOverwrite: Boolean);
- procedure ReplaceFolder        (CONST FromFolder, ToFolder: string);                              { TO BE DELETED - use LightCore.IO.ReplaceFolder }
  function  DeleteFileWithMsg    (CONST FileName: string): Boolean;
 
 
@@ -130,18 +129,6 @@ end;
 
 
 
-{=============================================================================================================
-   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   !!!   TO BE DELETED - use LightCore.IO.ReplaceFolder
-   !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   This routine only calls LightCore.IO.ReplaceFolder with the same two parameters.
-=============================================================================================================}
-procedure ReplaceFolder(CONST FromFolder, ToFolder: string);
-begin
-  LightCore.IO.ReplaceFolder(FromFolder, ToFolder);
-end;
-
-
 { Moves FromFolder to ToFolder.
   If ToFolder does not exist: TDirectory.Move. When ToFolder lies inside FromFolder, nothing is moved and an error dialog is shown.
   If ToFolder already exists (raises when FromFolder does not exist):
@@ -186,7 +173,7 @@ begin
          else
            if MesajYesNo('Cannot move '+ FromFolder +'. Destination folder already exists:'+ ToFolder+ CRLFw+
                          'Press Yes to delete Destination folder. Press No to cancel the opperation.')
-           then LightCore.IO.ReplaceFolder(FromFolder, ToFolder);
+           then ReplaceFolder(FromFolder, ToFolder);
        end;
    end
  else
