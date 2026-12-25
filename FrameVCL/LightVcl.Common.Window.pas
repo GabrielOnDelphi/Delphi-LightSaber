@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.Window;
 
 {=============================================================================================================
-   2026.12.03
+   2026.12.24
    www.GabrielMoraru.com
 
 ==============================================================================================================
@@ -38,7 +38,7 @@ USES
  { On top }
  procedure KeepOnTop             (Form: TForm; TopStyle: HWnd);       overload;
  procedure KeepOnTop             (Handle: HWND; StayOnTop: Boolean);  overload;      { Not tested }
- procedure MaximizeForm          (Form: TForm; Maximize: Boolean);                   { Make form normal or maximized/ontop }
+ procedure MaximizeForm          (Form: TForm; Maximize: Boolean);                   { Make form maximized/ontop, or give it back what it had before }
 
 
 
@@ -81,53 +81,61 @@ end;
 
 
 TYPE
-  { Holds the bounds a form had before MaximizeForm maximized it.
-    The form owns it, so each form keeps its own bounds and they die with the form. }
-  TMaximizeBoundsKeeper = class(TComponent)
+  { Holds what a form had before MaximizeForm maximized it.
+    The form owns it, so each form keeps its own values and they die with the form. }
+  TMaximizeKeeper = class(TComponent)
   public
     Bounds: TRect;
+    BorderStyle: TFormBorderStyle;
+    FormStyle: TFormStyle;
+    AutoScroll: Boolean;         { TCustomForm.SetBorderStyle switches it off for a form without border }
   end;
 
 
-{ Returns the bounds keeper that the form owns.
-  When the form has none: creates one if CreateIt is TRUE, else returns NIL. }
-function findBoundsKeeper(Form: TForm; CreateIt: Boolean): TMaximizeBoundsKeeper;
+{ Returns the keeper that the form owns, or NIL when the form is not maximized by MaximizeForm }
+function findKeeper(Form: TForm): TMaximizeKeeper;
 VAR i: Integer;
 begin
  for i:= 0 to Form.ComponentCount-1 do
-   if Form.Components[i] is TMaximizeBoundsKeeper
-   then EXIT(TMaximizeBoundsKeeper(Form.Components[i]));
-
- if CreateIt
- then Result:= TMaximizeBoundsKeeper.Create(Form)
- else Result:= NIL;
+   if Form.Components[i] is TMaximizeKeeper
+   then EXIT(TMaximizeKeeper(Form.Components[i]));
+ Result:= NIL;
 end;
 
 
-{ Make form normal or maximized/ontop.
-  Delphi help says: It is not advisable to change FormStyle at runtime!
-  The bounds before the maximize are kept per form. A form that was never maximized keeps its bounds when it is restored. }
+{ TRUE : the form covers its whole monitor, without border and on top of the other windows.
+  FALSE: the form gets back the bounds, the border and the style it had before. A form that was not maximized by this routine stays as it is.
+  Delphi help says: It is not advisable to change FormStyle at runtime! }
 procedure MaximizeForm(Form: TForm; Maximize: Boolean);
-VAR Keeper: TMaximizeBoundsKeeper;
+VAR Keeper: TMaximizeKeeper;
 begin
  if Form = NIL
  then raise Exception.Create('MaximizeForm: Form parameter cannot be nil');
 
+ Keeper:= findKeeper(Form);
  if Maximize then
   begin
-    findBoundsKeeper(Form, TRUE).Bounds:= Form.BoundsRect;
-    Form.FormStyle   := fsStayOnTop;  { Delphi help: Note: It is not advisable to change FormStyle at runtime. }
+    if Keeper = NIL then                                       { Maximized twice in a row: the form already covers the monitor, so keep the values of the first call }
+     begin
+       Keeper:= TMaximizeKeeper.Create(Form);
+       Keeper.Bounds     := Form.BoundsRect;
+       Keeper.BorderStyle:= Form.BorderStyle;
+       Keeper.FormStyle  := Form.FormStyle;
+       Keeper.AutoScroll := Form.AutoScroll;
+     end;
+    Form.FormStyle   := fsStayOnTop;
     Form.BorderStyle := bsNone;
     Form.BoundsRect  := Screen.MonitorFromWindow(Form.Handle).BoundsRect;
   end
  else
-  begin
-    Form.FormStyle   := fsNormal;
-    Form.BorderStyle := bsSizeable;
-    Keeper:= findBoundsKeeper(Form, FALSE);
-    if Keeper <> NIL
-    then Form.BoundsRect:= Keeper.Bounds;
-  end;
+  if Keeper <> NIL then
+   begin
+     Form.FormStyle   := Keeper.FormStyle;
+     Form.BorderStyle := Keeper.BorderStyle;
+     Form.AutoScroll  := Keeper.AutoScroll;
+     Form.BoundsRect  := Keeper.Bounds;
+     FreeAndNil(Keeper);                                       { Used up. The next maximize stores new values }
+   end;
 end;
 
 
