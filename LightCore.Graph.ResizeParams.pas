@@ -1,7 +1,7 @@
 UNIT LightCore.Graph.ResizeParams;
 
 {=============================================================================================================
-   2026.12.18
+   2026.12.23
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Parameters for resamplers in LightVcl.Graph.Resize.pas
@@ -70,7 +70,7 @@ TYPE
     { Input parameters - set these before calling ComputeOutputSize }
     ResizeOpp    : TResizeOp;   { Resize mode (roFit, roFill, roAutoDetect, etc.) }
     MaxZoomUse   : Boolean;     { Enable max zoom limit in roAutoDetect mode }
-    MaxZoomVal   : Integer;     { Max zoom percentage (50 = 150% max). Only used with MaxZoomUse. }
+    MaxZoomVal   : Integer;     { Max zoom percentage (50 = 150% max, 0 = never enlarge). Only used with MaxZoomUse. }
     CustomZoom   : Single;      { Zoom factor for roCustom mode (1.0 = 100%, 1.5 = 150%, 0.5 = 50%) }
     ForcedWidth  : Integer;     { Target width for roForceWidth mode }
     ForcedHeight : Integer;     { Target height for roForceHeight mode }
@@ -214,7 +214,7 @@ begin
   { MaxZoom}                                 { We limit the zoom to the max value specified by the user: }
   if ZoomIn                                  { ...we must appply Zoom in }
   AND MaxZoomUse
-  AND (MaxZoomVal <> 0) then                 { ...but the use wants MaxZoom }
+  AND (MaxZoomVal <> 0) then                 { ...but the user wants MaxZoom. 0 is handled at the end }
    begin
      Multiplicator:= Min((MaxWidth / InpW), (MaxHeight / InpH));
      MaxMultiplicator:= (MaxZoomVal / 100) +1;  { Convert zoom factor from pecents to decimal. Example: 50% = 1.5x zoom }
@@ -248,13 +248,22 @@ begin
       OutH:= OutH + RoundEx(ProcentNormal(FitTolerance, OutH));
      end;
    end;
+
+  { Never enlarge. Here at the end, because Fill, Fit and FitTolerance can each enlarge the image }
+  if MaxZoomUse
+  AND (MaxZoomVal = 0)
+  AND ((OutW > InpW) OR (OutH > InpH)) then
+   begin
+    OutW:= InpW;
+    OutH:= InpH;
+   end;
 end;
 
 
 
 { Calculates output dimensions (OutW/OutH) based on input dimensions and current settings.
   InpW/InpH: Size of the input image (must be > 0).
-  After calling, read OutW and OutH for the computed output dimensions.
+  After calling, read OutW and OutH for the computed output dimensions. Both are at least 1.
   Raises exception if parameters are invalid. }
 procedure RResizeParams.ComputeOutputSize(InpW, InpH: Integer);
 VAR
@@ -337,6 +346,10 @@ begin
     else
       RAISE Exception.Create('ComputeOutputSize: Unknown resize operation.');
   end;
+
+  { The short side of a line of pixels (5000 x 1) is rounded to 0, and a bitmap of size 0 shows nothing }
+  OutW:= Max(OutW, 1);
+  OutH:= Max(OutH, 1);
 end;
 
 

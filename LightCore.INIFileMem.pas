@@ -75,7 +75,7 @@ INTERFACE
 
 USES
    System.SysUtils, System.IniFiles,
-   LightCore.INIFile;     { FontStruct }
+   LightCore.INIFile;     { FontStruct, IniStrToFloat }
 
 TYPE
  TMemIniFileEx = class(TMemIniFile)
@@ -114,6 +114,7 @@ TYPE
     procedure DeleteKey   (CONST Section, Ident: String);                        override;
     procedure EraseSection(CONST Section: string);                               override;
     procedure UpdateFile;                                                        override;
+    function  ReadFloat   (CONST Section, Ident: string; Default: Double): Double; override;  // Also reads a number saved with the other decimal separator. See IniStrToFloat.
 
     function  ValueExists(CONST Ident: string): Boolean;                         reintroduce; overload;
 
@@ -575,7 +576,13 @@ end;
 
 function TMemIniFileEx.Read(const Ident: string; Default: Double): Double;
 begin
- Result:= inherited ReadFloat(FSection, Ident, Default);
+ Result:= ReadFloat(FSection, Ident, Default);     { Not 'inherited': that call would miss our ReadFloat override }
+end;
+
+
+function TMemIniFileEx.ReadFloat(CONST Section, Ident: string; Default: Double): Double;
+begin
+ Result:= IniStrToFloat(ReadString(Section, Ident, ''), Default);
 end;
 
 

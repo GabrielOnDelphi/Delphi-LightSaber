@@ -216,6 +216,7 @@
         <DCCReference Include="LightCore.Reports.pas"/>
         <DCCReference Include="LightCore.Debugger.pas"/>
         <DCCReference Include="LightCore.INIFileQuick.pas"/>
+        <DCCReference Include="LightCore.Json.pas"/>
         <DCCReference Include="LightCore.System.pas"/>
         <DCCReference Include="LightCore.Process.pas"/>
         <DCCReference Include="LightCore.ExeVersion.pas"/>
@@ -225,6 +226,7 @@
         <DCCReference Include="LightCore.SystemConsole.pas"/>
         <DCCReference Include="LightCore.CpuUsageProcess.pas"/>
         <DCCReference Include="LightCore.ProcessCpuMonitor.pas"/>
+        <DCCReference Include="LightCore.ProcessDiskMonitor.pas"/>
         <DCCReference Include="LightCore.MutexSingleInstance.pas"/>
         <DCCReference Include="LightCore.Graphics.pas"/>
         <DCCReference Include="LightCore.CmdLine.pas"/>

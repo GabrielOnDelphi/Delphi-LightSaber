@@ -12,7 +12,7 @@ UNIT LightCore.CompilerVersions;
    Maps RTLVersion to human-readable Delphi version names.
    Use these constants with {$IF RTLVersion >= Delphi_XXX for version-specific code.
 
-   Reference: https://docwiki.embarcadero.com/RADStudio/Athens/en/Compiler_Versions
+   Reference: https://docwiki.embarcadero.com/RADStudio/Florence/en/Compiler_Versions
 =============================================================================================================}
   (*Example usage:
 
@@ -32,31 +32,31 @@ INTERFACE
 
 CONST
   { Modern Delphi versions (supported) }
-  Delphi13_Florence= 37.0;  // Product Version: 30    Delphi 13 (Florence/Yukon)
-  Delphi12_Athens  = 36.0;  // Product Version: 29    Delphi 12 (Athens)
-  Delphi11_Alex    = 35.0;  // Product Version: 28    Delphi 11 (Alexandria)
-  Delphi10_Sydney  = 34.0;  // Product Version: 27    Delphi 10.4 (Sydney)
-  Delphi10_Rio     = 33.0;  // Product Version: 26    Delphi 10.3 (Rio) - Minimum supported version
+  Delphi13_Florence= 37.0;  // Package Version: 370   Delphi 13 (Florence/Yukon)
+  Delphi12_Athens  = 36.0;  // Package Version: 290   Delphi 12 (Athens)
+  Delphi11_Alex    = 35.0;  // Package Version: 280   Delphi 11 (Alexandria)
+  Delphi10_Sydney  = 34.0;  // Package Version: 270   Delphi 10.4 (Sydney)
+  Delphi10_Rio     = 33.0;  // Package Version: 260   Delphi 10.3 (Rio) - Minimum supported version
 
   { Legacy Delphi versions (compatibility only) }
-  Delphi10_Tokyo   = 32.0;  // Product Version: 25    Delphi 10.2 (Tokyo)
-  Delphi10_Berlin  = 31.0;  // Product Version: 24    Delphi 10.1 (Berlin)
-  Delphi10_Seattle = 30.0;  // Product Version: 23    Delphi 10.0 (Seattle)
-  Delphi_XE8       = 29.0;  // Product Version: 22
-  Delphi_XE7       = 28.0;  // Product Version: 21
-  Delphi_XE6       = 27.0;  // Product Version: 20
-  Delphi_XE5       = 26.0;  // Product Version: 19
-  Delphi_XE4       = 25.0;  // Product Version: 18
-  Delphi_XE3       = 24.0;  // Product Version: 17
-  Delphi_XE2       = 23.0;  // Product Version: 16
-  Delphi_XE        = 22.0;  // Product Version: 15
-  Delphi_2010      = 21.0;  // Product Version: 14
-  Delphi_2009      = 20.0;  // Product Version: 12
-  Delphi_2007      = 18.5;  // Product Version: 11
-  Delphi_2006      = 18.0;  // Product Version: 10
-  Delphi_2005      = 17.0;  // Product Version: 9
-  Delphi_8Net      = 16.0;  // Product Version: 8
-  Delphi_7         = 15.0;  // Product Version: 7
+  Delphi10_Tokyo   = 32.0;  // Package Version: 250   Delphi 10.2 (Tokyo)
+  Delphi10_Berlin  = 31.0;  // Package Version: 240   Delphi 10.1 (Berlin)
+  Delphi10_Seattle = 30.0;  // Package Version: 230   Delphi 10.0 (Seattle)
+  Delphi_XE8       = 29.0;  // Package Version: 220
+  Delphi_XE7       = 28.0;  // Package Version: 210
+  Delphi_XE6       = 27.0;  // Package Version: 200
+  Delphi_XE5       = 26.0;  // Package Version: 190
+  Delphi_XE4       = 25.0;  // Package Version: 180
+  Delphi_XE3       = 24.0;  // Package Version: 170
+  Delphi_XE2       = 23.0;  // Package Version: 160
+  Delphi_XE        = 22.0;  // Package Version: 150
+  Delphi_2010      = 21.0;  // Package Version: 140
+  Delphi_2009      = 20.0;  // Package Version: 120
+  Delphi_2007      = 18.5;  // Package Version: 110
+  Delphi_2006      = 18.0;  // Package Version: 100
+  Delphi_2005      = 17.0;  // Package Version: 90
+  Delphi_8Net      = 16.0;  // Package Version: 80
+  Delphi_7         = 15.0;  // Package Version: 70
 
 
 IMPLEMENTATION

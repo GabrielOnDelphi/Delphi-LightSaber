@@ -2,7 +2,7 @@ UNIT LightCore.Internet.HTMLImg;
 
 {-------------------------------------------------------------------------------------------------------------
    Gabriel Moraru
-   2026.09.10
+   2026.12.19
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 
@@ -171,6 +171,132 @@ end;
    RELATIVE PATHS
 -------------------------------------------------------------------------------------------------------------}
 
+TYPE
+  { Gives the new SRC of an image, or '' to leave its tag exactly as it is }
+  TSrcConverter = function(CONST Src, Folder: string): string;
+
+
+{ TRUE for an address with a scheme ('http:', 'data:', 'cid:') and for '//host/...'. A 'file:' address and a drive letter ('C:') are paths of a PC }
+function isWebAddress(CONST Src: string): Boolean;
+VAR P: Integer;
+begin
+ if StartsStr('//', Src) then EXIT(TRUE);
+ P:= PosEx(':', Src);
+ Result:= (P > 2)
+      AND NOT StartsText('file:', Src)
+      AND (Pos('/', Copy(Src, 1, P)) = 0)                  { 'img/a:b.png' has no scheme }
+      AND (Pos('\', Copy(Src, 1, P)) = 0);
+end;
+
+
+{ TRUE for 'C:\x.png', 'C:/x.png', '\\server\share\x.png', 'file:///C:/x.png' }
+function isFullPath(CONST Src: string): Boolean;
+begin
+ Result:= StartsText('file:', Src)
+       OR StartsStr('\\', Src)
+       OR ((Length(Src) > 1) AND (Src[2] = ':'));
+end;
+
+
+{ UrlEncode, but an escape that Text already holds ('%20') stays as it is. A '%' that starts no escape ('50%off.png') becomes '%25' (RFC 3986, section 2.1) }
+function encodeKeepEscapes(CONST Text: string): string;
+CONST Hex = ['0'..'9', 'A'..'F', 'a'..'f'];
+VAR P, Start: Integer;
+begin
+ Result:= '';
+ Start := 1;
+ P:= Pos('%', Text);
+ while P > 0 DO
+   if (P+ 2 <= Length(Text)) AND CharInSet(Text[P+1], Hex) AND CharInSet(Text[P+2], Hex)
+   then
+    begin
+     Result:= Result+ UrlEncode(Copy(Text, Start, P- Start))+ Copy(Text, P, 3);
+     Start := P+ 3;
+     P     := Pos('%', Text, Start);
+    end
+   else P:= Pos('%', Text, P+ 1);
+ Result:= Result+ UrlEncode(Copy(Text, Start, MaxInt));
+end;
+
+
+{ The Windows path in Src: no 'file:///', '\' for '/', the escapes ('%20') and the HTML entities ('&amp;') decoded.
+  Decode makes a space of a '+' (System.NetEncoding.pas, TURLEncoding), which is wrong in a path, so the '+' goes in as an escape.
+  A '%' that starts no valid UTF-8 escape belongs to the file name: such a path is used without decoding }
+function srcToDosPath(CONST Src: string): string;
+VAR Path: string;
+begin
+ Path:= HtmlUnescape(Src);
+ if StartsText('file:///', Path)
+ then Path:= Copy(Path, 9, MaxInt);
+ Path:= Convert2DosPath(Path);
+ TRY
+   Result:= TNetEncoding.URL.Decode(StringReplace(Path, '+', '%2B', [rfReplaceAll]));
+ EXCEPT
+   on EConvertError  do Result:= Path;
+   on EEncodingError do Result:= Path;
+ END;
+end;
+
+
+function relativeSrc(CONST Src, Folder: string): string;
+VAR Base, Path: string;
+begin
+ if StartsText('data:', Src) then EXIT('');
+
+ if isWebAddress(Src)
+ then EXIT(encodeKeepEscapes(Src));
+
+ if NOT isFullPath(Src)
+ then EXIT(encodeKeepEscapes(Convert2LinuxPath(Src)));
+
+ Base:= ExtractFilePath(Folder);
+ Path:= srcToDosPath(Src);
+ if StartsText('file:', Path) then EXIT('');               { 'file://server/share/x.png': no path that ExpandFileName knows }
+ Path:= ExpandFileName(Path);                              { Resolves the '..' parts }
+ if (Base = '') OR NOT StartsText(Base, Path)
+ then EXIT('');                                            { Outside the folder: no relative path to it works on a web server, so the caller must still see the full path }
+ Result:= HtmlEscape(UrlEncode(Convert2LinuxPath(Copy(Path, Length(Base)+ 1, MaxInt))));
+end;
+
+
+function fullSrc(CONST Src, Folder: string): string;
+begin
+ if isWebAddress(Src) then EXIT('');
+ Result:= 'file:///'+ HtmlEscape(UrlEncode(Convert2LinuxPath(System.IOUtils.TPath.Combine(Folder, srcToDosPath(Src)))));
+end;
+
+
+{ Gives every <img> tag of HtmlLine the SRC that Convert returns.
+  A tag with no SRC, with an empty one, or with no closing '>' on this line stays as it is }
+function convertImgTags(CONST HtmlLine, Folder: string; Convert: TSrcConverter): string;
+VAR
+   LowLine, Tag, Src: string;
+   iStart, iEnd, Copied: Integer;
+begin
+ Result := '';
+ Copied := 0;                                              { The last character of HtmlLine that is in Result }
+ LowLine:= LowerCase(HtmlLine);                            { Same length as HtmlLine: LowerCase changes only A-Z }
+ iStart := Pos('<img', LowLine);
+ while iStart > 0 DO
+  begin
+   iEnd:= PosEx('>', HtmlLine, iStart+ 1);
+   if iEnd < 1 then Break;
+
+   Tag:= Copy(HtmlLine, iStart, iEnd- iStart+ 1);
+   Src:= Trim(ExtractAttribValue(Tag, 'src'));             { Example: <IMG src="file:///c:/My%20web%20site%20(template)/resources/R_screenshot__8556B707__B73E9467.PNG"> }
+   if Src <> ''
+   then Src:= Convert(Src, Folder);
+   if Src <> ''
+   then Tag:= ReplaceAttribValue(Tag, 'src', Src);
+
+   Result:= Result+ Copy(HtmlLine, Copied+ 1, iStart- Copied- 1)+ Tag;
+   Copied:= iEnd;
+   iStart:= PosEx('<img', LowLine, iEnd+ 1);
+  end;
+ Result:= Result+ Copy(HtmlLine, Copied+ 1, MaxInt);
+end;
+
+
 { Locates all IMG tags in a HTML document and converts their SRC (paths) from relative path to full path }
 function ExpandRelativePaths(CONST HtmlBody, Base: string): string;
 VAR
@@ -192,9 +318,7 @@ begin
 end;
 
 
-
-
-{ Locates all IMG tags in a HTML document and converts their SRC (paths) from full path to relative path }
+{ Locates all IMG tags in a HTML document and converts their SRC (paths) from full path to relative path. Details: MakeImgRelativePath }
 function MakeImgRelativePaths(CONST HtmlBody, RelativeTo: string): string;
 VAR
    i: Integer;
@@ -215,129 +339,19 @@ begin
 end;
 
 
-
-{ Locates ONLY THE FIRST <img> tag in a HTML line and converts its SRC (path) from full path to relative path
-  DOES NOT WORK if the line has more than one IMG tag }
+{ Converts the SRC of every <img> tag in a HTML line from full path to a path relative to the folder RelativeTo (with its last '\').
+  A full path outside that folder stays exactly as it is.
+  In a web address and in a path that is already relative, only the characters that an address cannot hold (a space) are written as escapes }
 function MakeImgRelativePath(CONST HtmlLine, RelativeTo: string): string;
-VAR
-   NewTag, Src, Tag, BeforeTag, AfterTag: string;
-   iEnd, iStart: Integer;
-   URLDecoder: TURLEncoding;
 begin
- { Extracts <IMG> tag }
- iStart:= PosInsensitive('<img', HtmlLine);
- if iStart< 1 then EXIT(HtmlLine);
-
- iEnd:= System.StrUtils.PosEx('>', HtmlLine, iStart+1);
- if iEnd < 1 then EXIT(HtmlLine);
-
- Tag:= CopyTo(HtmlLine, iStart, iEnd);
-
- { Extract path }
- src:= ExtractAttribValue(Tag, 'src');     {example: <IMG src="file:///c:/!Joongle%20CMS/Joongle%20SC/My%20web%20site%20(template)/resources/R_screenshot__8556B707__B73E9467.PNG">&nbsp;</P> }
- if Src = '' then EXIT(HtmlLine);          { No (quoted) src attribute -> leave the line untouched. Without this guard the tag would be silently DELETED below (ReplaceAttribValue returns '') }
-
- { Remove 'file:///' }
- Src:= ReplaceString(Src, 'file:///', '');
-
- { Convert to DOS paths }
- Src:= ReplaceCharF(Src, '/', '\');
-
- { Convert encoded URL to human URL - convert %20 to space, etc }
- URLDecoder:= TURLEncoding.Create;
- TRY
-   src:= URLDecoder.Decode(src);           { Raises EConvertError on malformed % sequences }
- FINALLY
-   FreeAndNil(URLDecoder);
- END;
-
- { Make path relative }
- src:= System.SysUtils.ExtractRelativePath(RelativeTo, src);
-
- { convert back to Linux paths }
- Src:= Convert2LinuxPath(Src);
-
- { Encode }
- src:= UrlEncode(src);
-
- { put path back in tag }
- NewTag:= ReplaceAttribValue(Tag, 'src', src);
- if NewTag = '' then EXIT(HtmlLine);       { Replace failed (unquoted attribute) -> keep the original line instead of deleting the tag }
-
- { Put tag back in HtmlLine }
- if iStart > 1
- then BeforeTag:= system.copy(HtmlLine, 1, iStart-1)
- else BeforeTag:= '';
-
- if iEnd < Length(HtmlLine)
- then AfterTag:= system.copy(HtmlLine, iEnd+1, MaxInt)
- else AfterTag:= '';
-
- Result:= BeforeTag+ NewTag + AfterTag;
+ Result:= convertImgTags(HtmlLine, RelativeTo, relativeSrc);
 end;
 
 
-
-
-{ Locates ONLY THE FIRST <img> tag in a HTML line and converts its SRC (path) from relative path to full path
-  DOES NOT WORK if the line has more than one IMG tag }
+{ Converts the SRC of every <img> tag in a HTML line from a path relative to the folder Base to full path ('file:///...'). A web address stays as it is }
 function MakeImgFullPath(CONST HtmlLine, Base: string): string;
-VAR
-   NewTag, Src, Tag, BeforeTag, AfterTag: string;
-   iEnd, iStart: Integer;
-   URLDecoder: TURLEncoding;
 begin
- { Extracts <IMG> tag }
- iStart:= PosInsensitive('<img', HtmlLine);
- if iStart< 1 then EXIT(HtmlLine);
-
- iEnd:= System.StrUtils.PosEx('>', HtmlLine, iStart+1);
- if iEnd < 1 then EXIT(HtmlLine);
-
- Tag:= CopyTo(HtmlLine, iStart, iEnd);
-
- { Extract path }
- src:= ExtractAttribValue(Tag, 'src');     {example: <IMG src="file:///c:/!Joongle%20CMS/Joongle%20SC/My%20web%20site%20(template)/resources/R_screenshot__8556B707__B73E9467.PNG">&nbsp;</P> }
- if Src = '' then EXIT(HtmlLine);          { No (quoted) src attribute -> leave the line untouched. Without this guard the tag would be silently DELETED below (ReplaceAttribValue returns '') }
-
- { Remove 'file:///' }
- Src:= ReplaceString(Src, 'file:///', '');
-
- { Convert to DOS paths }
- Src:= Convert2DosPath(Src);
-
- { Convert encoded URL to human URL - convert %20 to space, etc }
- URLDecoder:= TURLEncoding.Create;
- TRY
-   src:= URLDecoder.Decode(src);           { Raises EConvertError on malformed % sequences }
- FINALLY
-   FreeAndNil(URLDecoder);
- END;
-
- { Make path full by combining base with relative path }
- src:= System.IOUtils.TPath.Combine(base, src);
-
- { convert back to Linux paths }
- Src:= Convert2LinuxPath(Src);
-
- { Encode }
- src:= UrlEncode(src);
- src:= 'file:///'+ src;
-
- { put path back in tag }
- NewTag:= ReplaceAttribValue(Tag, 'src', src);
- if NewTag = '' then EXIT(HtmlLine);       { Replace failed (unquoted attribute) -> keep the original line instead of deleting the tag }
-
- { Put tag back in HtmlLine }
- if iStart > 1
- then BeforeTag:= system.copy(HtmlLine, 1, iStart-1)
- else BeforeTag:= '';
-
- if iEnd < Length(HtmlLine)
- then AfterTag:= system.copy(HtmlLine, iEnd+1, MaxInt)
- else AfterTag:= '';
-
- Result:= BeforeTag+ NewTag + AfterTag;
+ Result:= convertImgTags(HtmlLine, Base, fullSrc);
 end;
 
 

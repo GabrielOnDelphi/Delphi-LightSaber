@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.AppData;
 
 {=============================================================================================================
-   2026.12.23
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    FEATURES
@@ -94,8 +94,6 @@ TYPE
     procedure doLogVerb  (CONST Msg: string);
     procedure doLogWarn  (CONST Msg: string; PopUp: TLogAutoPop= laAuto);
     procedure doLogClear;
-
-    class procedure applyCmdLine(CONST Params: array of string); static;    // Protected, not private: a unit test passes a command line of its own
 
     procedure setHideHint(const Value: Integer); virtual;
     procedure setOpacity(const Value: Integer);  virtual;
@@ -214,8 +212,7 @@ TYPE
 CONST
   SwitchUnattended = '--unattended';     // Sets TAppDataCore.Unattended when the program starts
 
-function  CommandLinePath: string;                                 overload;
-function  CommandLinePath(CONST Params: array of string): string;  overload;    // For unit tests
+function  CommandLinePath: string;
 procedure ExtractPathFromCmdLine(MixedInput: string; OUT Path, Parameters: string);
 function  FindCmdLineSwitch(const Switch: string; IgnoreCase: Boolean): Boolean; deprecated 'Use System.SysUtils.FindCmdLineSwitch';
 function ExeName: string;
@@ -229,27 +226,6 @@ IMPLEMENTATION
 
 USES
   System.Math, LightCore.IO, LightCore.TextFile, LightCore.Platform;
-
-
-{ The parameters of this program, without the EXE path (ParamStr(0)) }
-function cmdLineParams: TArray<string>;
-VAR i: Integer;
-begin
-  SetLength(Result, ParamCount);
-  for i:= 1 to ParamCount DO
-    Result[i-1]:= ParamStr(i);
-end;
-
-
-{ Only sets Unattended, never clears it: without the switch, the value that the program itself has set stays.
-  Not System.SysUtils.FindCmdLineSwitch: it strips one switch character only, so it does not find a switch that starts with two. }
-class procedure TAppDataCore.applyCmdLine(CONST Params: array of string);
-VAR Param: string;
-begin
-  for Param in Params DO
-    if SameText(Param, SwitchUnattended)
-    then Unattended:= TRUE;
-end;
 
 
 {-------------------------------------------------------------------------------------------------------------
@@ -275,7 +251,10 @@ begin
   then RAISE Exception.Create('Error! AppDataCore already constructed!')
   else FCreated:= TRUE;
 
-  applyCmdLine(cmdLineParams);                     // First, so that nothing below can put a message box on screen when the program was started with --unattended
+  { First, so that nothing below can put a message box on screen. Without the switch, the value that the program itself has set stays.
+    The empty set: the RTL compares the whole parameter, '--' included. The unit name: this unit has an old routine with the same name }
+  if System.SysUtils.FindCmdLineSwitch(SwitchUnattended, [], TRUE)
+  then Unattended:= TRUE;
 
   FInitializing:= TRUE;                            // Set to FALSE by EndInitialization, which the post-init step of TLightForm calls just BEFORE FormPostInitialize.
 
@@ -582,20 +561,13 @@ end;
    APP COMMAND LINE
 -------------------------------------------------------------------------------------------------------------}
 
-{ Returns the path sent as command line param. }
+{ Returns the path sent as command line param. The switch --unattended is skipped, or the program would try to open a file with that name }
 function CommandLinePath: string;
+VAR i: Integer;
 begin
-  Result:= CommandLinePath(cmdLineParams);
-end;
-
-
-{ The switch --unattended is skipped, or the program would try to open a file with that name }
-function CommandLinePath(CONST Params: array of string): string;
-VAR Param: string;
-begin
-  for Param in Params DO
-    if NOT SameText(Param, SwitchUnattended)
-    then EXIT(Trim(Param));
+  for i:= 1 to ParamCount DO
+    if NOT SameText(ParamStr(i), SwitchUnattended)
+    then EXIT(Trim(ParamStr(i)));
 
   Result:= '';
 end;

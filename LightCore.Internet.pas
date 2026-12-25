@@ -1,7 +1,7 @@
 UNIT LightCore.Internet;
 
 {-------------------------------------------------------------------------------------------------------------
-   2026.11.13
+   2026.12.25
    www.GabrielMoraru.com
 
    URL utils / URL parsing and validation
@@ -152,6 +152,7 @@ CONST
 {--------------------------------------------------------------------------------------------------
    OPEN URL IN BROWSER
 --------------------------------------------------------------------------------------------------}
+ function  IsAllowedURL(CONST URL: string): Boolean;                 { TRUE for a http, https, mailto or claude link. OpenURL opens these, and a text that starts with 'www.', and nothing else }
  procedure OpenURL(const URL: string);                               { Opens URL in the default browser. Cross-platform (Win/macOS/Android/iOS). }
 
 
@@ -166,7 +167,7 @@ IMPLEMENTATION
 
 USES
    //LightVcl.Visual.AppData,
-   LightCore.HTML, LightCore.IO, LightCore.Download
+   LightCore.HTML, LightCore.IO, LightCore.Download, LightCore.AppData
    {$IFDEF MSWINDOWS}
    , Winapi.Windows, Winapi.ShellAPI
    , Winapi.WinInet   { ParseURL, PCConnected2Internet }
@@ -205,12 +206,14 @@ end;    // https://lh4.googleusercontent.com/2gVoGQ6mMbQuscGho92xw-oL-UvrpqfAYX3
 
 
 
-function CheckWwwStart(CONST URL: string): Boolean;                { Check if the URL starts with 'WWW' }
+{ Check if the URL starts with 'WWW', or with a protocol and 'WWW' ('ftp://www.', 'http://www.', 'https://www.').
+  FALSE for 'www.' inside a file name, such as 'C:\www.x\a.jpg' }
+function CheckWwwStart(CONST URL: string): Boolean;
 VAR Start: Integer;
 begin
   Start:= PosInsensitive('www.' , URL);
-  Result:= (Start > 0)
-       AND (Start < 10);                                            { this is the case where the URL has 'HTTP(s)://' at the beginning }
+  Result:= (Start = 1)
+       OR ((Start in [7..9]) AND (Copy(URL, Start-3, 3) = '://'));
 end;
 
 
@@ -1218,33 +1221,75 @@ end;
    OPEN URL IN BROWSER
 --------------------------------------------------------------------------------------------------}
 
-{ Opens URL in the default browser. Cross-platform. }
+{---------------------------------------------------------------------------------------------------------------
+   IsAllowedURL
+
+   ShellExecute starts a program when its text is a path or a program name, and Windows has schemes that do the same (file:, shell:, search-ms:, ms-msdt:).
+   The text can come from a file that a stranger made (a playlist, a book), so only the schemes in this list pass.
+---------------------------------------------------------------------------------------------------------------}
+function IsAllowedURL(CONST URL: string): Boolean;
+CONST
+  Allowed: array[0..3] of string = ('http://', 'https://', 'mailto:', 'claude://');
+VAR
+  i: Integer;
+begin
+  Result:= FALSE;
+
+  for i:= 1 to Length(URL) DO
+    if URL[i] < ' '
+    then EXIT;
+
+  for i:= Low(Allowed) to High(Allowed) DO
+    if StartsText(Allowed[i], URL)
+    AND (Length(URL) > Length(Allowed[i]))
+    then EXIT(TRUE);
+end;
+
+
+{ Opens a link in the default program for it: the web browser, the mail program or the Claude desktop app. Cross-platform.
+  A text that starts with 'www.' gets 'http://' in front first, so Windows cannot take it for the name of a program.
+  Refuses every text that IsAllowedURL does not accept, with a warning in AppDataCore's log. Nothing appears on screen then.
+  White space around the link is removed and the double quote is encoded; nothing else is touched. }
 procedure OpenURL(const URL: string);
 { MACOS is also defined on iOS, so the macOS-only code (AppKit) sits inside IFNDEF IOS }
+var
+  Link: string;
 {$IFDEF MACOS}{$IFNDEF IOS}
-var NSURL_: NSURL;
+  NSURL_: NSURL;
 {$ENDIF}{$ENDIF}
 begin
-  if URL.IsEmpty then Exit;
+  Link:= Trim(URL);
+  if Link = '' then EXIT;
+
+  if StartsText('www.', Link)
+  then Link:= UrlForceHttp(Link);     { An old playlist can hold 'www.site.com/a.jpg' }
+
+  if NOT IsAllowedURL(Link) then
+    begin
+      TAppDataCore.LogWarn('OpenURL: refused, not a http, https, mailto or claude link: '+ Copy(Link, 1, 300));
+      EXIT;
+    end;
+
+  Link:= StringReplace(Link, '"', '%22', [rfReplaceAll]);
 
   {$IFDEF MSWINDOWS}
-  ShellExecute(0, 'open', PChar(URL), NIL, NIL, SW_SHOWNORMAL);
+  ShellExecute(0, 'open', PChar(Link), NIL, NIL, SW_SHOWNORMAL);
   {$ENDIF}
 
   {$IFDEF MACOS}{$IFNDEF IOS}
-  NSURL_:= TNSURL.Wrap(TNSURL.OCClass.URLWithString(StrToNSStr(URL)));
+  NSURL_:= TNSURL.Wrap(TNSURL.OCClass.URLWithString(StrToNSStr(Link)));
   TNSWorkspace.Wrap(TNSWorkspace.OCClass.sharedWorkspace).openURL(NSURL_);
   {$ENDIF}{$ENDIF}
 
   {$IFDEF ANDROID}
   TAndroidHelper.Activity.startActivity(
     TJIntent.JavaClass.init(TJIntent.JavaClass.ACTION_VIEW,
-      TJnet_Uri.JavaClass.parse(StringToJString(URL))));
+      TJnet_Uri.JavaClass.parse(StringToJString(Link))));
   {$ENDIF}
 
   {$IFDEF IOS}
   { The 3-parameter openURL, the same call as the RTL makes in c:\Delphi\Delphi 13\source\fmx\FMX.PhoneDialer.iOS.pas }
-  TUIApplication.Wrap(TUIApplication.OCClass.sharedApplication).openURL(StrToNSUrl(URL), nil, nil);
+  TUIApplication.Wrap(TUIApplication.OCClass.sharedApplication).openURL(StrToNSUrl(Link), nil, nil);
   {$ENDIF}
 end;
 

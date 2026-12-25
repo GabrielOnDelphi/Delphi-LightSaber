@@ -2,7 +2,7 @@ UNIT LightCore.Internet.Ftp;
 
 {-------------------------------------------------------------------------------------------------------------
    FTP support (platform-agnostic).
-   Date: 2026-07-26
+   Date: 2026.12.20
 
    Uses Indy (IdFTP). LightCore.dpk already requires IndySystem, IndyCore and IndyProtocols, so this unit adds no new package dependency.
    Don't forget to let the program through the firewall.
@@ -15,11 +15,13 @@ UNIT LightCore.Internet.Ftp;
 
    TFtpUploader - operations over an already-connected TIdFTP
      UploadFolder     - upload LocalDir (and all its files and subfolders) into RemoteDir, creating it if missing.
+     PutFile          - upload one file into the current FTP folder. A refusal of the server raises EFtpFileRefused, which names the file.
      ChangeDirForce   - change into a sub-folder of the current folder, creating it if missing.
      NavigateTo       - walk into a 'deep path' (one or more folders), creating each folder along the way.
      DirectoryExists  - report whether a directory exists in the current FTP folder.
 
      The uploader borrows the TIdFTP - it does NOT own it; the caller keeps full control of the connection lifecycle (Connect / Disconnect / status).
+     The one thing the uploader sets on it: TransferTimeout, when the caller left it at 0 (see DataStallLimit).
      Before UploadFolder, the caller must have the TIdFTP connected with TransferType = ftBinary.
 
      Errors propagate as exceptions (Indy's own EId* on a failed FTP command, or EFtpError) rather than showing a dialog, so the unit needs no GUI.
@@ -30,7 +32,7 @@ UNIT LightCore.Internet.Ftp;
 INTERFACE
 
 USES
-   System.SysUtils, System.Classes, IdFTP, LightCore.StreamBuff;
+   System.SysUtils, System.Classes, IdFTP, IdReplyRFC, LightCore.StreamBuff;
 
 TYPE
  TFTPDetails= record
@@ -53,6 +55,12 @@ TYPE
 
  EFtpError = class(Exception);
 
+ { The server answered and refused one file (TFtpUploader.PutFile). Still an EIdReplyRFCError with the code of the server, so a caller that knows that class needs no change }
+ EFtpFileRefused = class(EIdReplyRFCError)
+  public
+    FileName: string;                                     { Without a path }
+  end;
+
 
  TFtpUploader = class(TObject)
   private
@@ -62,6 +70,7 @@ TYPE
   public
     constructor Create(aFtp: TIdFTP);
     procedure UploadFolder    (const LocalDir, RemoteDir, Filter: string);   {todo 1: report a percentage via OnProgress, not just per-file text }
+    procedure PutFile         (const LocalFile, RemoteName: string; Append: Boolean= FALSE);
     procedure ChangeDirForce  (const SubDir: string);
     procedure NavigateTo      (const RemotePath: string);
     function  DirectoryExists (const Dir: string): Boolean;
@@ -74,6 +83,7 @@ TYPE
 IMPLEMENTATION
 
 USES
+   IdFTPListParseUnix, IdFTPListParseWindowsNT,        { No call names them: each registers its list parser with Indy. Without a parser, DirectoryExists raises EIdFTPListParseError ("No FTP list parsers have been registered") on every server that does not offer MLSD }
    IdFTPCommon, IdFTPList, LightCore, LightCore.IO;
 
 
@@ -82,11 +92,23 @@ USES
    TFtpUploader
 -------------------------------------------------------------------------------------------------------------}
 
+CONST
+  { How long one read or write on the data connection (a folder listing, a file) may stand still, in ms.
+    It limits a stall, not the whole transfer: a big file on a slow line runs as long as bytes move.
+    60 seconds = the limit that TIdFTP gives its control connection (ReadTimeout in IdFTP.pas).
+    On an encrypted data connection without a limit, Indy lets one read or write stand still for 30 seconds (IdSSLOpenSSL.pas), so 60 seconds cut off no upload that works without this limit.
+    A folder listing that sends nothing ends after 3 limits in a row: this one, then two times ReadTimeout, because TIdFTP still waits for the final reply (FinalizeDataOperation) and for the answer to its TYPE command. }
+  DataStallLimit= 60000;
+
+
 constructor TFtpUploader.Create(aFtp: TIdFTP);
 begin
  inherited Create;
  Assert(aFtp <> NIL, 'TFtpUploader needs a valid TIdFTP!');
  FFtp:= aFtp;
+
+ if FFtp.TransferTimeout <= 0                            { The default of TIdFTP. It means: wait for ever. A server that opens the data connection and then sends nothing would block the caller without end }
+ then FFtp.TransferTimeout:= DataStallLimit;
 end;
 
 
@@ -136,7 +158,7 @@ begin
   begin
    if Dir[1] = '/' then                                  { Dir is non-empty here (guarded above) }
     begin
-     FFtp.ChangeDir('/');                                { ABSOLUTE path: anchor at the server root first. The segment walk below is relative to the CURRENT dir - on hosts whose FTP login dir is not '/' (e.g. Hostinger lands in /domains/<a-site>/public_html) it would otherwise rebuild the whole chain via MakeDir inside the wrong folder. ChangeDir raises on refusal, so no folder is ever created in the wrong place. }
+     FFtp.ChangeDir('/');                                { ABSOLUTE path: anchor at the server root first. The segment walk below is relative to the CURRENT dir - on hosts whose FTP login dir is not '/' (a shared host may land in /domains/<a-site>/public_html) it would otherwise rebuild the whole chain via MakeDir inside the wrong folder. ChangeDir raises on refusal, so no folder is ever created in the wrong place. }
      Delete(Dir, 1, 1);                                  { Drop the leading '/' so the first Copy() below grabs a folder name, not '' }
     end;
 
@@ -149,6 +171,23 @@ begin
      Delete(Dir, 1, Pos('/', Dir));                       { 'your/directory/subdir/' --> 'directory/subdir/' }
     end;
   end;
+end;
+
+
+{ Uploads one file into the current FTP folder. A refusal of the server leaves as EFtpFileRefused, which knows the name of the file: the reply of the server ("550 Permission denied.") often does not say it }
+procedure TFtpUploader.PutFile(const LocalFile, RemoteName: string; Append: Boolean= FALSE);
+VAR Refused: EFtpFileRefused;
+begin
+ TRY
+   FFtp.Put(LocalFile, RemoteName, Append);
+ EXCEPT
+   on E: EIdReplyRFCError DO
+    begin
+     Refused:= EFtpFileRefused.CreateError(E.ErrorCode, E.Message);
+     Refused.FileName:= RemoteName;
+     RAISE Refused;
+    end;
+ END;
 end;
 
 
@@ -186,7 +225,7 @@ procedure TFtpUploader.UploadFolder(const LocalDir, RemoteDir, Filter: string);
           then
            begin
             DoProgress('Uploading file: '+ sFile+ ' - '+ GetFileSizeFormat(dir + sFile));
-            FFtp.Put(dir + sFile, sFile);
+            PutFile(dir + sFile, sFile);
            end
           else DoProgress('File not found! '+ sFile);
         end;

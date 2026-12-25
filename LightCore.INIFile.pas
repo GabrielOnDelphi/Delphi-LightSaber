@@ -1,7 +1,7 @@
 UNIT LightCore.INIFile;
 
 {=============================================================================================================
-   2026.11.20
+   2026.12.22
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -44,6 +44,7 @@ TYPE
   public
     function  ReadDate (CONST Section, Ident: string; Default: TDateTime): TDateTime; reintroduce;
     procedure WriteDate(CONST Section, Ident: string; Value  : TDateTime);            reintroduce;
+    function  ReadFloat(CONST Section, Ident: string; Default: Double): Double;       override;   // Also reads a number saved with the other decimal separator. See IniStrToFloat.
   end;
 
 
@@ -57,6 +58,7 @@ TYPE
     function  ReadString (CONST Section, Ident, Default: string): string;        override;   // Repairs the RTL's silent 2047-char cut. See implementation.
     procedure WriteString(CONST Section, Ident, Value: string);                  override;   // Skips a value that the file already holds. See implementation.
     {$ENDIF}
+    function  ReadFloat  (CONST Section, Ident: string; Default: Double): Double; override;  // Also reads a number saved with the other decimal separator. See IniStrToFloat.
 
     function  ValueExists(CONST Ident: string): Boolean;                         reintroduce; overload;
 
@@ -85,11 +87,27 @@ TYPE
   end;
 
 
+function IniStrToFloat(CONST s: string; Default: Double): Double;    { Reads a number that TIniFile.WriteFloat saved on a PC with any decimal separator }
+
+
 IMPLEMENTATION
 
 USES
    {$IFDEF MSWINDOWS} Winapi.Windows, {$ENDIF}
    LightCore.IO;
+
+
+{ TIniFile.WriteFloat saves with FloatToStr, so the file holds the decimal separator that Windows had at that moment.
+  TIniFile.ReadFloat reads with StrToFloat and silently returns Default when that separator is not the one of today
+  (System.IniFiles.pas, TCustomIniFile.ReadFloat): the user changed the regional settings, or the file comes from another PC.
+  FloatToStr never writes a thousand separator, so a comma in the text can only be the decimal separator.
+  The second try is for a PC whose separator is neither a point nor a comma. }
+function IniStrToFloat(CONST s: string; Default: Double): Double;
+begin
+ if NOT TryStrToFloat(StringReplace(s, ',', '.', [rfReplaceAll]), Result, TFormatSettings.Invariant)
+ AND NOT TryStrToFloat(s, Result)
+ then Result:= Default;
+end;
 
 
 
@@ -267,7 +285,13 @@ end;
 
 function TIniFileEx.Read(const Ident: string; Default: Double): Double;
 begin
- Result:= inherited ReadFloat(FSection, Ident, Default);
+ Result:= ReadFloat(FSection, Ident, Default);     { Not 'inherited': that call would start in TIniFile and miss our ReadFloat override }
+end;
+
+
+function TIniFileEx.ReadFloat(CONST Section, Ident: string; Default: Double): Double;
+begin
+ Result:= IniStrToFloat(ReadString(Section, Ident, ''), Default);
 end;
 
 
@@ -297,6 +321,12 @@ end;
 procedure TIniFileDt.WriteDate(const Section, Ident: string; Value: TDateTime);
 begin
   WriteFloat(Section, Ident, Value);
+end;
+
+
+function TIniFileDt.ReadFloat(CONST Section, Ident: string; Default: Double): Double;
+begin
+  Result:= IniStrToFloat(ReadString(Section, Ident, ''), Default);
 end;
 
 
