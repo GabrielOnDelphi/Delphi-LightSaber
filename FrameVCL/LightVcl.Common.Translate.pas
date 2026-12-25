@@ -1,7 +1,7 @@
 unit LightVcl.Common.Translate;
 
 {=============================================================================================================
-   2026.12.14
+   2026.12.25
    www.GabrielMoraru.com
 
 --------------------------------------------------------------------------------------------------------------
@@ -58,6 +58,20 @@ unit LightVcl.Common.Translate;
         See 'README AutoTranslator.md' for translation tips and documentation.
 
 
+   **Texts that are in no form section: the section [Texts]**
+
+     The section of a form holds one line per control. It cannot hold the text of a control that code creates, a window title, or the lines of a drop-down list.
+     Those texts are in one common section, [Texts], where the key is the English text itself:
+        [Texts]
+        Settings=Einstellungen
+     A '=' in the English text is written as '~' in the key, because the first '=' of an INI line ends the key. An ENTER is written as CRLF, as in the other sections.
+     A text without a line in [Texts] stays English. A language file without [Texts] changes nothing.
+     LoadTranslation applies [Texts] to: the window title, Caption, Hint and TextHint of every control (also of controls inside another control), the lines of a TComboBox, the On/Off text of a TToggleSwitch.
+     It replaces only a text that is equal to a key, so a title that holds a file name is left alone. For a text that code builds, use trs('English text').
+     For a form that code builds (no DFM), call TranslateForm(Form) after its controls exist.
+     Two English texts must not have the same translation: the way back to English could not tell them apart.
+     SaveTranslation adds nothing to this section and keeps it as it is, also with Overwrite = TRUE.
+
    **Limitations**  
    
        1. Cannot translate forms that are not live (naturally)  
@@ -93,12 +107,12 @@ unit LightVcl.Common.Translate;
 
         a. Call Translator.SaveTranslation;                    //Note: Only currently existing/live forms will be saved to disk.
         b. Manually translate the text (or use www.DeepL.com). There is a helper tool in FormTranslEditor.pas.  https://github.com/DeveloppeurPascal/DeepL4Delphi
-        c. Place the newly translated file in the 'Lang' folder. The program will discover the new file when the  New -> TfrmTranslSelector.ShowSelector procedure is called (no need to restart).
+        c. Place the newly translated file in the 'Lang' folder. The program will discover the new file when the  New -> TfrmTranslSelector.ShowAsModal procedure is called (no need to restart).
 
 
     * Let the user switch the language:
 
-        a. Call TfrmTranslSelector.ShowSelector
+        a. Call TfrmTranslSelector.ShowAsModal
         b. Languages are switched 'Live'. No need to restart the program.
 
 
@@ -176,8 +190,8 @@ BUG:
 INTERFACE
 
 USES
-  System.Classes, System.SysUtils, System.IniFiles, System.TypInfo,
-  Vcl.Forms, Vcl.Menus, Vcl.ExtCtrls,
+  System.Classes, System.SysUtils, System.IniFiles, System.TypInfo, System.Generics.Collections,
+  Vcl.Forms, Vcl.StdCtrls, Vcl.Menus, Vcl.ExtCtrls,
   LightCore.AppData;
 
 { Bitwise constants for TControl.Tag }
@@ -187,22 +201,38 @@ CONST
 TYPE
  TTranslator = class(TObject)
   private
+    class VAR FMain: TTranslator;   // The first translator created: the one of AppData
+  private
     FCurLanguage: string;           // The language currently used for translation. Full path. Example: c:\AppName\Lang\German.ini
     LastLanguage: string;           // Used to skip translating a form when it is already in the chosen language.  THIS IS A SHORT NAME
     FOnTranslationLoaded: TNotifyEvent;
     FAppData: TAppDataCore;
     FLanguageToSave: string;        // Not empty: the language file the destructor saves as Last_Language instead of CurLanguageName. Set when LoadLastTranslation falls back from a file that could not be read. THIS IS A SHORT NAME
+    FNoSection: TStringList;        // The forms already logged as missing from a language file: file name + form name. One log line each.
+    FResetToEnglish: Boolean;       // TRUE while setCurLanguage applies English under the new language: a form missing there is not logged
+    FKeepExisting: Boolean;         // TRUE while SaveTranslation adds to an existing file: a line that has a text is not replaced
+    FTexts: TDictionary<string, string>;     // The section [Texts] of the current language. Key: the English text, see textKey
+    FEnglish: TDictionary<string, string>;   // The way back: the texts of the previous language -> English
+    FTextsFile: string;             // The language file that FTexts holds. Full path
+    procedure loadTexts(Ini: TMemIniFile);
+    procedure clearAllButTexts(Ini: TMemIniFile);
+    function  toEnglish(CONST OldText: string): string;
+    procedure translateTexts(Component: TComponent);
+    procedure translateTextProp(Instance: TObject; CONST PropName: string);
+    procedure translateItems(Combo: TComboBox);
     procedure WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
-    procedure ReadComponent (Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
+    procedure ReadComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
     procedure WriteProperty (Component: TComponent; CONST ParentName, PropertyType, Section: string; Ini: TMemIniFile);
     procedure ReadProperty  (Component: TComponent; CONST ParentName, PropertyType, Section: string; Ini: TMemIniFile);
 
     procedure setCurLanguage(const Value: string);
     function  getCurLanguage: string;
     procedure saveFormTranslation (Form: TForm; Ini: TMemIniFile);
+    function  hasTextToKeep(Ini: TMemIniFile; CONST Section, Ident: string): Boolean;
     function  ReadString(CONST Identifier, DefaultVal: string): string;
     procedure WriteString(const Identifier, s: string);
     procedure logUnreadable(CONST FileName: string; E: Exception);
+    procedure logNoSection (CONST Section: string);
   public
     Authors: string;                // Credits the author of the current translation file
     DontSaveEmpty: Boolean;         // Don't save text properties that are empty
@@ -218,23 +248,32 @@ TYPE
     procedure LoadTranslation (ForceLoad: Boolean= FALSE);                         overload;
     procedure SaveTranslation (CONST FileName: string; Overwrite: Boolean= TRUE);
 
+    function  Text(CONST English: string): string;                                // The translation from the section [Texts]. The same text when there is none
     function  DefaultLang    : string;                                            // Returns 'English.ini'
     function  GetLangFolder  : string;
     property  CurLanguageName: string read getCurLanguage;                        // Only name. Example: FileName.ini
     property  CurLanguage    : string read FCurLanguage write setCurLanguage;     // The file currently used for translation. Example: c:\AppName\Lang\FileName.ini (full path)
 
     property  OnTranslationLoaded: TNotifyEvent read FOnTranslationLoaded write FOnTranslationLoaded;
+    class property Main: TTranslator read FMain;                                  // The translator of the program. NIL in a program without translator
  end;
 
 
-function trs(CONST s: string): string; //ToDo: For strings use Delphi's built in facility
+procedure TranslateForm(Form: TForm);
 
+
+function trs(CONST s: string): string;
+
+
+
+{ Opens a language file, also an old ANSI one and a UTF-8 one without a BOM. Details at the body. The caller frees the object. }
+function OpenLangFile(CONST FileName: string): TMemIniFile;
 
 
 IMPLEMENTATION
 
 USES
-   LightCore, LightCore.IO,
+   LightCore, LightCore.IO, LightCore.LogTypes,
    LightVcl.Common.IniFile, LightVcl.Common.VclUtils;
 
 CONST
@@ -249,17 +288,28 @@ begin
   then raise Exception.Create('TTranslator.Create: aAppData parameter cannot be nil');
 
   FAppData:= aAppData;
+  FNoSection:= TStringList.Create;
+  FTexts  := TDictionary<string, string>.Create;
+  FEnglish:= TDictionary<string, string>.Create;
   DontSaveEmpty:= TRUE;
+  if FMain = NIL
+  then FMain:= Self;
   FCurLanguage:= GetLangFolder + ReadString('Last_Language', DefaultLang); // Set the last used language. If none, default to English
 end;
 
 
 destructor TTranslator.Destroy;
 begin
+  if FMain = Self
+  then FMain:= NIL;
+
   if Assigned(FAppData) then
     if FLanguageToSave <> ''
     then WriteString('Last_Language', FLanguageToSave)
     else WriteString('Last_Language', CurLanguageName);
+  FreeAndNil(FNoSection);
+  FreeAndNil(FTexts);
+  FreeAndNil(FEnglish);
   inherited Destroy;
 end;
 
@@ -271,6 +321,37 @@ end;
   Main functions
 --------------------------------------------------------------------------------}
 
+{ Opens a language file. TMemIniFile reads a file without a BOM as ANSI, so a UTF-8 file that an editor saved without a BOM would show broken accents.
+  A file without a BOM is read as UTF-8 when all its bytes are valid UTF-8. Any other file (UTF-8 or UTF-16 with a BOM, ANSI) is left to TMemIniFile.
+  Raises EFOpenError on a locked file and EEncodingError on invalid UTF-8 after a UTF-8 BOM. A missing file gives an empty object, as in TMemIniFile. }
+function OpenLangFile(CONST FileName: string): TMemIniFile;
+VAR
+  Stream: TFileStream;
+  Bytes: TBytes;
+  Encoding: TEncoding;
+begin
+  Encoding:= NIL;
+  if FileExists(FileName) then
+   begin
+    Stream:= TFileStream.Create(FileName, fmOpenRead OR fmShareDenyWrite);
+    TRY
+      SetLength(Bytes, Stream.Size);
+      Stream.ReadBuffer(Bytes, 0, Length(Bytes));
+    FINALLY
+      FreeAndNil(Stream);
+    END;
+
+    if (Length(Bytes) > 0)
+    AND (TEncoding.GetBufferEncoding(Bytes, Encoding) = 0)     { No BOM. Encoding is now the default of the system }
+    AND (TEncoding.UTF8.GetCharCount(Bytes) > 0)               { 0 = at least one byte is not valid UTF-8 }
+    then Encoding:= TEncoding.UTF8
+    else Encoding:= NIL;
+   end;
+
+  Result:= TMemIniFile.Create(FileName, Encoding);
+end;
+
+
 { Sets the current language and immediately reloads the translation of every live form.
   Value must be the FULL path to the language INI file, for example c:\App\Lang\German.ini
   English is applied first as the design-time baseline, then the target language: without that reset, a control whose text is missing from the target INI would keep the text of the PREVIOUS language. }
@@ -281,7 +362,7 @@ begin
 
   { Read the new file once BEFORE anything changes. A file that cannot be read (locked, bad encoding) raises here,
     so the language in use, and the Last_Language the destructor saves, stay the previous ones. }
-  VAR Probe:= TMemIniFile.Create(Value);
+  VAR Probe:= OpenLangFile(Value);
   FreeAndNil(Probe);
 
   { First reset to English baseline to clear any leftover text from the previous language }
@@ -290,7 +371,12 @@ begin
   AND FileExists(EnglishPath) then
    begin
     FCurLanguage:= EnglishPath;
-    LoadTranslation(TRUE);
+    FResetToEnglish:= TRUE;
+    TRY
+      LoadTranslation(TRUE);
+    FINALLY
+      FResetToEnglish:= FALSE;
+    END;
    end;
 
   { Now apply the target language }
@@ -327,7 +413,7 @@ procedure TTranslator.LoadLastTranslation;
 VAR LastName: string;
 begin
  if CurLanguageName = NoLanguage
- then //FormTranslSelector. New -> TfrmTranslSelector.ShowSelector
+ then //FormTranslSelector. New -> TfrmTranslSelector.ShowAsModal
  else
    begin
      LastName:= CurLanguageName;
@@ -360,10 +446,23 @@ begin
 end;
 
 
-{ TMemIniFile.Create raises EFOpenError (an EStreamError) on a locked file and EEncodingError on invalid UTF-8 after a UTF-8 BOM (System.IniFiles: LoadValues has only try..finally) }
+{ OpenLangFile raises EFOpenError (an EStreamError) on a locked file and EEncodingError on invalid UTF-8 after a UTF-8 BOM (System.IniFiles: LoadValues has only try..finally) }
 procedure TTranslator.logUnreadable(CONST FileName: string; E: Exception);
 begin
   TAppDataCore.LogWarn('Translator: cannot read the language file "'+ FileName+ '". '+ E.ClassName+ ': '+ E.Message);
+end;
+
+
+{ The form keeps its design-time text. Usual cause: the form was renamed, or the language file is older than the form.
+  laNever: the log window must not open over the program for this. A form without a name has no section by design. }
+procedure TTranslator.logNoSection(CONST Section: string);
+begin
+  if FResetToEnglish
+  OR (Section = '')
+  OR (FNoSection.IndexOf(CurLanguage+ '|'+ Section) >= 0) then EXIT;
+
+  FNoSection.Add(CurLanguage+ '|'+ Section);
+  TAppDataCore.LogWarn('Translator: the language file "'+ CurLanguage+ '" has no section ['+ Section+ '], so this form is not translated.', laNever);
 end;
 
 
@@ -375,9 +474,10 @@ begin
  AND NOT ForceLoad
  then EXIT;
 
- VAR IniContainer:= TMemIniFile.Create(CurLanguage);
+ VAR IniContainer:= OpenLangFile(CurLanguage);
  TRY
    Authors:= IniContainer.ReadString('Authors', 'Name', 'CubicDesign');
+   loadTexts(IniContainer);
 
    { FormCount       = count of TForm descendants currently displayed on the screen
      CustomFormCount = count of TCustomForm descendants (includes property pages)
@@ -416,14 +516,24 @@ begin
   { TAppData.CreateForm calls this before AppData.Run too, so a file that cannot be read leaves the form in its design-time text instead of raising }
   VAR IniContainer: TMemIniFile;
   TRY
-    IniContainer:= TMemIniFile.Create(CurLanguage);
+    IniContainer:= OpenLangFile(CurLanguage);
   EXCEPT
     on E: EStreamError   do begin logUnreadable(CurLanguage, E); EXIT; end;
     on E: EEncodingError do begin logUnreadable(CurLanguage, E); EXIT; end;
   END;
 
   TRY
+    if NOT SameText(FTextsFile, CurLanguage)
+    then loadTexts(IniContainer);
+    translateTexts(Form);
+
     Section:= Form.Name;   // Name of the form that hosts all the controls
+    if NOT IniContainer.SectionExists(Section) then
+      begin
+        logNoSection(Section);
+        EXIT;
+      end;
+
     ReadComponent(Form, '', Section, IniContainer);   // Read form's own properties
 
     // Enumerate children of container
@@ -436,6 +546,10 @@ end;
 
 
 
+{ Overwrite = TRUE : makes a new file from the live forms. Only the section [Texts] of the old file stays, because it is written by hand.
+                     Raises, and changes nothing, when the old file cannot be read (see OpenLangFile).
+  Overwrite = FALSE: adds the texts that the file does not have yet. A line that has a text stays as it is. The name of the author is replaced only when Authors is not empty.
+  The whole file is written as UTF-8 with a BOM, also when it was ANSI before. }
 procedure TTranslator.SaveTranslation(CONST FileName: string; Overwrite: Boolean= true);
 VAR
    i: Integer;
@@ -443,12 +557,15 @@ VAR
 begin
   ForceDirectoriesE(GetLangFolder); // Create the Lang folder if it is missing, and not one moment sooner. ForceDirectoriesE raises when it cannot, which is right here: the translation file is about to be written into that folder.
 
-  if Overwrite
-  then DeleteFile(FileName);
-
-  VAR IniContainer:= TMemIniFile.Create(FileName, TEncoding.UTF8);
+  VAR IniContainer:= OpenLangFile(FileName);
   TRY
-   IniContainer.WriteString('Authors', 'Name', Authors);
+   if Overwrite
+   then clearAllButTexts(IniContainer);
+   IniContainer.Encoding:= TEncoding.UTF8;   // For UpdateFile. The text is already read
+   FKeepExisting:= NOT Overwrite;
+   if (Trim(Authors) <> '')
+   OR NOT hasTextToKeep(IniContainer, 'Authors', 'Name')
+   then IniContainer.WriteString('Authors', 'Name', Authors);
 
    // QUESTION: What is the condition for a form to appear in this list? Do the forms created with TForm.Create(Nil) appear here? Test it
    for i:= 0 to Screen.FormCount - 1 DO
@@ -459,8 +576,17 @@ begin
 
     IniContainer.UpdateFile;
   FINALLY
+    FKeepExisting:= FALSE;
     FreeAndNil(IniContainer);
   END;
+end;
+
+
+{ TRUE when SaveTranslation must leave this line of the file alone. A line without a text is no translation: ReadProperty ignores it too. }
+function TTranslator.hasTextToKeep(Ini: TMemIniFile; CONST Section, Ident: string): Boolean;
+begin
+  Result:= FKeepExisting
+       AND (Trim(Ini.ReadString(Section, Ident, '')) <> '');
 end;
 
 
@@ -486,6 +612,176 @@ begin
 end;
 
 
+
+
+
+
+{------------------------------------------------------------------------------
+   The section [Texts]: texts that have no line in the section of a form
+------------------------------------------------------------------------------}
+CONST
+   TextsSection = 'Texts';
+
+
+{ The key of an English text in the section [Texts] }
+function textKey(CONST English: string): string;
+begin
+  Result:= ReplaceString(Trim(EnterToCRLF(English)), '=', '~');
+end;
+
+
+{ In memory only: the file changes when the caller saves it }
+procedure TTranslator.clearAllButTexts(Ini: TMemIniFile);
+VAR
+  Sections: TStringList;
+  Section: string;
+begin
+  Sections:= TStringList.Create;
+  TRY
+    Ini.ReadSections(Sections);
+    for Section in Sections DO
+      if NOT SameText(Section, TextsSection)
+      then Ini.EraseSection(Section);
+  FINALLY
+    FreeAndNil(Sections);
+  END;
+end;
+
+
+{ Reads [Texts]. The texts read before become the way back to English, for the controls that still show them. }
+procedure TTranslator.loadTexts(Ini: TMemIniFile);
+VAR
+  Lines: TStringList;
+  i: Integer;
+  Translation: string;
+  Pair: TPair<string, string>;
+begin
+  FEnglish.Clear;
+  for Pair in FTexts DO
+    FEnglish.AddOrSetValue(Pair.Value, CRLFToEnter(ReplaceString(Pair.Key, '~', '=')));
+
+  FTexts.Clear;
+  FTextsFile:= CurLanguage;
+  Lines:= TStringList.Create;
+  TRY
+    { Not Ini.ReadString: it ignores the case, so for the key 'open' it returns the translation of 'Open' }
+    Ini.ReadSectionValues(TextsSection, Lines);
+    for i:= 0 to Lines.Count-1 DO
+     begin
+      Translation:= CRLFToEnter(Lines.ValueFromIndex[i]);
+      if Translation <> ''
+      then FTexts.AddOrSetValue(Lines.Names[i], Translation);
+     end;
+  FINALLY
+    FreeAndNil(Lines);
+  END;
+end;
+
+
+{ The text without the spaces around it. An ENTER at the end stays, because it is part of the key and of the translation }
+function trimSpaces(CONST s: string): string;
+begin
+  Result:= s.Trim([' ', #9]);
+end;
+
+
+function TTranslator.Text(CONST English: string): string;
+VAR Translation: string;
+begin
+  { The spaces around the text are not in the key. They stay }
+  if FTexts.TryGetValue(textKey(English), Translation)
+  then Result:= ReplaceString(English, trimSpaces(English), Translation)
+  else Result:= English;
+end;
+
+
+{ The way back: a text of the previous language -> English. Any other text is returned as it is }
+function TTranslator.toEnglish(CONST OldText: string): string;
+VAR English: string;
+begin
+  if FEnglish.TryGetValue(trimSpaces(OldText), English)
+  then Result:= ReplaceString(OldText, trimSpaces(OldText), English)
+  else Result:= OldText;
+end;
+
+
+{ Translates one text property. A text of the previous language goes back to English first. }
+procedure TTranslator.translateTextProp(Instance: TObject; CONST PropName: string);
+VAR OldText, Bare, NewText: string;
+begin
+  if NOT IsPublishedProp(Instance, PropName) then EXIT;
+
+  OldText:= GetStrProp(Instance, PropName);
+  NewText:= Text(toEnglish(OldText));
+
+  { The VCL adds a '&' to the captions of a menu by itself (AutoHotkeys), so the text differs from its key }
+  if (NewText = OldText)
+  AND (Instance is TMenuItem) then
+   begin
+    Bare:= StripHotkey(OldText);
+    NewText:= Text(toEnglish(Bare));
+    if NewText = Bare
+    then NewText:= OldText;
+   end;
+
+  if NewText <> OldText
+  then SetStrProp(Instance, PropName, NewText);
+end;
+
+
+{ Replaces the lines one by one: the selected line stays selected }
+procedure TTranslator.translateItems(Combo: TComboBox);
+VAR
+  i, OldIndex: Integer;
+  NewText: string;
+begin
+  if NOT (Combo.Style in [csDropDownList, csOwnerDrawFixed, csOwnerDrawVariable]) then EXIT;   { In the other styles the user can type, so the program reads the text }
+
+  if GetParentForm(Combo) = NIL then EXIT;                                                   { The lines live in the window of the control. Without a form at the top of its parents it cannot have a window }
+
+  OldIndex:= Combo.ItemIndex;
+  for i:= 0 to Combo.Items.Count-1 DO
+   begin
+    NewText:= Text(toEnglish(Combo.Items[i]));
+    if NewText <> Combo.Items[i]
+    then Combo.Items[i]:= NewText;
+   end;
+  if Combo.ItemIndex <> OldIndex
+  then Combo.ItemIndex:= OldIndex;
+end;
+
+
+{ Component and everything it owns. A form that another form owns is translated on its own. }
+procedure TTranslator.translateTexts(Component: TComponent);
+VAR
+  i: Integer;
+  States: TObject;
+begin
+  if (FTexts.Count = 0) AND (FEnglish.Count = 0) then EXIT;
+  if Component.Tag = DontTranslate then EXIT;
+
+  if ParseCtrlsWithAction
+  OR NOT LightVcl.Common.VclUtils.HasAction(Component) then
+   begin
+    translateTextProp(Component, 'Caption');
+    translateTextProp(Component, 'Hint');
+    translateTextProp(Component, 'TextHint');
+   end;
+
+  if Component is TComboBox
+  then translateItems(TComboBox(Component));
+
+  if IsPublishedProp(Component, 'StateCaptions') then      { TToggleSwitch, found by property name, so this unit does not name the class }
+   begin
+    States:= GetObjectProp(Component, 'StateCaptions');
+    translateTextProp(States, 'CaptionOn');
+    translateTextProp(States, 'CaptionOff');
+   end;
+
+  for i:= 0 to Component.ComponentCount-1 DO
+    if NOT (Component.Components[i] is TCustomForm)
+    then translateTexts(Component.Components[i]);
+end;
 
 
 
@@ -533,8 +829,8 @@ begin
     if NOT Component.InheritsFrom(TCustomForm)
     then ReadProperty(Component, ParentName, 'Caption', Section, Ini);
 
-    if Component.InheritsFrom(TLabeledEdit)
-    then ReadProperty(TLabeledEdit(Component).EditLabel, joinParent(ParentName, Component.Name), 'Caption', Section, Ini);
+    if Component.InheritsFrom(TCustomLabeledEdit)
+    then ReadProperty(TCustomLabeledEdit(Component).EditLabel, joinParent(ParentName, Component.Name), 'Caption', Section, Ini);
    end;
 end;
 
@@ -569,8 +865,8 @@ begin
     then WriteProperty(Component, ParentName, 'Caption', Section, Ini);
 
     { Composite controls }
-    if Component.InheritsFrom(TLabeledEdit)
-    then WriteProperty(TLabeledEdit(Component).EditLabel, joinParent(ParentName, Component.Name), 'Caption', Section, Ini);
+    if Component.InheritsFrom(TCustomLabeledEdit)
+    then WriteProperty(TCustomLabeledEdit(Component).EditLabel, joinParent(ParentName, Component.Name), 'Caption', Section, Ini);
    end;
 end;
 
@@ -641,7 +937,8 @@ begin
     if ParentName <> ''
     then Ident:= ParentName + '.' + Component.Name + '.' + PropertyType
     else Ident:= Component.Name + '.' + PropertyType;
-    Ini.WriteString(Section, Ident, PropertyValue);
+    if NOT hasTextToKeep(Ini, Section, Ident)
+    then Ini.WriteString(Section, Ident, PropertyValue);
    end;
 
   // todo: else if Component is TComboBox then  PropertyValue:= (Component as TComboBox).Text;
@@ -665,10 +962,23 @@ begin
 end;
 
 
-{ Placeholder. Intended to translate strings embedded in the source code, not the text of GUI controls. }
+{ For a form that is not created with AppData.CreateForm, which translates by itself.
+  Call it as the first line of FormCreate, so it cannot overwrite a text that the form sets itself.
+  Does nothing in a program without translator. A unit of a package below TAppData can call it too. }
+procedure TranslateForm(Form: TForm);
+begin
+  if TTranslator.Main <> NIL
+  then TTranslator.Main.LoadTranslation(Form);
+end;
+
+
+{ Translates a text that is in the source code: trs('Settings'). The translation comes from the section [Texts] of the language file.
+  Returns s when it has no translation, and in a program without translator. Main thread only. }
 function trs(CONST s: string): string;
 begin
-  Result:= s;  //ToDo: Implement translation lookup from language-specific INI file
+  if TTranslator.Main = NIL
+  then Result:= s
+  else Result:= TTranslator.Main.Text(s);
 end;
 
 
