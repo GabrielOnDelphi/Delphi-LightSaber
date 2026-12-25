@@ -62,21 +62,21 @@ object frmBorderEditor: TfrmBorderEditor
       OnClick = btnResetClick
     end
     object grpFillFade: TGroupBox
-      Left = 271
+      Left = 252
       Top = 39
-      Width = 237
+      Width = 268
       Height = 298
       Anchors = []
       Caption = 'Fill/Fade'
       TabOrder = 2
       DesignSize = (
-        237
+        268
         298)
       object radFade: TRadioButton
         Left = 19
         Top = 62
-        Width = 169
-        Height = 16
+        Width = 204
+        Height = 19
         Hint = 'Note: This feature will slow down the program A LOT!'
         Caption = 'Fade to color (color transition)'
         TabOrder = 0
@@ -85,8 +85,8 @@ object frmBorderEditor: TfrmBorderEditor
       object radFill: TRadioButton
         Left = 19
         Top = 36
-        Width = 143
-        Height = 16
+        Width = 204
+        Height = 19
         Hint = 'This uses less CPU than "Fade to color".'
         Caption = 'Solid color (no transition)'
         Checked = True
@@ -97,7 +97,7 @@ object frmBorderEditor: TfrmBorderEditor
       object grpFadeParams: TGroupBox
         Left = 29
         Top = 97
-        Width = 195
+        Width = 226
         Height = 178
         Anchors = [akRight]
         Caption = 'Fade parameters'
@@ -132,7 +132,7 @@ object frmBorderEditor: TfrmBorderEditor
           Top = 136
           Width = 52
           Height = 15
-          Caption = 'Fuzzyness'
+          Caption = 'Fuzziness'
           Transparent = True
         end
         object spnNeighborWeight: TSpinEdit
@@ -167,10 +167,9 @@ object frmBorderEditor: TfrmBorderEditor
         object spnNeighborDistance: TSpinEdit
           Left = 32
           Top = 133
-          Width = 55
+          Width = 53
           Height = 24
-          Hint = 'Neighbour distance (fuzzyness).'#13#10'Default: 2'
-          AutoSize = False
+          Hint = 'Neighbour distance (fuzziness).'#13#10'Default: 2'
           MaxValue = 10
           MinValue = 0
           TabOrder = 3
@@ -180,12 +179,11 @@ object frmBorderEditor: TfrmBorderEditor
         object spnEdgeSmear: TSpinEdit
           Left = 32
           Top = 75
-          Width = 55
+          Width = 53
           Height = 24
           Hint = 
             'Makes the edge of the image to smear towards the borders of the ' +
             'screen. '#13#10'Default: 0'
-          AutoSize = False
           MaxLength = 3
           MaxValue = 100
           MinValue = 0
@@ -194,7 +192,7 @@ object frmBorderEditor: TfrmBorderEditor
         end
       end
       object btnAdvanced: TButton
-        Left = 194
+        Left = 226
         Top = 61
         Width = 33
         Height = 18
@@ -215,8 +213,8 @@ object frmBorderEditor: TfrmBorderEditor
       object radShapeSolid: TRadioButton
         Left = 35
         Top = 41
-        Width = 46
-        Height = 16
+        Width = 165
+        Height = 19
         Hint = 
           'The color used will be the average image color (do not confuse w' +
           'ith '#39'dominant'#39' image color)'
@@ -227,8 +225,8 @@ object frmBorderEditor: TfrmBorderEditor
       object radShapeRect: TRadioButton
         Left = 35
         Top = 64
-        Width = 77
-        Height = 16
+        Width = 165
+        Height = 19
         Caption = 'Rectangles'
         Checked = True
         TabOrder = 1
@@ -238,8 +236,8 @@ object frmBorderEditor: TfrmBorderEditor
       object radShapeTraing: TRadioButton
         Left = 35
         Top = 87
-        Width = 67
-        Height = 16
+        Width = 165
+        Height = 19
         Caption = 'Triangles'
         TabOrder = 2
         OnClick = SettingsChanged
@@ -257,7 +255,7 @@ object frmBorderEditor: TfrmBorderEditor
       Caption = 'Fill background with:'
       TabOrder = 0
       object lblPixTolerance: TLabel
-        Left = 60
+        Left = 48
         Top = 118
         Width = 84
         Height = 15
@@ -265,7 +263,7 @@ object frmBorderEditor: TfrmBorderEditor
         Transparent = True
       end
       object btnBackgroundClr: TButton
-        Left = 145
+        Left = 172
         Top = 63
         Width = 33
         Height = 19
@@ -279,8 +277,8 @@ object frmBorderEditor: TfrmBorderEditor
       object radUserColor: TRadioButton
         Left = 20
         Top = 65
-        Width = 111
-        Height = 16
+        Width = 149
+        Height = 19
         Hint = 
           'The desktop background will have a single color, as defined by u' +
           'ser.'
@@ -291,8 +289,8 @@ object frmBorderEditor: TfrmBorderEditor
       object radAutoDetBorder: TRadioButton
         Left = 20
         Top = 90
-        Width = 137
-        Height = 16
+        Width = 185
+        Height = 19
         Hint = 
           'Autodetect dominant color of the borders. If the image has (for ' +
           'example) red color on the left border and blue on the right bord' +
@@ -307,15 +305,15 @@ object frmBorderEditor: TfrmBorderEditor
       object radImageAverage: TRadioButton
         Left = 20
         Top = 39
-        Width = 123
-        Height = 16
+        Width = 185
+        Height = 19
         Hint = 'The desktop background will have a single color.'
         Caption = 'Image average color'
         TabOrder = 0
         OnClick = SettingsChanged
       end
       object spnPixTolerance: TSpinEdit
-        Left = 148
+        Left = 158
         Top = 116
         Width = 45
         Height = 24
@@ -356,7 +354,7 @@ object frmBorderEditor: TfrmBorderEditor
         Caption = 
           'When your wallpaper is smaller than the desktop, BioniX can auto' +
           'matically fill the desktop with a color, instead of showing a bl' +
-          'ank area. You can maually select a color or let BioniX auto dete' +
+          'ank area. You can manually select a color or let BioniX auto dete' +
           'rmine the best color (based on the palette of the displayed wall' +
           'paper).'
         Color = 8454143
