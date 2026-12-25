@@ -43,6 +43,12 @@ type
     procedure TestApiKey_CanBeSet;
 
     [Test]
+    procedure TestApiKey_SpacesAndLineEndsAreRemoved;
+
+    [Test]
+    procedure TestHttpErrorText_403_NamesTheApiKey;
+
+    [Test]
     procedure TestUseFreeAPI_DefaultTrue;
 
     [Test]
@@ -141,6 +147,9 @@ type
     { INI Translation Tests (without actual API call) }
     [Test]
     procedure TestTranslateINIFile_SourceNotFound_SetsError;
+
+    [Test]
+    procedure TestTranslateINIFile_OldAnsiTarget;
   end;
 
 implementation
@@ -152,6 +161,19 @@ uses
 
 CONST
   RunPrefix = 'TestVclTranslatorAPI';
+
+TYPE
+  { Opens the protected list of messages }
+  TDeepLProbe = class(TDeepLTranslator)
+  public
+    class function ErrorText(StatusCode: Integer; CONST Content: string): string; static;
+  end;
+
+
+class function TDeepLProbe.ErrorText(StatusCode: Integer; CONST Content: string): string;
+begin
+  Result:= httpErrorText(StatusCode, Content);
+end;
 
 
 procedure TTestTranslatorAPI.Setup;
@@ -573,6 +595,35 @@ begin
 end;
 
 
+{ A key copied from a web page or a mail often brings a space or a line end with it }
+procedure TTestTranslatorAPI.TestApiKey_SpacesAndLineEndsAreRemoved;
+var
+  Translator: TDeepLTranslator;
+begin
+  Translator:= TDeepLTranslator.Create;
+  try
+    Translator.ApiKey:= '  my-key:fx ' + #13#10;
+    Assert.AreEqual('my-key:fx', Translator.ApiKey, 'Only the key itself may be sent');
+  finally
+    FreeAndNil(Translator);
+  end;
+end;
+
+
+{ DeepL answers 403 to a wrong key, not 401: https://developers.deepl.com/docs/best-practices/error-handling
+  A free key ends with ":fx":                https://developers.deepl.com/docs/getting-started/auth }
+procedure TTestTranslatorAPI.TestHttpErrorText_403_NamesTheApiKey;
+var
+  Msg: string;
+begin
+  Msg:= TDeepLProbe.ErrorText(403, 'Forbidden');
+  Assert.IsTrue(Pos('Check your API key', Msg) > 0, 'The user must be told to check the key: ' + Msg);
+  Assert.IsTrue(Pos(':fx', Msg) > 0, 'The user must be told how a Free key looks: ' + Msg);
+
+  Assert.AreEqual('HTTP error 503: Busy', TDeepLProbe.ErrorText(503, 'Busy'), 'A status without its own message shows the number and the answer');
+end;
+
+
 { INI Translation Tests }
 
 procedure TTestTranslatorAPI.TestTranslateINIFile_SourceNotFound_SetsError;
@@ -593,6 +644,40 @@ begin
   finally
     FreeAndNil(Translator);
   end;
+end;
+
+
+{ Every text of the target has a translation, so nothing is sent to DeepL. The file is read and written again.
+  #$D6 is a capital O with two dots in the ANSI code page 1252, and alone it is not valid UTF-8 }
+procedure TTestTranslatorAPI.TestTranslateINIFile_OldAnsiTarget;
+CONST
+  Umlaut: Char = #$00D6;
+var
+  Translator: TDeepLTranslator;
+  SourceINI, Text: string;
+  Ansi: TEncoding;
+begin
+  SourceINI:= TPath.Combine(FTestFolder, 'English.ini');
+  TFile.WriteAllText(SourceINI, '[Form1]'#13#10'btnOpen=Open'#13#10, TEncoding.UTF8);
+
+  Ansi:= TEncoding.GetEncoding(1252);
+  try
+    TFile.WriteAllBytes(FTargetINI, Ansi.GetBytes('[Form1]'#13#10'btnOpen=' + Umlaut + 'ffnen'#13#10));
+  finally
+    FreeAndNil(Ansi);
+  end;
+
+  Translator:= TDeepLTranslator.Create;
+  try
+    Translator.ApiKey:= 'test-key';
+    Translator.TranslateINIFile(SourceINI, FTargetINI, 'DE', TRUE);
+    Assert.AreEqual('', Translator.LastError);
+  finally
+    FreeAndNil(Translator);
+  end;
+
+  Text:= TFile.ReadAllText(FTargetINI, TEncoding.UTF8);
+  Assert.IsTrue(Pos('btnOpen=' + Umlaut + 'ffnen', Text) > 0, 'The old translation must survive, now as UTF-8');
 end;
 
 

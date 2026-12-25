@@ -7,8 +7,9 @@ object frmTranslSelector: TfrmTranslSelector
   BorderIcons = [biSystemMenu, biMinimize]
   Caption = 'Language/Sprache/Langue/Limba/Idioma/'#35821#35328'/'#1071#1079#1099#1082
   ClientHeight = 367
-  ClientWidth = 357
+  ClientWidth = 377
   Color = clBtnFace
+  Constraints.MinWidth = 393
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
   Font.Height = -15
@@ -27,7 +28,7 @@ object frmTranslSelector: TfrmTranslSelector
     AlignWithMargins = True
     Left = 3
     Top = 3
-    Width = 351
+    Width = 371
     Height = 361
     Align = alClient
     Caption = 'Choose language'
@@ -36,7 +37,7 @@ object frmTranslSelector: TfrmTranslSelector
       AlignWithMargins = True
       Left = 5
       Top = 299
-      Width = 341
+      Width = 361
       Height = 18
       Align = alBottom
       Caption = '@Authors'
@@ -46,7 +47,7 @@ object frmTranslSelector: TfrmTranslSelector
       AlignWithMargins = True
       Left = 5
       Top = 28
-      Width = 341
+      Width = 361
       Height = 265
       Hint = 'Click to load it'
       Margins.Top = 8
@@ -61,14 +62,14 @@ object frmTranslSelector: TfrmTranslSelector
       AlignWithMargins = True
       Left = 5
       Top = 320
-      Width = 341
+      Width = 361
       Height = 36
       Align = alBottom
       BevelOuter = bvNone
       TabOrder = 1
       object btnApplyLang: TButton
         AlignWithMargins = True
-        Left = 249
+        Left = 269
         Top = 3
         Width = 89
         Height = 30
@@ -79,7 +80,7 @@ object frmTranslSelector: TfrmTranslSelector
       end
       object btnRefresh: TButton
         AlignWithMargins = True
-        Left = 158
+        Left = 178
         Top = 4
         Width = 85
         Height = 28
@@ -95,14 +96,14 @@ object frmTranslSelector: TfrmTranslSelector
         AlignWithMargins = True
         Left = 3
         Top = 4
-        Width = 121
+        Width = 169
         Height = 28
         Hint = 
           'Create your own translation or edit an existing translation file' +
           '.'
         Margins.Top = 4
         Margins.Bottom = 4
-        Align = alLeft
+        Align = alClient
         Caption = 'New translation...'
         TabOrder = 2
         OnClick = btnTranslateClick

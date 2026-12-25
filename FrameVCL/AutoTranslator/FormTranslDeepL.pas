@@ -156,7 +156,7 @@ end;
 
 procedure TfrmDeepLSettings.SaveSettings;
 begin
-  DeepL_SetApiKey(edtApiKey.Text);
+  DeepL_SetApiKey(Trim(edtApiKey.Text));
   DeepL_SetUseFreeAPI(chkUseFreeAPI.Checked);
 end;
 

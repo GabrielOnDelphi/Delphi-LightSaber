@@ -73,6 +73,10 @@ TYPE
     function GetTargetFileName: string;
     procedure ApplyOptionsToTranslator;
     procedure ShowIniEditor(const FileName: string);
+  protected
+    class function needsEnglishBaseline(const EnglishFile: string): Boolean; static;
+    class function wrongSourceLanguage(const TargetFile: string): string; static;
+    class function mustAskOverwrite(const TargetFile: string; Overwrite: Boolean): Boolean; static;
   public
     class procedure ShowEditor; overload; static;
     class procedure ShowEditor(const TargetLang: string; AutoTranslate: Boolean); overload; static;
@@ -121,7 +125,7 @@ begin
   lblLiveFormsClick(Self);  { Populate live forms list }
   PopulateLanguageList;
 
-  lblInfo.Caption:= 'Select target language and click Auto or Manual translate';
+  lblInfo.Caption:= 'Choose a language, then click Auto translate or Extract';
   lblInfo.Visible:= TRUE;
 end;
 
@@ -174,6 +178,41 @@ begin
 end;
 
 
+{ TRUE when EnglishFile (full path) is missing and can be made from the live forms.
+  While another language is in use the live forms show that language, and its texts would become the "English" of the program. }
+class function TfrmTranslEditor.needsEnglishBaseline(const EnglishFile: string): Boolean;
+begin
+  Result:= NOT FileExists(EnglishFile)
+       AND SameText(AppData.Translator.CurLanguageName, AppData.Translator.DefaultLang);
+end;
+
+
+{ Without the option "Overwrite existing file" the existing translations stay and only the missing ones are added, so there is nothing to ask }
+class function TfrmTranslEditor.mustAskOverwrite(const TargetFile: string; Overwrite: Boolean): Boolean;
+begin
+  Result:= Overwrite AND FileExists(TargetFile);
+end;
+
+
+{ A translation is made from the texts on screen. Returns the message for the user when these texts are in the wrong language, or '' when they can be used.
+  English is always right. The language in use is right for its own file: the texts that are not translated yet show in English. }
+class function TfrmTranslEditor.wrongSourceLanguage(const TargetFile: string): string;
+VAR
+  InUse, EnglishFile: string;
+begin
+  InUse:= AppData.Translator.CurLanguageName;
+  if SameText(InUse, AppData.Translator.DefaultLang)
+  OR SameText(InUse, ExtractFileName(TargetFile))
+  then EXIT('');
+
+  Result:= 'The program shows the language of ' + InUse + ' now, so ' + ExtractFileName(TargetFile) + ' would be made from these texts and not from English.' + CRLF + CRLF;
+  EnglishFile:= ExtractFilePath(TargetFile) + AppData.Translator.DefaultLang;
+  if FileExists(EnglishFile)
+  then Result:= Result + 'Switch the program to English, then try again.'
+  else Result:= Result + 'The English file is missing, so the program cannot switch to English. Put this file back first: ' + EnglishFile;
+end;
+
+
 procedure TfrmTranslEditor.ShowIniEditor(const FileName: string);
 begin
   TfrmTranslatorIniEditor.ShowEditor(FileName);
@@ -206,8 +245,15 @@ begin
       EXIT;
     end;
 
+  s:= wrongSourceLanguage(TargetFile);
+  if s <> '' then
+    begin
+      MessageWarning(s);
+      EXIT;
+    end;
+
   { Warn if file exists }
-  if FileExists(TargetFile) then
+  if mustAskOverwrite(TargetFile, chkOverwrite.Checked) then
     if NOT MesajYesNo('File already exists: ' + ExtractFileName(TargetFile) + CRLF + 'Overwrite?')
     then EXIT;
 
@@ -225,7 +271,7 @@ begin
     Without English.ini, language switching cannot reset to English before loading the target language,
     which causes leftover foreign text from previous languages. }
   VAR EnglishFile:= AppData.Translator.GetLangFolder + AppData.Translator.DefaultLang;
-  VAR EnglishGenerated:= NOT FileExists(EnglishFile);
+  VAR EnglishGenerated:= needsEnglishBaseline(EnglishFile);
   if EnglishGenerated 
   then AppData.Translator.SaveTranslation(EnglishFile, TRUE);
 
@@ -293,7 +339,15 @@ begin
   if TargetLangCode = '' then
     begin
       MessageWarning('Language "' + TargetLang + '" is not supported by DeepL.' + CRLF +
-                     'Use "Manual translate" for unsupported languages.');
+                     'Use "Extract from live forms" for unsupported languages.');
+      EXIT;
+    end;
+
+  TargetFile:= GetTargetFileName;
+  s:= wrongSourceLanguage(TargetFile);
+  if s <> '' then
+    begin
+      MessageWarning(s);
       EXIT;
     end;
 
@@ -305,8 +359,7 @@ begin
       EXIT;
     end;
 
-  TargetFile:= GetTargetFileName;
-  TargetExists:= FileExists(TargetFile);
+  TargetExists:=FileExists(TargetFile);
 
   { Confirm with user }
   if TargetExists then
@@ -341,7 +394,7 @@ begin
 
     { Also generate the English baseline if it doesn't exist yet }
     VAR EnglishFile:= AppData.Translator.GetLangFolder + AppData.Translator.DefaultLang;
-    if NOT FileExists(EnglishFile) then
+    if needsEnglishBaseline(EnglishFile) then
       AppData.Translator.SaveTranslation(EnglishFile, TRUE);
 
     { Step 2: Translate - only new entries if target exists }

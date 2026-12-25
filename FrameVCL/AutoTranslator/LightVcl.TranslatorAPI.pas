@@ -94,6 +94,8 @@ TYPE
 
   { Base class for all translation API providers }
   TTranslatorAPI = class abstract
+  private
+    procedure setApiKey(const Value: string);
   protected
     FApiKey: string;
     FLastError: string;
@@ -118,7 +120,7 @@ TYPE
     { INI file translation }
     procedure TranslateINIFile(const SourceFile, TargetFile, TargetLang: string; TranslateEmptyOnly: Boolean = FALSE);
 
-    property ApiKey: string read FApiKey write FApiKey;
+    property ApiKey: string read FApiKey write setApiKey;    { Spaces and line ends around a pasted key are removed }
     property LastError: string read FLastError;
     property Timeout: Integer read FTimeout write FTimeout;  { Milliseconds }
     property ProviderName: string read GetProviderName;
@@ -140,6 +142,7 @@ TYPE
     function ParseTranslationResponse(const JSONResponse: string): TArray<string>;
   protected
     function GetProviderName: string; override;
+    class function httpErrorText(StatusCode: Integer; const Content: string): string; static;
   public
     constructor Create; override;
 
@@ -162,7 +165,7 @@ function GetSupportedLanguages: TArray<string>;
 IMPLEMENTATION
 
 USES
-  LightCore, LightCore.IO, LightCore.TextFile;
+  LightCore, LightCore.IO, LightCore.TextFile, LightVcl.Common.Translate;
 
 TYPE
   { Language mapping record }
@@ -252,6 +255,12 @@ begin
 end;
 
 
+procedure TTranslatorAPI.setApiKey(const Value: string);
+begin
+  FApiKey:= Trim(Value);
+end;
+
+
 function TTranslatorAPI.GetLanguageCode(const LanguageName: string): string;
 begin
   Result:= LanguageNameToDeepL(LanguageName);
@@ -308,8 +317,9 @@ begin
     TextsToTranslate:= TList<string>.Create;
     KeysToTranslate:= TList<TPair<string, string>>.Create;
 
-    SourceIni:= TMemIniFile.Create(SourceFile, TEncoding.UTF8);
-    TargetIni:= TMemIniFile.Create(TargetFile, TEncoding.UTF8);
+    SourceIni:= OpenLangFile(SourceFile);
+    TargetIni:= OpenLangFile(TargetFile);
+    TargetIni.Encoding:= TEncoding.UTF8;   { For UpdateFile. The text is already read }
 
     { Collect all texts that need translation }
     SourceIni.ReadSections(Sections);
@@ -412,6 +422,20 @@ begin
 end;
 
 
+{ The message for an answer of DeepL that is not 200.
+  DeepL answers 403 to a wrong key: https://developers.deepl.com/docs/best-practices/error-handling }
+class function TDeepLTranslator.httpErrorText(StatusCode: Integer; const Content: string): string;
+begin
+  case StatusCode of
+    401: Result:= 'Authentication failed. Check your API key.';
+    403: Result:= 'Authorization failed. Check your API key and the Free/Pro choice: a key that ends in ":fx" is a Free key.';
+    429: Result:= 'Too many requests. Rate limit exceeded. Please try again later.';
+    456: Result:= 'Quota exceeded. You have reached your character limit.';
+    else Result:= Format('HTTP error %d: %s', [StatusCode, Content]);
+  end;
+end;
+
+
 { Performs HTTP POST request to DeepL API }
 function TDeepLTranslator.DoHttpPost(const URL: string; const RequestBody: TStringStream): string;
 var
@@ -450,14 +474,9 @@ begin
         EXIT;
       end;
 
-    case Response.StatusCode of
-      200: Result:= Response.ContentAsString;
-      401: FLastError:= 'Authentication failed. Check your API key.';
-      403: FLastError:= 'Access forbidden. Your API key may not have sufficient permissions.';
-      429: FLastError:= 'Too many requests. Rate limit exceeded. Please try again later.';
-      456: FLastError:= 'Quota exceeded. You have reached your character limit.';
-      else FLastError:= Format('HTTP error %d: %s', [Response.StatusCode, Response.ContentAsString]);
-    end;
+    if Response.StatusCode = 200
+    then Result:= Response.ContentAsString
+    else FLastError:= httpErrorText(Response.StatusCode, Response.ContentAsString);
 
   finally
     Response:= nil; { Release interface before destroying client }

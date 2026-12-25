@@ -28,6 +28,7 @@ object MainForm: TMainForm
     Align = alRight
     TabOrder = 0
     object lblCurLang: TLabel
+      Tag = 128
       AlignWithMargins = True
       Left = 4
       Top = 4

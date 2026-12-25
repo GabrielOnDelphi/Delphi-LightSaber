@@ -16,6 +16,7 @@ uses
   System.IniFiles,
   Vcl.Forms,
   Vcl.StdCtrls,
+  Vcl.ExtCtrls,
   LightCore.AppData,
   LightVcl.Common.Translate;
 
@@ -110,6 +111,16 @@ type
     [Test]
     procedure TestLoadTranslation_ControlInsideFrame;
 
+    { The section [Texts] }
+    [Test]
+    procedure TestTexts_TitleControlAndList;
+    [Test]
+    procedure TestTexts_NextLanguageWithoutText_BackToEnglish;
+    [Test]
+    procedure TestTexts_TitleWithFileName_StaysAsItIs;
+    [Test]
+    procedure TestTexts_Trs_EqualSignSpacesAndEnter;
+
     [Test]
     procedure TestSaveTranslation_ControlInsideFrame;
 
@@ -121,7 +132,29 @@ type
     procedure TestSaveTranslation_OverwriteTrue;
 
     [Test]
+    procedure TestSaveTranslation_OverwriteTrue_KeepsTexts;
+
+    [Test]
     procedure TestSaveTranslation_CreatesLangFolder;
+
+    [Test]
+    procedure TestSaveTranslation_OverwriteFalse_KeepsTranslations;
+
+    [Test]
+    procedure TestSaveTranslation_OverwriteFalse_AnsiFileBecomesUtf8;
+
+    { Encoding of the language file }
+    [Test]
+    procedure TestLoadTranslation_Utf8WithoutBom;
+
+    [Test]
+    procedure TestLoadTranslation_AnsiFile;
+
+    [Test]
+    procedure TestLoadTranslation_OtherEncodings;
+
+    [Test]
+    procedure TestSaveTranslation_OverwriteFalse_Utf16AndEmptyFile;
 
     { LoadDefaultTranslation Tests }
     [Test]
@@ -582,6 +615,123 @@ begin
 end;
 
 
+{ Writes a language file that has only the section [Texts]. Lines: 'key=translation' }
+procedure writeTexts(CONST FileName: string; CONST Lines: array of string);
+begin
+  TFile.WriteAllText(FileName, '[Texts]'+ sLineBreak+ string.Join(sLineBreak, Lines), TEncoding.UTF8);
+end;
+
+
+{ A button inside a panel, both made by code and without a name, and a drop-down list with the second line selected }
+procedure addCodeControls(Form: TForm; OUT Button: TButton; OUT Combo: TComboBox);
+begin
+  VAR Panel:= TPanel.Create(Form);
+  Panel.Parent:= Form;
+  Button:= TButton.Create(Panel);
+  Button.Parent := Panel;
+  Button.Caption:= 'Apply';
+
+  Combo:= TComboBox.Create(Form);
+  Combo.Parent:= Form;
+  Combo.Style := csDropDownList;
+  Combo.Items.Add('Snow');
+  Combo.Items.Add('Rain');
+  Combo.ItemIndex:= 1;
+end;
+
+
+procedure TTestTranslator.TestTexts_TitleControlAndList;
+var
+  Trans: TTranslator;
+  Button: TButton;
+  Combo: TComboBox;
+begin
+  addCodeControls(FTestForm, Button, Combo);
+  FTestForm.Caption:= 'Settings';
+  writeTexts(FTestLangFolder + 'TestLang.ini', ['Settings=Einstellungen', 'Apply=Anwenden', 'Snow=Schnee', 'Rain=Regen']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Trans.LoadTranslation(FTestForm);
+    Assert.AreEqual('Einstellungen', FTestForm.Caption, 'The window title');
+    Assert.AreEqual('Anwenden', Button.Caption, 'A button that code made inside a panel');
+    Assert.AreEqual('Schnee', Combo.Items[0]);
+    Assert.AreEqual('Regen',  Combo.Items[1]);
+    Assert.AreEqual(1, Combo.ItemIndex, 'The selected line must stay selected');
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+procedure TTestTranslator.TestTexts_NextLanguageWithoutText_BackToEnglish;
+var
+  Trans: TTranslator;
+  Button: TButton;
+  Combo: TComboBox;
+begin
+  addCodeControls(FTestForm, Button, Combo);
+  FTestForm.Caption:= 'Settings';
+  writeTexts(FTestLangFolder + 'TestLang.ini', ['Settings=Einstellungen', 'Apply=Anwenden', 'Rain=Regen']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Trans.LoadTranslation(FTestForm);
+    Assert.AreEqual('Einstellungen', FTestForm.Caption, 'Setup: the form must be translated');
+
+    writeTexts(FTestLangFolder + 'TestLang2.ini', ['Apply=Toepassen']);
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang2.ini';
+    Trans.LoadTranslation(FTestForm);
+    Assert.AreEqual('Settings',  FTestForm.Caption, 'No translation in the new language: English');
+    Assert.AreEqual('Rain',      Combo.Items[1]);
+    Assert.AreEqual('Toepassen', Button.Caption, 'From one language to the next one');
+  FINALLY
+    FreeAndNil(Trans);
+    TFile.Delete(FTestLangFolder + 'TestLang2.ini');     { Made by this test }
+  END;
+end;
+
+
+procedure TTestTranslator.TestTexts_TitleWithFileName_StaysAsItIs;
+var
+  Trans: TTranslator;
+begin
+  FTestForm.Caption:= 'Settings of Rain.jpg';
+  writeTexts(FTestLangFolder + 'TestLang.ini', ['Settings=Einstellungen', 'Rain=Regen']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Trans.LoadTranslation(FTestForm);
+    Assert.AreEqual('Settings of Rain.jpg', FTestForm.Caption);
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+procedure TTestTranslator.TestTexts_Trs_EqualSignSpacesAndEnter;
+var
+  Trans: TTranslator;
+begin
+  writeTexts(FTestLangFolder + 'TestLang.ini', ['0 ~ off=0 = aus', 'files=Dateien', 'One CRLF two=Eins CRLF zwei']);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Trans.LoadTranslation(FTestForm);
+    Assert.AreEqual('0 = aus',  Trans.Text('0 = off'));
+    Assert.AreEqual(' Dateien', Trans.Text(' files'), 'The space before the text must stay');
+    Assert.AreEqual('Eins'#13#10'zwei', Trans.Text('One'#13#10'two').Replace(' ', ''));
+    Assert.AreEqual('Unknown text', Trans.Text('Unknown text'));
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
 procedure TTestTranslator.TestSaveTranslation_ControlInsideFrame;
 var
   Trans: TTranslator;
@@ -661,6 +811,45 @@ begin
 end;
 
 
+{ Nobody can make the section [Texts] again from the forms: it is written by hand }
+procedure TTestTranslator.TestSaveTranslation_OverwriteTrue_KeepsTexts;
+var
+  Trans: TTranslator;
+  Lines: TStringList;
+begin
+  VAR TestFile:= FTestLangFolder + 'TestLang.ini';
+  TFile.WriteAllText(TestFile,
+    '[TestForm]'+                  sLineBreak+
+    'lblTest.Hint=Old Hint'+       sLineBreak+
+    '[OldForm]'+                   sLineBreak+
+    'lblOld.Hint=Old'+             sLineBreak+
+    '[Texts]'+                     sLineBreak+
+    'Apply=Anwenden'+              sLineBreak+
+    'Size~=Gr'#$00F6#$00DF'e = '#$0416, TEncoding.UTF8);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  Lines:= TStringList.Create;
+  TRY
+    Trans.SaveTranslation(TestFile, TRUE);
+
+    VAR Ini:= TMemIniFile.Create(TestFile);
+    TRY
+      Ini.ReadSectionValues('Texts', Lines);
+      Assert.AreEqual(2, Lines.Count, 'Lines in the section [Texts]');
+      Assert.AreEqual('Apply=Anwenden', Lines[0]);
+      Assert.AreEqual('Size~=Gr'#$00F6#$00DF'e = '#$0416, Lines[1]);
+      Assert.AreEqual('Original Hint', Ini.ReadString('TestForm', 'lblTest.Hint', ''), 'The sections of the forms are still made new');
+      Assert.IsFalse(Ini.SectionExists('OldForm'), 'The section of a form that is gone is still removed');
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+  FINALLY
+    FreeAndNil(Lines);
+    FreeAndNil(Trans);
+  END;
+end;
+
+
 procedure TTestTranslator.TestSaveTranslation_CreatesLangFolder;
 var
   Trans: TTranslator;
@@ -685,6 +874,255 @@ begin
 
     // Cleanup
     DeleteFile(TestFile);
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+{ Overwrite = FALSE adds the missing texts to the file. The work of the translator must survive. }
+procedure TTestTranslator.TestSaveTranslation_OverwriteFalse_KeepsTranslations;
+var
+  Trans: TTranslator;
+  Button: TButton;
+  Edit: TLabeledEdit;
+begin
+  Button:= TButton.Create(FTestForm);          { A control that is newer than the language file }
+  Button.Parent := FTestForm;
+  Button.Name   := 'btnNew';
+  Button.Caption:= 'New Caption';
+
+  Edit:= TLabeledEdit.Create(FTestForm);       { A control whose line in the file has no text }
+  Edit.Parent:= FTestForm;
+  Edit.Name  := 'edtEmpty';
+  Edit.Hint  := 'Edit Hint';
+
+  VAR TestFile:= FTestLangFolder + 'TestLang.ini';
+  TFile.WriteAllText(TestFile,
+    '[Authors]'+                    sLineBreak+
+    'Name=Old Author'+              sLineBreak+
+    '[TestForm]'+                   sLineBreak+
+    'lblTest.Hint=Translated Hint'+ sLineBreak+
+    'edtEmpty.Hint='+               sLineBreak+
+    '[Texts]'+                      sLineBreak+
+    'Apply=Anwenden', TEncoding.UTF8);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.Authors:= '';
+    Trans.SaveTranslation(TestFile, FALSE);
+
+    VAR Ini:= TMemIniFile.Create(TestFile);
+    TRY
+      Assert.AreEqual('Translated Hint', Ini.ReadString('TestForm', 'lblTest.Hint', ''),   'An existing translation must not be replaced by the text of the form');
+      Assert.AreEqual('New Caption',     Ini.ReadString('TestForm', 'btnNew.Caption', ''), 'A missing text must be added');
+      Assert.AreEqual('Edit Hint',       Ini.ReadString('TestForm', 'edtEmpty.Hint', ''),  'A line without a text must be filled');
+      Assert.AreEqual('Old Author',      Ini.ReadString('Authors', 'Name', ''),            'An empty Authors must not remove the author of the existing translation');
+      Assert.AreEqual('Anwenden',        Ini.ReadString('Texts', 'Apply', ''),             'The section [Texts] must stay');
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+
+    { A second translator adds his name }
+    Trans.Authors:= 'Old Author, New Author';
+    Trans.SaveTranslation(TestFile, FALSE);
+    Ini:= TMemIniFile.Create(TestFile);
+    TRY
+      Assert.AreEqual('Old Author, New Author', Ini.ReadString('Authors', 'Name', ''),          'A name that was entered must be written');
+      Assert.AreEqual('Translated Hint',        Ini.ReadString('TestForm', 'lblTest.Hint', ''), 'The translation must stay also in the second save');
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+
+    { The next save with Overwrite = TRUE replaces everything again }
+    Trans.SaveTranslation(TestFile, TRUE);
+    Ini:= TMemIniFile.Create(TestFile);
+    TRY
+      Assert.AreEqual('Original Hint', Ini.ReadString('TestForm', 'lblTest.Hint', ''), 'Overwrite = TRUE writes the text of the form');
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+{ Writes a language file with the given encoding and no BOM }
+procedure writeWithoutBom(CONST FileName, LabelHint: string; Encoding: TEncoding);
+begin
+  TFile.WriteAllBytes(FileName, Encoding.GetBytes(
+    '[Authors]'+                sLineBreak+
+    'Name=TestAuthor'+          sLineBreak+
+    '[TestForm]'+               sLineBreak+
+    'lblTest.Hint='+ LabelHint+ sLineBreak+
+    '[Texts]'+                  sLineBreak+
+    'Settings='+ LabelHint));
+end;
+
+
+{ An old ANSI file gets new lines. The file must not hold two encodings: the old lines are converted too. }
+procedure TTestTranslator.TestSaveTranslation_OverwriteFalse_AnsiFileBecomesUtf8;
+CONST
+  AnsiHint = 'Espa'#$00F1'ol';        { n with tilde }
+  NewText  = #$0416#$4F60;            { A Cyrillic and a Chinese letter: no ANSI code page of Windows has both }
+var
+  Trans: TTranslator;
+  Button: TButton;
+  Bytes: TBytes;
+  FileText: string;
+begin
+  Assert.AreEqual(AnsiHint, TEncoding.ANSI.GetString(TEncoding.ANSI.GetBytes(AnsiHint)), 'Precondition: the ANSI code page of this PC has the letter');
+  VAR TestFile:= FTestLangFolder + 'TestLang.ini';
+  writeWithoutBom(TestFile, AnsiHint, TEncoding.ANSI);
+
+  Button:= TButton.Create(FTestForm);
+  Button.Parent := FTestForm;
+  Button.Name   := 'btnNew';
+  Button.Caption:= NewText;
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.SaveTranslation(TestFile, FALSE);
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+
+  Bytes:= TFile.ReadAllBytes(TestFile);
+  Assert.IsTrue((Length(Bytes) > 3) AND (Bytes[0] = $EF) AND (Bytes[1] = $BB) AND (Bytes[2] = $BF), 'The file must start with the BOM of UTF-8');
+  FileText:= TEncoding.UTF8.GetString(Bytes, 3, Length(Bytes) - 3);      { Raises when one line is still ANSI }
+  Assert.IsTrue(Pos('lblTest.Hint='  + AnsiHint, FileText) > 0, 'The old translation must be converted to UTF-8');
+  Assert.IsTrue(Pos('btnNew.Caption='+ NewText,  FileText) > 0, 'The new text must be in the file');
+end;
+
+
+procedure TTestTranslator.TestLoadTranslation_Utf8WithoutBom;
+CONST
+  Hint = 'Gr'#$00F6#$00DF'e '#$0416#$4F60;      { Letters of two, two, two and three bytes in UTF-8 }
+var
+  Trans: TTranslator;
+begin
+  writeWithoutBom(FTestLangFolder + 'TestLang.ini', Hint, TEncoding.UTF8);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';     { Loads all live forms }
+    Assert.AreEqual(Hint, FTestLabel.Hint, 'LoadTranslation for all forms');
+    Assert.AreEqual(Hint, Trans.Text('Settings'), 'The section [Texts]');
+
+    FTestLabel.Hint:= 'Original Hint';
+    Trans.LoadTranslation(FTestForm);
+    Assert.AreEqual(Hint, FTestLabel.Hint, 'LoadTranslation for one form');
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+procedure TTestTranslator.TestLoadTranslation_AnsiFile;
+CONST
+  Hint = 'Espa'#$00F1'ol';
+var
+  Trans: TTranslator;
+begin
+  Assert.AreEqual(Hint, TEncoding.ANSI.GetString(TEncoding.ANSI.GetBytes(Hint)), 'Precondition: the ANSI code page of this PC has the letter');
+  writeWithoutBom(FTestLangFolder + 'TestLang.ini', Hint, TEncoding.ANSI);
+
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    Trans.CurLanguage:= FTestLangFolder + 'TestLang.ini';
+    Assert.AreEqual(Hint, FTestLabel.Hint, 'LoadTranslation for all forms');
+
+    FTestLabel.Hint:= 'Original Hint';
+    Trans.LoadTranslation(FTestForm);
+    Assert.AreEqual(Hint, FTestLabel.Hint, 'LoadTranslation for one form');
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+{ The same with the BOM of the encoding at the start }
+procedure writeWithBom(CONST FileName, LabelHint: string; Encoding: TEncoding);
+begin
+  writeWithoutBom(FileName, LabelHint, Encoding);
+  TFile.WriteAllBytes(FileName, Encoding.GetPreamble + TFile.ReadAllBytes(FileName));
+end;
+
+
+{ The files that must load as TMemIniFile loads them by itself }
+procedure TTestTranslator.TestLoadTranslation_OtherEncodings;
+CONST
+  Ascii = 'Settings page';
+  Hint  = 'Gr'#$00F6#$00DF'e '#$0416#$4F60;
+var
+  Trans: TTranslator;
+  TestFile: string;
+begin
+  TestFile:= FTestLangFolder + 'TestLang.ini';
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    writeWithoutBom(TestFile, Ascii, TEncoding.ASCII);
+    Trans.CurLanguage:= TestFile;
+    Assert.AreEqual(Ascii, FTestLabel.Hint, 'Plain ASCII');
+
+    writeWithBom(TestFile, Hint, TEncoding.UTF8);
+    Trans.CurLanguage:= TestFile;
+    Assert.AreEqual(Hint, FTestLabel.Hint, 'UTF-8 with a BOM');
+
+    FTestLabel.Hint:= 'Original Hint';
+    writeWithBom(TestFile, Hint, TEncoding.Unicode);
+    Trans.CurLanguage:= TestFile;
+    Assert.AreEqual(Hint, FTestLabel.Hint, 'UTF-16, low byte first');
+
+    FTestLabel.Hint:= 'Original Hint';
+    writeWithBom(TestFile, Hint, TEncoding.BigEndianUnicode);
+    Trans.CurLanguage:= TestFile;
+    Assert.AreEqual(Hint, FTestLabel.Hint, 'UTF-16, high byte first');
+
+    FTestLabel.Hint:= 'Original Hint';
+    TFile.WriteAllBytes(TestFile, NIL);
+    Trans.CurLanguage:= TestFile;
+    Assert.AreEqual('Original Hint', FTestLabel.Hint, 'An empty file changes nothing');
+
+    TFile.WriteAllBytes(TestFile, TEncoding.UTF8.GetPreamble);
+    Trans.CurLanguage:= TestFile;
+    Assert.AreEqual('Original Hint', FTestLabel.Hint, 'A file with only a BOM changes nothing');
+  FINALLY
+    FreeAndNil(Trans);
+  END;
+end;
+
+
+{ The file that comes out has one encoding: UTF-8 with a BOM }
+procedure TTestTranslator.TestSaveTranslation_OverwriteFalse_Utf16AndEmptyFile;
+CONST
+  Hint = 'Gr'#$00F6#$00DF'e '#$0416#$4F60;
+var
+  Trans: TTranslator;
+  TestFile, FileText: string;
+
+  function readUtf8: string;
+  var Bytes: TBytes;
+  begin
+    Bytes:= TFile.ReadAllBytes(TestFile);
+    Assert.IsTrue((Length(Bytes) > 3) AND (Bytes[0] = $EF) AND (Bytes[1] = $BB) AND (Bytes[2] = $BF), 'The file must start with the BOM of UTF-8');
+    Result:= TEncoding.UTF8.GetString(Bytes, 3, Length(Bytes) - 3);
+  end;
+
+begin
+  TestFile:= FTestLangFolder + 'TestLang.ini';
+  Trans:= TTranslator.Create(AppDataCore);
+  TRY
+    writeWithBom(TestFile, Hint, TEncoding.Unicode);
+    Trans.SaveTranslation(TestFile, FALSE);
+    FileText:= readUtf8;
+    Assert.IsTrue(Pos('lblTest.Hint='+ Hint, FileText) > 0, 'The translation of the UTF-16 file must stay: '+ FileText);
+
+    TFile.WriteAllBytes(TestFile, NIL);
+    Trans.SaveTranslation(TestFile, FALSE);
+    FileText:= readUtf8;
+    Assert.IsTrue(Pos('lblTest.Hint=Original Hint', FileText) > 0, 'An empty file gets the text of the form: '+ FileText);
   FINALLY
     FreeAndNil(Trans);
   END;

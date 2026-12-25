@@ -131,11 +131,11 @@ object frmTranslEditor: TfrmTranslEditor
       Width = 348
       Height = 30
       Hint = 
-        'Start a new translatio file and save all GUI strings to that fil' +
-        'e.'#13#10'You can rename the file if you want, but keep the INI extens' +
+        'Start a new translation file and save all GUI strings to that fi' +
+        'le.'#13#10'You can rename the file if you want, but keep the INI extens' +
         'ion.'
       Align = alBottom
-      Caption = 'Extact from live forms'
+      Caption = 'Extract from live forms'
       TabOrder = 3
       OnClick = btnManualTranslateClick
     end
@@ -155,7 +155,7 @@ object frmTranslEditor: TfrmTranslEditor
       Width = 93
       Height = 50
       Hint = 'Load an existing translation file for editing'
-      Caption = 'Load exiting translation...'
+      Caption = 'Load existing translation...'
       TabOrder = 0
       WordWrap = True
       OnClick = btnLoadTranslationClick
@@ -181,8 +181,8 @@ object frmTranslEditor: TfrmTranslEditor
       Width = 193
       Height = 19
       Hint = 
-        'Checked: Overwrite existing file.'#13#10'Unchecked: The text is append' +
-        'ed to the existing file.'
+        'Checked: Make the file new. Only its section [Texts] stays.'#13#10 +
+        'Unchecked: The text is appended to the existing file.'
       Caption = 'Overwrite existing file'
       Checked = True
       State = cbChecked

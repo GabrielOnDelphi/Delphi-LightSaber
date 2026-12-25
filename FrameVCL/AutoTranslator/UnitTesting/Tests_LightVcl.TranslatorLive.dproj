@@ -53,7 +53,7 @@
         <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
         <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
         <DCC_Define>TESTINSIGHT_;$(DCC_Define)</DCC_Define>
-        <DCC_DcuOutput>$(Platform)_$(Config)</DCC_DcuOutput>
+        <DCC_DcuOutput>$(Platform)_$(Config)\Tests_LightVcl.TranslatorLive</DCC_DcuOutput>
         <DCC_ExeOutput>.\</DCC_ExeOutput>
         <DCC_UnitSearchPath>..\;..\..\;..\..\..\;..\..\..\External;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     </PropertyGroup>

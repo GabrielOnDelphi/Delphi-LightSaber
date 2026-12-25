@@ -118,7 +118,7 @@ Then:
 
 ```pascal
 // Show language selector dialog
-TfrmTranslSelector.ShowSelector;
+TfrmTranslSelector.ShowAsModal;
 
 // Or set language directly in code
 Translator.CurLanguage := 'c:\App\Lang\German.ini';

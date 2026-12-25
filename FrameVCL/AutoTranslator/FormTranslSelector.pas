@@ -10,7 +10,7 @@ UNIT FormTranslSelector;
    Works with LightVcl.Translate.pas translation engine.
 
    USAGE:
-     Call TfrmTranslSelector.ShowSelector to display the language selection dialog.
+     Call TfrmTranslSelector.ShowAsModal to display the language selection dialog.
      The TTranslator instance must be created before calling this.
 
    FEATURES:
@@ -59,6 +59,8 @@ TYPE
     function GetSelectedFileName: string;
     function GetSelectedFilePath: string;
     procedure ApplyLanguage;
+  protected
+    function populateFrom(const Folder: string): Boolean;
   public
     function IsEnglish: Boolean;
     function PopulateLanguageFiles: Boolean;
@@ -71,7 +73,7 @@ TYPE
 IMPLEMENTATION {$R *.dfm}
 
 USES
-  LightCore, LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.Dialogs, LightCore.IO, LightVcl.Common.IO, FormTranslEditor;
+  LightCore, LightCore.AppData, LightCore.LogTypes, LightVcl.Visual.AppData, LightVcl.Common.Dialogs, LightCore.IO, LightVcl.Common.IO, FormTranslEditor;
 
 
 { Shows the language selector form as a modal dialog }
@@ -144,9 +146,7 @@ begin
         END;
         lblAuthors.Caption:= 'Translated by: ' + AppData.Translator.Authors;
         lblAuthors.Visible:= TRUE;
-      end
-    else
-      MessageWarning('Cannot load language file!');
+      end;
 end;
 
 
@@ -197,17 +197,31 @@ end;
   Pre-selects the previously used language if available, otherwise selects the first one.
   Returns False if no language files were found. }
 function TfrmTranslSelector.PopulateLanguageFiles: Boolean;
+begin
+  Result:= populateFrom(AppData.Translator.GetLangFolder);
+end;
+
+
+{ laNever: FormActivate comes here at each activation of this window. A log window that pops up would take the focus every time. }
+function TfrmTranslSelector.populateFrom(const Folder: string): Boolean;
 var
   iLastLang: Integer;
   Files: TStringList;
 begin
   ListBox.Clear;
 
+  { The Lang folder is missing until the first translation is saved, and ListFilesOf raises on a missing folder }
+  if NOT DirectoryExists(Folder) then
+    begin
+      AppData.LogWarn('No language files detected in ' + Folder, laNever);
+      EXIT(FALSE);
+    end;
+
   { Read all .ini files in Lang folder }
-  Files:= ListFilesOf(AppData.Translator.GetLangFolder, '*.ini', True, FALSE);
+  Files:= ListFilesOf(Folder, '*.ini', True, FALSE);
   try
     if Files.Count = 0
-    then AppData.LogWarn('No language files detected in ' + AppData.Translator.GetLangFolder);
+    then AppData.LogWarn('No language files detected in ' + Folder, laNever);
 
     { Remove path & extension, then populate the list box }
     for var s in Files do

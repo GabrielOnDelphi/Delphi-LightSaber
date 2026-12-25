@@ -12,6 +12,7 @@ object frmTranslatorIniEditor: TfrmTranslatorIniEditor
   Font.Style = []
   ShowHint = True
   OnClose = FormClose
+  OnDestroy = FormDestroy
   TextHeight = 18
   object Splitter: TSplitter
     Left = 384
