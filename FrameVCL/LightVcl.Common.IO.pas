@@ -135,7 +135,7 @@ end;
     - SilentOverwrite=True: copies all contents to ToFolder and deletes FromFolder.
       If some files could not be copied, FromFolder is KEPT and an error dialog is shown.
       If the copy would lie inside FromFolder (see LightCore.IO.MoveFolder), nothing is copied or deleted and an error dialog is shown.
-    - SilentOverwrite=False: prompts user to confirm deletion of ToFolder before moving. See ReplaceFolder.
+    - SilentOverwrite=False: prompts user to confirm deletion of ToFolder before moving. See LightCore.IO.ReplaceFolder.
       If one folder lies inside the other one, the folders are on different drives, or ToFolder must not be deleted, there is no question, only an error dialog.
   Example: MoveFolderMsg('c:\Documents', 'C:\Backups', True) }
 procedure MoveFolderMsg(CONST FromFolder, ToFolder: String; SilentOverwrite: Boolean);
