@@ -74,7 +74,7 @@ UNIT LightVcl.Common.ExecuteShell;
 INTERFACE
 
 USES
-    WinApi.Windows, Winapi.ShellAPI, Winapi.ShlObj, System.SysUtils, VCL.Forms;
+    WinApi.Windows, Winapi.ShellAPI, Winapi.ShlObj, System.SysUtils;
 
 
 { ShellExecute wrappers }
