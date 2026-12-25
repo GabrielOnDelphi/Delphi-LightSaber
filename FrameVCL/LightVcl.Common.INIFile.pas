@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.IniFile;
 
 {=============================================================================================================
-   2026.08.11
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Same as LightCore.INIFile but adds support for forms to save themselves to disk.
@@ -105,6 +105,7 @@ TYPE
     procedure writeCtrlPos (Ctrl: TControl);
     procedure writeSplitter(Comp: TComponent);
     procedure readSplitter (Comp: TComponent);
+    function  monitorPPI   (CONST Bounds: TRect): Integer; virtual;           { The scale of the monitor that holds most of Bounds, or of the nearest one. A test overrides it, to simulate a second monitor }
   public
     ShowPositionWarn: Boolean;
 
@@ -136,7 +137,7 @@ TYPE
 IMPLEMENTATION
 
 USES
-   Winapi.Windows, LightCore.IO, LightCore.TextFile, LightCore;
+   Winapi.Windows, LightCore.IO, LightCore.TextFile, LightCore, LightVcl.Common.CenterControl;
 
 
 {-----------------------------------------------------------------------------------------------------------------------
@@ -236,6 +237,7 @@ end;
 
    DPI normalisation: positions/sizes are stored as 96-DPI canonical pixels so the same INI is portable
    across machines with different scale factors AND between non-DPI-aware and PerMonitorV2 builds.
+   For a form, the key PPI holds the scale the numbers were converted from. The position needs it, see formPosition in ReadCtrlPos.
 -----------------------------------------------------------------------------------------------------------------------}
 procedure TIniFileApp.WriteCtrlPos(Ctrl: TControl);
 VAR
@@ -294,6 +296,7 @@ begin
       WriteInteger(Ctrl.Name, 'Left',   Canonical(Ctrl.Left));
       WriteInteger(Ctrl.Name, 'Width',  Canonical(Ctrl.Width));
       WriteInteger(Ctrl.Name, 'Height', Canonical(Ctrl.Height));
+      WriteInteger(Ctrl.Name, 'PPI',    Ctrl.CurrentPPI);
     end
   else
     begin
@@ -315,6 +318,7 @@ end;
 procedure TIniFileApp.ReadCtrlPos(Ctrl: TControl);
 VAR
   IsNonResizable: Boolean;
+  FormPos: TPoint;
 
   { Reverse of Canonical: scale a 96-DPI INI value up to the current DPI for use on the control. }
   function FromCanonical(Value: Integer): Integer;
@@ -331,6 +335,34 @@ VAR
     Result:= FromCanonical(ReadInteger(Section, Key, MulDiv(Default, 96, Ctrl.CurrentPPI)));
   end;
 
+  { The saved position of the form, in screen pixels.
+    The new form is still on the main monitor, so CurrentPPI is the scale of the main monitor. A form that was closed on a monitor with another scale needs the scale of THAT monitor (the key PPI): with the wrong one, Left 1920 at 100 % becomes 2880 at 150 %.
+    The key counts only when the monitor at that place still has the saved scale. Otherwise (no key, another scale, another PC, a build that is not DPI-aware) the position follows CurrentPPI. }
+  function formPosition: TPoint;
+  VAR
+    SavedPPI: Integer;
+    Bounds: TRect;
+  begin
+    Result.X:= ReadInteger(Ctrl.Name, 'Left', 0);
+    Result.Y:= ReadInteger(Ctrl.Name, 'Top',  0);
+
+    SavedPPI:= ReadInteger(Ctrl.Name, 'PPI', 0);
+    if (SavedPPI > 0)
+    AND (SavedPPI <> Ctrl.CurrentPPI)
+    AND (Ctrl.Parent = NIL) then                 { The position of an embedded form is not a place on the screen }
+      begin
+        Bounds.Left  := MulDiv(Result.X, SavedPPI, 96);
+        Bounds.Top   := MulDiv(Result.Y, SavedPPI, 96);
+        Bounds.Width := MulDiv(ReadInteger(Ctrl.Name, 'Width',  MulDiv(Ctrl.Width,  96, Ctrl.CurrentPPI)), SavedPPI, 96);
+        Bounds.Height:= MulDiv(ReadInteger(Ctrl.Name, 'Height', MulDiv(Ctrl.Height, 96, Ctrl.CurrentPPI)), SavedPPI, 96);
+        if monitorPPI(Bounds) = SavedPPI
+        then EXIT(Bounds.TopLeft);
+      end;
+
+    Result.X:= FromCanonical(Result.X);
+    Result.Y:= FromCanonical(Result.Y);
+  end;
+
 begin
   Assert(Ctrl <> NIL, 'TIniFileApp.ReadCtrlPos: Ctrl is nil');
 
@@ -339,6 +371,7 @@ begin
       { Don't read the size of a form that is not resizable - keep its design-time size. }
       IsNonResizable:=
            (TForm(Ctrl).BorderStyle = bsNone)
+        OR (TForm(Ctrl).BorderStyle = bsSingle)
         OR (TForm(Ctrl).BorderStyle = bsDialog)
         OR (TForm(Ctrl).BorderStyle = bsToolWindow);
 
@@ -346,8 +379,8 @@ begin
       if ValueExists(Ctrl.Name, 'Top')
 	  AND ValueExists(Ctrl.Name, 'Left') then
         begin
-          Ctrl.Top := FromCanonical(ReadInteger(Ctrl.Name, 'Top',  0));  { For "normal" controls default values are ignored because of ValueExists, therefore the current window 'physical' width/height are used }
-          Ctrl.Left:= FromCanonical(ReadInteger(Ctrl.Name, 'Left', 0));
+          FormPos:= formPosition;
+          Ctrl.SetBounds(FormPos.X, FormPos.Y, Ctrl.Width, Ctrl.Height);     { One move. When the form lands on a monitor with another scale, CurrentPPI is the scale of that monitor from here on, and the size below uses it }
         end
       else
         begin
@@ -374,6 +407,12 @@ begin
       //AND ValueExists(Ctrl.Name, 'Height')
       then Ctrl.Height:= ReadCanonical(Ctrl.Name, 'Height', Ctrl.Height);   { ReadCanonical (not FromCanonical(ReadInteger)) - the default is in CURRENT DPI and must be pre-canonicalised, otherwise a missing key on a HiDPI display inflates the height by CurrentPPI/96 }
 
+      { A change of monitor above makes Windows send WM_DPICHANGED, and TCustomForm.WMDpiChanged then takes the bounds that Windows proposes }
+      if ValueExists(Ctrl.Name, 'PPI')
+      AND ValueExists(Ctrl.Name, 'Top') AND ValueExists(Ctrl.Name, 'Left')
+      AND ((Ctrl.Left <> FormPos.X) OR (Ctrl.Top <> FormPos.Y))
+      then Ctrl.SetBounds(FormPos.X, FormPos.Y, Ctrl.Width, Ctrl.Height);
+
       { Validate form position setting }
       if ShowPositionWarn
       AND (TForm(Ctrl).Position <> poDesigned)
@@ -395,6 +434,12 @@ begin
       Ctrl.Width := ReadCanonical(Ctrl.Owner.Name, Ctrl.Name + '.Width',  Ctrl.Width);
       Ctrl.Height:= ReadCanonical(Ctrl.Owner.Name, Ctrl.Name + '.Height', Ctrl.Height);
     end;
+end;
+
+
+function TIniFileApp.monitorPPI(CONST Bounds: TRect): Integer;
+begin
+  Result:= Screen.MonitorFromRect(Bounds, mdNearest).PixelsPerInch;
 end;
 
 
@@ -549,7 +594,9 @@ end;
    Returns True if the control type is supported and was read.
 -----------------------------------------------------------------------------------------------------------------------}
 function TIniFileApp.ReadComp(Comp: TComponent): Boolean;
-VAR s: string;
+VAR
+  s: string;
+  Index: Integer;
 begin
   if Comp.Name = ''
   then raise Exception.Create('TIniFileApp.ReadComp: The control has no name! Class: ' + Comp.ClassName);
@@ -594,7 +641,7 @@ begin
            Reason: A random radiobtn might be clicked when the user navigates with Tab  }
           if TRadioButton(Comp).TabStop 
           AND NOT TRadioButton(Comp).Checked  // Delphi will force TabStop to true if the control is checked
-          then raise Exception.Create('TabStop should not be true for ' + Comp.Name + ' on ' + TRadioButton(Comp).Parent.Parent.Name);
+          then raise Exception.Create('TabStop should not be true for ' + Comp.Name + ' on ' + Comp.Owner.Name);
           TRadioButton(Comp).Checked:= ReadBool(Comp.Owner.Name, Comp.Name, FALSE);
         end
 
@@ -628,8 +675,13 @@ begin
 
       { Page controls }
       else 
-	  if Comp.InheritsFrom(TPageControl)
-      then TPageControl(Comp).ActivePageIndex:= ReadInteger(Comp.Owner.Name, Comp.Name, 0)
+	  if Comp.InheritsFrom(TPageControl) then
+        begin
+          Index:= ReadInteger(Comp.Owner.Name, Comp.Name, 0);
+          { An INI file of an older version can hold the index of a tab that no longer exists. ActivePageIndex would then show no page at all, so the page set in the DFM stays. -1 is valid: no page was active }
+          if Index < TPageControl(Comp).PageCount
+          then TPageControl(Comp).ActivePageIndex:= Index;
+        end
 
       { Hot keys }
       else 
@@ -641,14 +693,22 @@ begin
 	  if Comp.InheritsFrom(TFilterComboBox) 
 	  then
         begin
-          TFilterComboBox(Comp).ItemIndex:= ReadInteger(Comp.Owner.Name, Comp.Name, 0);  // the ItemIndex is changed but the FileList is not informed about the change...
+          Index:= ReadInteger(Comp.Owner.Name, Comp.Name, 0);
+          if Index < TFilterComboBox(Comp).Items.Count     { See TCustomComboBox below }
+          then TFilterComboBox(Comp).ItemIndex:= Index;    // the ItemIndex is changed but the FileList is not informed about the change...
           if TFilterComboBox(Comp).FileList <> NIL
           then TFilterComboBox(Comp).FileList.Mask := TFilterComboBox(Comp).Mask; // ...so we need this
         end
 
       { Combo boxes }
-      else if Comp.InheritsFrom(TCustomComboBox)
-      then TCustomComboBox(Comp).ItemIndex:= ReadInteger(Comp.Owner.Name, Comp.Name, 0)
+      else if Comp.InheritsFrom(TCustomComboBox) then
+        begin
+          Index:= ReadInteger(Comp.Owner.Name, Comp.Name, 0);
+          { An INI file of an older version can hold the index of a line that no longer exists. Then the line set in the DFM stays. -1 is valid: nothing was selected.
+            Microsoft documents that such an index clears the selection (CB_SETCURSEL). Windows 11 keeps the selection }
+          if Index < TCustomComboBox(Comp).Items.Count
+          then TCustomComboBox(Comp).ItemIndex:= Index;
+        end
 
       { Radio groups }
       else if Comp.InheritsFrom(TRadioGroup)
@@ -795,27 +855,39 @@ end;
    SPLITTER
 
    Note: TSplitter is a TGraphicControl, not TWinControl.
------------------------------------------------------------------------------------------------------------------------}
-procedure TIniFileApp.WriteSplitter(Comp: TComponent);
-begin
-  Assert(Comp.InheritsFrom(TSplitter), 'TIniFileApp.WriteSplitter: Comp is not a TSplitter');
 
-  if (TSplitter(Comp).Align = alLeft) OR (TSplitter(Comp).Align = alRight)
-  then WriteInteger(Comp.Owner.Name, Comp.Name, TSplitter(Comp).Left)
-  else if (TSplitter(Comp).Align = alTop) OR (TSplitter(Comp).Align = alBottom)
-  then WriteInteger(Comp.Owner.Name, Comp.Name, TSplitter(Comp).Top);
+   Two keys: 'Name' is the position of the splitter, 'Name.PanelSize' is the size of the panel beside it, at 96 PPI.
+   VCL puts an aligned splitter back beside its panel, so only the size of the panel can bring the splitter back.
+   The first key is still written: ReadComp reads only a control that has it, and an older build of the program reads nothing else.
+   The FMX twin: LightFmx.Common.IniFile.pas.
+-----------------------------------------------------------------------------------------------------------------------}
+procedure TIniFileApp.writeSplitter(Comp: TComponent);
+VAR
+  Splitter: TSplitter;
+  Size: Integer;
+begin
+  Splitter:= Comp as TSplitter;
+  case Splitter.Align of
+    alLeft, alRight : WriteInteger(Comp.Owner.Name, Comp.Name, Splitter.Left);
+    alTop,  alBottom: WriteInteger(Comp.Owner.Name, Comp.Name, Splitter.Top);
+  end;
+
+  Size:= GetSplitterPanelSize(Splitter);
+  if Size > 0                      { A panel dragged shut: the key keeps the last size it had while it was open }
+  then WriteInteger(Comp.Owner.Name, Comp.Name + '.PanelSize', MulDiv(Size, 96, Splitter.CurrentPPI));
 end;
 
 
-procedure TIniFileApp.ReadSplitter(Comp: TComponent);
+{ An INI file without the size of the panel: the panel keeps its design size }
+procedure TIniFileApp.readSplitter(Comp: TComponent);
+VAR
+  Splitter: TSplitter;
+  Size: Integer;
 begin
-  Assert(Comp.InheritsFrom(TSplitter), 'TIniFileApp.ReadSplitter: Comp is not a TSplitter');
-
-  { Use current position as default to avoid moving splitter to 0 }
-  if (TSplitter(Comp).Align = alLeft) OR (TSplitter(Comp).Align = alRight)
-  then TSplitter(Comp).Left:= ReadInteger(Comp.Owner.Name, Comp.Name, TSplitter(Comp).Left)
-  else if (TSplitter(Comp).Align = alTop) OR (TSplitter(Comp).Align = alBottom)
-  then TSplitter(Comp).Top:= ReadInteger(Comp.Owner.Name, Comp.Name, TSplitter(Comp).Top);
+  Splitter:= Comp as TSplitter;
+  Size:= ReadInteger(Comp.Owner.Name, Comp.Name + '.PanelSize', 0);
+  if Size > 0
+  then SetSplitterPanelSize(Splitter, MulDiv(Size, Splitter.CurrentPPI, 96));
 end;
 
 
