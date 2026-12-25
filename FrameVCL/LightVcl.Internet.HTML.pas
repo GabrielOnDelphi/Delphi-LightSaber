@@ -72,7 +72,8 @@ VAR forms: IHTMLElementCollection;
 begin
   Assert(document <> NIL, 'GetFormByNumber: document is nil');
   forms:= document.Forms as IHTMLElementCollection;
-  if formNumber < forms.Length
+  if (formNumber >= 0)            { MSHTML raises "Invalid argument" for a negative index }
+  AND (formNumber < forms.Length)
   then Result:= forms.Item(formNumber, '') as IHTMLFormElement
   else Result:= NIL;
 end;
