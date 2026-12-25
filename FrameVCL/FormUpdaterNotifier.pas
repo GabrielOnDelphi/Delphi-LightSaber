@@ -18,6 +18,7 @@ UNIT FormUpdaterNotifier;
           Or in one call: TUpdater.InitAndCheck(NewsURL, ProductURL, OnConnectError).
        2. Open this form from a menu: AppData.CreateFormModal(TFrmUpdater).
           While it is open, it takes over the five Updater events; FormDestroy gives the host's handlers back.
+          Open it modal, never with Show: only one window may be open at a time, because all of them share the events of the one global Updater.
 
    Note:
         TUpdater never creates this form.
@@ -84,8 +85,7 @@ TYPE
   private
     HostEvents: RUpdaterEvents;   { The handlers that the host program had set on the Updater before this form set its own. FormDestroy gives them back. }
     procedure PopulateNews;
-    procedure AddNewsBody(CONST Body: string);
-  public
+    procedure AddNewsBody(CONST Body: string);  public
     procedure ShowDemoTab;
  end;
 
@@ -93,7 +93,7 @@ TYPE
 IMPLEMENTATION  {$R *.DFM}
 
 USES
-   LightVcl.Visual.RichLogUtils, LightCore.Colors, LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.System, LightVcl.Common.ExecuteShell;
+   Vcl.Graphics, LightVcl.Visual.RichLogUtils, LightCore.Colors, LightCore.AppData, LightVcl.Visual.AppData, LightVcl.Common.System, LightVcl.Common.ExecuteShell;
 
 
 { The version of the running program with all four numbers (9.55.1.2), as NewVersionFound needs it.
@@ -132,6 +132,7 @@ begin
     in FrameFMX\FormUpdaterNotifier and avoids showing broken clickable links to end users. }
   lblDownload .Visible   := Updater.URLDownload   <> '';
   inetWhatsNew.Visible   := Updater.URLRelHistory <> '';
+  lblConnectError.Caption:= 'The last check for news failed.';   { The Updater does not keep the error text. OnConnectError writes the real one }
   lblConnectError.Visible:= Updater.ConnectionError;
 
   PopulateNews;
@@ -176,12 +177,12 @@ begin
  Log.Clear;
  Log.AddVerb('Forced GetNews');
 
- Updater.Delay:= 1; { Delay is ignored! }
  btnCheckManually.Enabled:= FALSE;                 { Don't let user to close the form until the HTTP thread returns something (even an error). Else, I get an acces violation in THttpThread.Create }
  LightVcl.Common.System.CursorBusy;                                       { Check for news }
  TRY
    Updater.GetNews;
-   PopulateNews;
+   if NOT Updater.HasNews
+   then PopulateNews;       { With news, GetNews already ran OnHasNews, which shows them }
  FINALLY
   btnCheckManually.Enabled:= TRUE;
   CursorNotBusy;
@@ -309,6 +310,7 @@ procedure TFrmUpdater.OnUpdateStart(Sender: TObject);
 begin
  lblConnectError.Visible:= FALSE;
  lblStatus.Visible:= TRUE;
+ lblStatus.StyleElements:= [seBorder];       { Our own colors, until OnNoNews gives them back to the skin }
  lblStatus.Transparent:= FALSE;
  lblStatus.Color:= clOrange;                 { Background color (VCL Skins paint over Font.Color, so we tint the bkg) }
  lblStatus.Caption:= 'Checking for news...';
@@ -347,6 +349,8 @@ procedure TFrmUpdater.OnNoNews(Sender: TObject);
 begin
  lblStatus.Visible:= TRUE;
  lblStatus.Transparent:= TRUE;
+ lblStatus.StyleElements:= [seFont, seClient, seBorder];   { The label is transparent now, so its text needs the color of the skin: without seFont the VCL draws it in Font.Color, dark on a dark skin }
+ lblStatus.Font.Color:= clWindowText;                      { Without a skin: OnHasNews may have left it blue }
  lblStatus.Caption:= 'No news today.';
 end;
 
