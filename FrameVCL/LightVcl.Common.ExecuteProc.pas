@@ -20,6 +20,7 @@ UNIT LightVcl.Common.ExecuteProc;
       ExecuteProc         - Launch process without waiting (fire and forget)
       ExecuteProcMsg      - Launch process with error message on failure
       ExecuteAndWait      - Launch process and wait for completion with exit code
+      WaitForProcess      - Wait for a process that is already running
       ExecuteAndGetOut    - Launch process and capture stdout (static, after completion)
       ExecuteAndGetOutDyn - Launch process and capture stdout dynamically (while running)
 
@@ -64,6 +65,10 @@ function ExecuteProc(ExeFile: string; WindowState: Integer = SW_SHOWNORMAL): Boo
   Hide: If True, hides console window (for console apps only). }
 function ExecuteAndWait(ExeFile: string; Params: string = ''; Hide: Boolean = FALSE; WaitTime: Cardinal = INFINITE): Cardinal;
 
+{ Waits until the process ends or WaitTime (milliseconds, or INFINITE) is over. Calls Application.ProcessMessages, so the GUI stays alive.
+  hProcess must not be 0. }
+procedure WaitForProcess(hProcess: THandle; WaitTime: Cardinal);
+
 { Executes a command and captures its stdout after completion.
   CmdLine: Command to execute (passed to cmd.exe /C)
   Work: Working directory for the process }
@@ -83,7 +88,8 @@ procedure ExecuteAndGetOutDyn(CONST CmdLine: string; CONST Output: TProc<string>
 IMPLEMENTATION
 
 USES
-   LightVcl.Common.IO, LightCore, LightCore.SystemConsole, LightVcl.Common.Dialogs;
+   System.Math,
+   LightVcl.Common.IO, LightCore, LightCore.SystemConsole, LightCore.TextFile, LightVcl.Common.Dialogs;
 
 
 {---------------------------------------------------------------------------------------------------------------
@@ -160,6 +166,24 @@ begin
 end;
 
 
+{ Each message ends the call to MsgWaitForMultipleObjects, so the next call gets only the time that is left. With the full WaitTime in each call, a program with a running TTimer would never time out.
+  Do NOT turn the loop into 'UNTIL WaitRes = WAIT_OBJECT_0': on WAIT_FAILED (a bad handle) it would spin at 100% CPU, and WAIT_TIMEOUT would never end it. }
+procedure WaitForProcess(hProcess: THandle; WaitTime: Cardinal);
+VAR
+  StartTime: UInt64;
+  WaitRes, Remaining: DWORD;
+begin
+  StartTime:= GetTickCount64;
+  Remaining:= WaitTime;
+  REPEAT
+    Application.ProcessMessages;
+    if WaitTime <> INFINITE
+    then Remaining:= Max(0, Int64(WaitTime) - Int64(GetTickCount64 - StartTime));   { 0 = one last look at the process, without waiting }
+    WaitRes:= MsgWaitForMultipleObjects(1, hProcess, FALSE, Remaining, QS_ALLINPUT);
+  UNTIL (WaitRes <> WAIT_OBJECT_0 + 1) OR (Remaining = 0);
+end;
+
+
 {---------------------------------------------------------------------------------------------------------------
    ExecuteAndWait
 
@@ -193,8 +217,6 @@ VAR
   CmdLine: string;
   ExitCode: Cardinal;
   dwCreationFlags: Cardinal;
-  WaitRes, Remaining: DWORD;
-  StartTime, Elapsed: UInt64;
   StartupInfo: TStartupInfo;
   ProcessInfo: TProcessInformation;
 begin
@@ -221,22 +243,7 @@ begin
 
   CloseHandle(ProcessInfo.hThread);
 
-  { Wait for process to terminate while keeping UI responsive.
-    ProcessMessages is used intentionally here to prevent UI freeze.
-    Each message ends the call to MsgWaitForMultipleObjects, so the next call gets only the time that is left. With the full WaitTime in each call, a program with a running TTimer would never time out. }
-  StartTime:= GetTickCount64;
-  Remaining:= WaitTime;
-  REPEAT
-    Application.ProcessMessages;
-    if WaitTime <> INFINITE then
-      begin
-        Elapsed:= GetTickCount64 - StartTime;
-        if Elapsed >= WaitTime
-        then Remaining:= 0                                { One last look at the process, without waiting }
-        else Remaining:= WaitTime - DWORD(Elapsed);
-      end;
-    WaitRes:= MsgWaitForMultipleObjects(1, ProcessInfo.hProcess, FALSE, Remaining, QS_ALLINPUT);
-  UNTIL (WaitRes <> WAIT_OBJECT_0 + 1) OR (Remaining = 0);
+  WaitForProcess(ProcessInfo.hProcess, WaitTime);
 
   { Process any remaining messages after process exits.
     Important: there may be asynchronously-sent messages still queued if MWFMO saw the process terminate before checking for messages. }
