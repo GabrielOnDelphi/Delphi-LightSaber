@@ -162,7 +162,7 @@ More about my libraries [here](https://gabrielmoraru.com/publications-citations/
 | Core | `LightCore.dpk` | Platform-agnostic RTL (string manipulation, file I/O, logging, binary ops, streams, encoding) |
 | Core Windows | `LightCore.Win.dpk` | Windows-only routines whose declaration needs Windows (registry, WinInet download, environment variables in the registry, system sounds, privileges). Win32 + Win64 only; never required by the FMX packages |
 | VCL Common | `FrameVCL/LightVcl.Common.dpk` | Windows utilities (shell, dialogs, system info, INI files, log viewer) |
-| VCL Internet | `FrameVCL/LightVcl.Internet.dpk` | Downloads (Indy), email, HTML utilities, program updater (`ciUpdater`) |
+| VCL Internet | `FrameVCL/LightVcl.Internet.dpk` | Email, HTML utilities, program updater (`ciUpdater`) |
 | VCL Graphics | `FrameVCL/LightVcl.Graphics.dpk` | Image processing, GDI, GIF, resize, effects |
 | VCL Visual | `FrameVCL/LightVcl.Visual.dpk` | 50+ visual components, AppData, TrayIcon, StringGrid, etc. |
 | FMX Common | `FrameFMX/LightFmxCommon.dpk` | FMX utilities, AppData, styles, dialogs |
