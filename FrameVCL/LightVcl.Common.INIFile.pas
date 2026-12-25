@@ -335,34 +335,6 @@ VAR
     Result:= FromCanonical(ReadInteger(Section, Key, MulDiv(Default, 96, Ctrl.CurrentPPI)));
   end;
 
-  { The saved position of the form, in screen pixels.
-    The new form is still on the main monitor, so CurrentPPI is the scale of the main monitor. A form that was closed on a monitor with another scale needs the scale of THAT monitor (the key PPI): with the wrong one, Left 1920 at 100 % becomes 2880 at 150 %.
-    The key counts only when the monitor at that place still has the saved scale. Otherwise (no key, another scale, another PC, a build that is not DPI-aware) the position follows CurrentPPI. }
-  function formPosition: TPoint;
-  VAR
-    SavedPPI: Integer;
-    Bounds: TRect;
-  begin
-    Result.X:= ReadInteger(Ctrl.Name, 'Left', 0);
-    Result.Y:= ReadInteger(Ctrl.Name, 'Top',  0);
-
-    SavedPPI:= ReadInteger(Ctrl.Name, 'PPI', 0);
-    if (SavedPPI > 0)
-    AND (SavedPPI <> Ctrl.CurrentPPI)
-    AND (Ctrl.Parent = NIL) then                 { The position of an embedded form is not a place on the screen }
-      begin
-        Bounds.Left  := MulDiv(Result.X, SavedPPI, 96);
-        Bounds.Top   := MulDiv(Result.Y, SavedPPI, 96);
-        Bounds.Width := MulDiv(ReadInteger(Ctrl.Name, 'Width',  MulDiv(Ctrl.Width,  96, Ctrl.CurrentPPI)), SavedPPI, 96);
-        Bounds.Height:= MulDiv(ReadInteger(Ctrl.Name, 'Height', MulDiv(Ctrl.Height, 96, Ctrl.CurrentPPI)), SavedPPI, 96);
-        if monitorPPI(Bounds) = SavedPPI
-        then EXIT(Bounds.TopLeft);
-      end;
-
-    Result.X:= FromCanonical(Result.X);
-    Result.Y:= FromCanonical(Result.Y);
-  end;
-
 begin
   Assert(Ctrl <> NIL, 'TIniFileApp.ReadCtrlPos: Ctrl is nil');
 
