@@ -106,7 +106,8 @@ TYPE
 IMPLEMENTATION  {$R *.dfm}
 
 USES
-  LightVcl.Graph.Util, LightVcl.Common.VclUtils, LightCore.INIFileQuick, LightVcl.Common.CenterControl, LightVcl.Common.Dialogs;
+  System.Math,
+  LightVcl.Graph.Util, LightVcl.Common.VclUtils, LightCore.INIFileQuick, LightVcl.Common.CenterControl, LightVcl.Common.Dialogs, LightVcl.Common.Translate;
   { Don't use LightVcl.Visual.INIFile because it belongs to LightVisControls pkg which is after this (LightVclGraphics) package }
 
 
@@ -137,6 +138,7 @@ end;
 
 procedure TfrmBorderEditor.FormCreate(Sender: TObject);
 begin
+  TranslateForm(Self);
   CenterChild(pnlExplain, Self);
   pnlExplain.Visible:= ReadBoolean('AutoBkg.ShowInfo', TRUE);  { Show the 'info' label to the user only once }
   lblExplain.Transparent:= VclStylesEnabled;
@@ -153,6 +155,9 @@ end;
 
 procedure TfrmBorderEditor.FormDestroy(Sender: TObject);
 begin
+  { After CreateParented, Container lives in the host. A host that is freed first frees Container and its controls too, and the VCL sets their fields to NIL (TComponent.RemoveComponent) }
+  if Container = NIL then EXIT;
+
   Container.Parent:= Self;
   WriteBool('AutoBkg.ShowInfo', pnlExplain.Visible);
   //SaveForm(Self, TRUE);  { Don't use LightVcl.Visual.INIFile because it belongs to LightVisControls pkg which is after this (LightVclGraphics) package }
@@ -171,6 +176,13 @@ end;
   GET/SET SETTINGS
 --------------------------------------------------------------------------------------------------}
 
+{ TSpinEdit applies MinValue/MaxValue only when it loses the focus (TSpinEdit.CMExit). The Enter key can save the settings while the user is still in the box. }
+function limitedValue(Spin: TSpinEdit): Integer;
+begin
+ Result:= System.Math.EnsureRange(Spin.Value, Spin.MinValue, Spin.MaxValue);
+end;
+
+
 { Copies all GUI control values to the BkgClrParams record.
   Call this to save user changes before closing the form. }
 procedure TfrmBorderEditor.ObjectFromGUI;
@@ -182,11 +194,11 @@ begin
  BkgClrParams.EffectShape   := GetEffectShape;
  BkgClrParams.EffectColor   := GetEffectColor;
  BkgClrParams.Color         := ColorDialog.Color;
- BkgClrParams.FadeSpeed     := spnFallSpeed.Value;
- BkgClrParams.EdgeSmear     := spnEdgeSmear.Value;
- BkgClrParams.NeighborWeight:= spnNeighborWeight.Value;
- BkgClrParams.NeighborDist  := spnNeighborDistance.Value;
- BkgClrParams.Tolerance     := spnPixTolerance.Value;
+ BkgClrParams.FadeSpeed     := limitedValue(spnFallSpeed);
+ BkgClrParams.EdgeSmear     := limitedValue(spnEdgeSmear);
+ BkgClrParams.NeighborWeight:= limitedValue(spnNeighborWeight);
+ BkgClrParams.NeighborDist  := limitedValue(spnNeighborDistance);
+ BkgClrParams.Tolerance     := limitedValue(spnPixTolerance);
 end;
 
 
@@ -197,16 +209,18 @@ begin
  if BkgClrParams = NIL
  then raise Exception.Create('TfrmBorderEditor.GuiFromObject: BkgClrParams is not initialized');
 
- case BkgClrParams.EffectShape of
-   esOneColor  : radShapeSolid.Checked := TRUE;
-   esRectangles: radShapeRect.Checked  := TRUE;
-   esTriangles : radShapeTraing.Checked:= TRUE;
- end;
-
+ { The color before the shape: each click runs SettingsChanged, which forces the shape to fit the color that is checked at that moment.
+   In the other order, the color of the previous record replaces the triangles of this one with rectangles. }
  case BkgClrParams.EffectColor of
    ecAutoDetBorder: radAutoDetBorder.Checked := TRUE;
    ecImageAverage : radImageAverage.Checked  := TRUE;
    ecUserColor    : radUserColor.Checked     := TRUE;
+ end;
+
+ case BkgClrParams.EffectShape of
+   esOneColor  : radShapeSolid.Checked := TRUE;
+   esRectangles: radShapeRect.Checked  := TRUE;
+   esTriangles : radShapeTraing.Checked:= TRUE;
  end;
 
  ColorDialog.Color         := BkgClrParams.Color;
@@ -334,11 +348,9 @@ end;
 
 procedure TfrmBorderEditor.btnBackgroundClrClick(Sender: TObject);
 begin
- if BkgClrParams = NIL
- then raise Exception.Create('TfrmBorderEditor.btnBackgroundClrClick: BkgClrParams is not initialized');
-
- if ColorDialog.Execute { The color is memorized in ColorDialog.Color }
- then BkgClrParams.Color:= ColorDialog.Color;
+ { The color is memorized in ColorDialog.Color. ObjectFromGUI copies it to BkgClrParams, like all other controls:
+   written here, the new color would stay in the record after the user cancels. }
+ ColorDialog.Execute;
 end;
 
 
