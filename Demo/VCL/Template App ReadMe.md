@@ -30,6 +30,17 @@ Additional to the above example, this example has only a few lines of extra code
  * Single instance
  * Home page/Branding
 
+Build configurations (all three templates)
+ * Debug: no optimizations, all safety checks on.
+ * PreRelease: optimized, with range checks, overflow checks and assertions on. Ship this one first.
+ * Release: optimized, without range checks, overflow checks and assertions. Ship it when the version is proven stable.
+No configuration links madExcept (a commercial library). To have crash reports in your own program, add madExcept to it.
+
+Autopilot (Simple, Full and the FMX templates)
+The Debug configuration defines AUTOPILOT, which links the Autopilot bridge: with it, an AI can click, read and test the running program.
+Don't have Autopilot? Remove AUTOPILOT from the Debug defines, or get it from https://github.com/GabrielOnDelphi/Autopilot-for-Delphi
+The Micro template has no Autopilot, to stay at a minimum of code.
+
 Automatically restoring the GUI
 A word of warning about this. In a well written program, the business logic should not be kept in the GUI. Any settings should not be read from the checkboxes of the GUI/form but from INI files or (much, much) better, binary objects. TfrmSettings.CreateFormModal is a good example of how to do this.
 
