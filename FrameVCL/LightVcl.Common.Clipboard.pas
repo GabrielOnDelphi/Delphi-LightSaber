@@ -100,9 +100,8 @@ CONST
 -------------------------------------------------------------------------------------------------------------}
 function StringFromClipboard(CONST MaxWaitTime: Cardinal= 5000): string;
 VAR
-    WaitTime: Integer;
     Success: Boolean;
-    StartTime, TimeSpent: Cardinal;
+    StartTime, TimeSpent, WaitTime: Cardinal;
 begin
  { Check if clipboard contains text before attempting to read.
    Check both ANSI (CF_TEXT) and Unicode (CF_UNICODETEXT) formats. }
@@ -114,18 +113,21 @@ begin
  StartTime:= GetTickCount;
 
  REPEAT
+   TimeSpent:= GetTickCount - StartTime;       { Measured before the read, so each wait, also the last one, is followed by one more read }
    TRY
      Result:= Clipboard.AsText;
      Success:= TRUE;
    except
      on E: EClipboardException do
-       begin
-         Sleep(WaitTime);
-         WaitTime:= WaitTime * 2;  { Exponential backoff }
-       end;
+       if TimeSpent < MaxWaitTime then
+         begin
+           if WaitTime > MaxWaitTime - TimeSpent
+           then WaitTime:= MaxWaitTime - TimeSpent;   { Without this the last wait, the longest, would go far past MaxWaitTime }
+           Sleep(WaitTime);
+           WaitTime:= WaitTime * 2;  { Exponential backoff }
+         end;
    END;
-   TimeSpent:= GetTickCount - StartTime;
- UNTIL Success OR (TimeSpent > MaxWaitTime);
+ UNTIL Success OR (TimeSpent >= MaxWaitTime);
 
  { If we timed out without success, return empty string }
  if NOT Success

@@ -43,7 +43,7 @@ TYPE
     procedure btnSaveClick(Sender: TObject);
     procedure btnCopyClick(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
-  private
+  protected                      { Not private: the unit test reaches them through a descendant class }
     FName: string;
     procedure LoadFromFile(const FileName: string);
   public
@@ -131,10 +131,11 @@ end;
 
 
 procedure TfrmRecEditor.btnLoadClick(Sender: TObject);
+VAR FileName: string;
 begin
-  FName:= GetNewsFileName;
-  if NOT AppData.PromptToLoadFile(FName, 'INI file|*.ini') then EXIT;   { The parameter is a dialog FILTER ('Descr|*.ext'), not an extension - '.ini' produced a broken filter }
-  LoadFromFile(FName);
+  FileName:= GetNewsFileName;
+  if NOT AppData.PromptToLoadFile(FileName, 'INI file|*.ini') then EXIT;   { The parameter is a dialog FILTER ('Descr|*.ext'), not an extension - '.ini' produced a broken filter }
+  LoadFromFile(FileName);
 end;
 
 
@@ -144,12 +145,13 @@ procedure TfrmRecEditor.LoadFromFile(const FileName: string);
 VAR
   News: RNews;
 begin
-  FName:= FileName;
-  if NOT News.LoadFrom(FName) then
+  if NOT News.LoadFrom(FileName) then
    begin
     MessageError('Cannot load: not a valid LightUpdater news file (signature/version mismatch).');
     EXIT;
    end;
+
+  FName:= FileName;    { Only now: btnSave writes into FName, so it must be the file that the editor shows }
 
   edtComment.Text     := News.Comment;
   edtOnlineVer.Text   := News.AppVersion;

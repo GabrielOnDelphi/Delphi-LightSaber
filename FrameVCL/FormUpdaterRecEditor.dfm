@@ -36,9 +36,7 @@ object frmRecEditor: TfrmRecEditor
       Top = 4
       Width = 90
       Height = 28
-      Hint = 
-        'Close the window without saving.'#13#10'Hint: You can also close with ' +
-        'Escape.'
+      Hint = 'Save the news file.'
       Align = alLeft
       Caption = 'Save'
       TabOrder = 0
@@ -50,9 +48,7 @@ object frmRecEditor: TfrmRecEditor
       Top = 4
       Width = 90
       Height = 28
-      Hint = 
-        'Close the window without saving.'#13#10'Hint: You can also close with ' +
-        'Escape.'
+      Hint = 'Load a news file from disk.'
       Align = alLeft
       Caption = 'Load'
       TabOrder = 1
@@ -78,9 +74,7 @@ object frmRecEditor: TfrmRecEditor
       Top = 4
       Width = 90
       Height = 28
-      Hint = 
-        'Close the window without saving.'#13#10'Hint: You can also close with ' +
-        'Escape.'
+      Hint = 'Close the window without saving.'
       Align = alRight
       Caption = 'Close'
       ModalResult = 1
@@ -162,8 +156,8 @@ object frmRecEditor: TfrmRecEditor
       Height = 23
       Margins.Top = 5
       Align = alLeft
+      Style = csDropDownList
       TabOrder = 1
-      Text = 'cmbTarget'
     end
     object Panel3: TPanel
       AlignWithMargins = True

@@ -80,7 +80,7 @@ USES
   LightCore.AppData, LightCore.EncodeXOR, LightVcl.Visual.INIFile, LightVcl.Common.ExecuteShell;
 
 CONST
-  LessSecureAppsURL = 'https://stackoverflow.com/questions/20337040';
+  AppPasswordURL = 'https://support.google.com/mail/answer/185833';   { Google: "Sign in with app passwords". An app password needs 2-Step Verification }
 
 
 { Form creation - initialization is deferred to Initialize method }
@@ -92,7 +92,7 @@ end;
 
 procedure TfrmSmtpSettings.inetAllowLessSecureClick(Sender: TObject);
 begin
-  ExecuteURL(LessSecureAppsURL);
+  ExecuteURL(AppPasswordURL);
 end;
 
 

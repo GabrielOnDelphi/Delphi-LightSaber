@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.CenterControl;
 
 {=============================================================================================================
-   2026.06.10
+   2026.12.24
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Functions for centering and positioning controls and forms.
@@ -21,6 +21,7 @@ UNIT LightVcl.Common.CenterControl;
 INTERFACE
 
 USES
+   Winapi.Windows,
    System.SysUtils, System.Types, System.Math,
    Vcl.Controls, Vcl.Forms;
 
@@ -40,7 +41,7 @@ procedure CorrectFormPositionMonitor(Form: TForm; Monitor: TMonitor); deprecated
 { Center form on primary monitor (client work area) }
 procedure CenterForm(Form: TForm); overload;
 
-{ Center form within a parent form }
+{ Center form on the whole window of another form, title bar and borders included }
 procedure CenterForm(Form, Parent: TForm); overload;
 
 { Center form on the monitor where the main form is located }
@@ -86,6 +87,13 @@ procedure CorrectFormPositionDesktop(Form: TForm);
 begin
  if Form = NIL
  then raise Exception.Create('CorrectFormPositionDesktop: Form parameter cannot be nil');
+
+ { Windows places a maximized window with its borders outside the monitor, and it stays maximized when it is moved. Clamping it would pull the borders into view.
+   Ask Windows, not Form.Showing and Form.WindowState: before the window is on screen, OnShow included (TCustomForm.CMShowingChanged calls DoShow before ShowWindow), a wsMaximized form can still have its normal bounds, and those must be corrected. }
+ if Form.HandleAllocated
+ AND IsZoomed(Form.Handle)
+ AND (GetWindowLong(Form.Handle, GWL_STYLE) AND WS_VISIBLE <> 0)
+ then EXIT;
 
  { The virtual desktop does NOT start at (0,0) when a secondary monitor sits left of/above the primary:
    Screen.DesktopLeft/DesktopTop (SM_XVIRTUALSCREEN) are negative then. Clamping to [0..DesktopWidth]
@@ -136,7 +144,7 @@ begin
 end;
 
 
-{ Centers the form within the parent form's client area. }
+{ Centers the form on the whole window of the parent form, title bar and borders included. }
 procedure CenterForm(Form, Parent: TForm);
 begin
   if Form = NIL
@@ -144,8 +152,8 @@ begin
   if Parent = NIL
   then raise Exception.Create('CenterForm: Parent parameter cannot be nil');
 
-  Form.Left := Parent.Left + ((Parent.ClientWidth  - Form.Width) div 2);
-  Form.Top  := Parent.Top  + ((Parent.ClientHeight - Form.Height) div 2);
+  Form.Left := Parent.Left + ((Parent.Width  - Form.Width) div 2);
+  Form.Top  := Parent.Top  + ((Parent.Height - Form.Height) div 2);
 end;
 
 
@@ -176,11 +184,13 @@ end;
 =============================================================================================================}
 
 { Iterates through all MDI child forms of ParentForm and ensures their position/size
-  stays within the parent's client area. }
+  stays within the MDI client window: the client area of ParentForm minus its toolbars and status bar.
+  The position of an MDI child is relative to that window. A maximized child fills it, so it is left alone. }
 procedure CorrectMDIFormPosition(ParentForm: TForm);
 var
   i: Integer;
   Child: TForm;
+  MdiClient: TRect;
 begin
   if ParentForm = NIL
   then raise Exception.Create('CorrectMDIFormPosition: ParentForm parameter cannot be nil');
@@ -188,13 +198,20 @@ begin
   for i := 0 to ParentForm.MDIChildCount - 1 do
   begin
     Child := ParentForm.MDIChildren[i];
+    if Child.WindowState = wsMaximized
+    then Continue;
+
+    { Read it for each child: the scroll bars of the MDI client window come and go with the position of the children }
+    if NOT Winapi.Windows.GetClientRect(ParentForm.ClientHandle, MdiClient)
+    then RaiseLastOSError;
+
     { Constraints can stop the shrink. A child still taller or wider than the client area goes to Top 0 or Left 0. }
     { Clamp Height and Top }
-    Child.Height := Min(Child.Height, ParentForm.ClientHeight);
-    Child.Top    := EnsureRange(Child.Top, 0, Max(0, ParentForm.ClientHeight - Child.Height));
+    Child.Height := Min(Child.Height, MdiClient.Height);
+    Child.Top    := EnsureRange(Child.Top, 0, Max(0, MdiClient.Height - Child.Height));
     { Clamp Width and Left }
-    Child.Width  := Min(Child.Width, ParentForm.ClientWidth);
-    Child.Left   := EnsureRange(Child.Left, 0, Max(0, ParentForm.ClientWidth - Child.Width));
+    Child.Width  := Min(Child.Width, MdiClient.Width);
+    Child.Left   := EnsureRange(Child.Left, 0, Max(0, MdiClient.Width - Child.Width));
   end;
 end;
 

@@ -34,6 +34,7 @@ object frmShowMsgAsync: TfrmShowMsgAsync
     Align = alTop
     Caption = 'Msg'
     ParentShowHint = False
+    ShowAccelChar = False
     ShowHint = True
     Layout = tlCenter
     WordWrap = True

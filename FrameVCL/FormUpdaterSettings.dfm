@@ -32,6 +32,8 @@ object frmUpdaterSettings: TfrmUpdaterSettings
     Width = 482
     Height = 393
     Align = alClient
+    DoubleBuffered = False
+    ParentDoubleBuffered = False
     ShowCaption = False
     TabOrder = 0
     DesignSize = (
@@ -118,7 +120,7 @@ object frmUpdaterSettings: TfrmUpdaterSettings
         Width = 88
         Height = 17
         Alignment = taRightJustify
-        Caption = 'Check for news'
+        Caption = 'Check for news every'
       end
       object spnHours: TCubicSpinEdit
         Left = 168

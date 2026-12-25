@@ -16,6 +16,7 @@ object frmSmtpSettings: TfrmSmtpSettings
   Font.Name = 'Tahoma'
   Font.Style = []
   Position = poDesigned
+  ShowHint = True
   OnCreate = FormCreate
   DesignSize = (
     557
@@ -45,12 +46,11 @@ object frmSmtpSettings: TfrmSmtpSettings
       Width = 540
       Height = 13
       Cursor = crHandPoint
-      Hint = 'https://stackoverflow.com/questions/20337040'
+      Hint = 'https://support.google.com/mail/answer/185833'
       Align = alBottom
       Alignment = taCenter
       Caption = 
-        'If you use GMail you need to enable "Allow Less Secure Apps" int' +
-        'o your google account'
+        'GMail needs an app password. Click here to see how to make one.'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clPurple
       Font.Height = -11
@@ -105,11 +105,11 @@ object frmSmtpSettings: TfrmSmtpSettings
       Top = 213
       Width = 65
       Height = 22
-      Hint = 'Usualy is 25 or 110. '#13#10'GMail is 587.'
+      Hint = 'Usually 587 (explicit TLS), 465 (implicit TLS) or 25.'#13#10'GMail is 587.'
       MaxValue = 65535
       MinValue = 0
       TabOrder = 2
-      Value = 110
+      Value = 587
     end
     object edtUserName: TLabeledEdit
       Left = 41
@@ -141,44 +141,44 @@ object frmSmtpSettings: TfrmSmtpSettings
         'Check your server documentation to see if it uses TLS or not.'#13#10'M' +
         'odern servers are using TLS now.'
       Anchors = [akTop, akRight]
-      Caption = 'Authentification type'
+      Caption = 'Authentication type'
       TabOrder = 4
       object radTslNone: TLightRadioButton
-        Left = 50
+        Left = 20
         Top = 37
         Width = 97
         Height = 17
         Hint = 'Default'
-        Caption = 'No TSL support'
+        Caption = 'No TLS support'
         TabOrder = 0
         AutoSize = True
       end
       object radTslImplic: TLightRadioButton
-        Left = 50
+        Left = 20
         Top = 60
         Width = 77
         Height = 17
-        Caption = 'Implicit TSL'
+        Caption = 'Implicit TLS'
         TabOrder = 1
         AutoSize = True
       end
       object radTslExpl: TLightRadioButton
-        Left = 50
+        Left = 20
         Top = 83
         Width = 77
         Height = 17
         Hint = 'unencrypted connection '#13#10'STARTTLS '
-        Caption = 'Explicit TSL'
+        Caption = 'Explicit TLS'
         TabOrder = 2
         AutoSize = True
       end
       object radTslRequire: TLightRadioButton
-        Left = 50
+        Left = 20
         Top = 106
         Width = 81
         Height = 17
         Hint = 'encrypted connection'
-        Caption = 'Require TSL'
+        Caption = 'Require TLS'
         TabOrder = 3
         AutoSize = True
       end
@@ -186,7 +186,7 @@ object frmSmtpSettings: TfrmSmtpSettings
     object btnShowPassword: TButton
       Left = 185
       Top = 96
-      Width = 39
+      Width = 60
       Height = 22
       Hint = 'Show password'
       Caption = 'Show'
@@ -194,19 +194,18 @@ object frmSmtpSettings: TfrmSmtpSettings
       OnClick = btnShowPasswordClick
     end
     object btnGMailDef: TButton
-      Left = 428
+      Left = 378
       Top = 6
-      Width = 110
+      Width = 160
       Height = 25
       Hint = 
         'You don'#39't have your own email server? (Don'#39't worry; only compute' +
-        'r geeks have one.)'#13#10'Use ap publick service like Google or Yahoo ' +
+        'r geeks have one.)'#13#10'Use a public service like Google or Yahoo ' +
         'to send your emails.'#13#10'We will fill in geeky settings (port, SMTP' +
         ' server). '#13#10'You only fill your email address and email password.' +
-        #13#10#13#10'Note:'#13#10'If you cannot send emails via GMail, you need to log ' +
-        'in into your account and check the "Allow less secure apps".'#13#10'Fo' +
-        'r details do a google search for: gmail manage access to less se' +
-        'cure apps'
+        #13#10#13#10'Note:'#13#10'GMail needs an app password instead of your normal ' +
+        'password.'#13#10'Turn on 2-Step Verification in your Google account, ' +
+        'make an app password, and type it into the Password box.'
       Anchors = [akTop, akRight]
       Caption = 'Use GMail defaults'
       Font.Charset = DEFAULT_CHARSET

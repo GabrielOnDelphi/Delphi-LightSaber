@@ -52,7 +52,7 @@ TYPE
 IMPLEMENTATION {$R *.dfm}
 
 USES
-   LightCore, LightVcl.Common.Dialogs, LightCore.AppData, LightVcl.Visual.AppData
+   System.Math, LightCore, LightVcl.Common.Dialogs, LightCore.AppData, LightVcl.Visual.AppData
 , LightCore.Internet; //, LightVcl.Visual.INIFile;
 
 
@@ -101,7 +101,7 @@ begin
     LIMIT worth knowing before you add a call site: this only holds while the form is created with
     asPosOnly. LoadForm runs AFTER FormCreate (LightVcl.Visual.AppData.pas:461-463), so creating this
     form with asFull would restore chkForceNewsFound from the INI right over the reset below and the
-    bug would be back. Every current call site - CreateParented, CreateModal, FormUpdaterNotifier:353
+    bug would be back. Every current call site - CreateParented, CreateModal, FormUpdaterNotifier.pas
     and the tests - uses the asPosOnly default. If that ever has to change, move this reset into
     FormPostInitialize, which runs after LoadForm. }
   if NOT chkForceNewsFound.Visible
@@ -151,7 +151,7 @@ end;
 procedure TfrmUpdaterSettings.ObjectFromGUI;
 begin
  Updater.When            := TCheckWhen(cmbWhen.ItemIndex);
- Updater.CheckEvery      := spnHours.Value;
+ Updater.CheckEvery      := EnsureRange(spnHours.Value, spnHours.MinValue, spnHours.MaxValue);   { Value returns the text as typed. TSpinEdit corrects it only when the focus leaves the box, and Enter closes this form before that }
  Updater.ForceNewsFound  := chkForceNewsFound.Checked;
  Updater.ShowConnectFail := chkConnectFail.Checked;
 end;
