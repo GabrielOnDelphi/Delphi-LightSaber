@@ -21,12 +21,13 @@ Type
   TCubicGroupBox = class(TGroupBox)
     private
       FBoldCaption: Boolean;
+      procedure setBoldCaption(const Value: Boolean);
     protected
       procedure Paint; override;
     public
       constructor Create(AOwner: TComponent); override;
     published
-      property BoldCaption: Boolean read FBoldCaption write FBoldCaption default true;
+      property BoldCaption: Boolean read FBoldCaption write setBoldCaption default true;
   end;
 
 procedure Register;
@@ -39,6 +40,16 @@ constructor TCubicGroupBox.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FBoldCaption:= TRUE;
+end;
+
+
+procedure TCubicGroupBox.setBoldCaption(const Value: Boolean);
+begin
+  if FBoldCaption <> Value then
+   begin
+    FBoldCaption:= Value;
+    Invalidate;
+   end;
 end;
 
 
@@ -58,7 +69,7 @@ begin
    begin
     Font := Self.Font;
     if FBoldCaption
-    then Font.Style := [fsBold];
+    then Font.Style := Font.Style + [fsBold];
 
     // Styles enabled
     if ThemeControl(Self)
