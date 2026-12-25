@@ -7,8 +7,6 @@ UNIT LightVcl.Internet.PageDriver;
    Drives ONE web page in a TEdgeBrowser (WebView2) through a queue of steps:
    open an address, wait for an element, type text into it, click it, turn the mouse wheel, read text, run a script, give a file to a file input.
    It knows no site. The caller (a "recipe") holds the addresses and the CSS selectors of its own site.
-   First user: c:\Projects\Projects AI\Social Robot\ (posts to X.com).
-   Design: c:\Projects\Projects AI\Social Robot\Issues\Social Robot - design.md, section 5.
 
    HOW TO USE
      1. Drop a TEdgeBrowser on a form (do NOT create it in code - it needs a parent window).
@@ -32,19 +30,19 @@ UNIT LightVcl.Internet.PageDriver;
 
    USER AGENT OVERRIDE (opt-in; off by default)
      UserAgentOverride holds the JSON parameters of the DevTools call Emulation.setUserAgentOverride: userAgent, and optionally acceptLanguage, platform, userAgentMetadata.
-     Definition: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Emulation.pdl (saved in c:\Projects\Projects AI\Social Robot\Sources\cdp-Emulation.pdl\).
+     Definition: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Emulation.pdl.
      "userAgentMetadata must be set for Client Hint headers to be sent" (same file), so a caller that changes the brand list sets it.
      Run sends the call before the first step whenever UserAgentOverride differs from the parameters sent last (or the auto-attach below is not on yet), then runs the steps.
      A queue with no steps only sends the call, so a caller can apply the override before it adds its first Navigate.
-     Measured in WebView2 157 (c:\Projects\Projects AI\Social Robot\Issues\Bot detection.md, section 2.4): the override of the page session holds for later navigations, also to another site, and for dedicated workers.
+     Measured in WebView2 157: the override of the page session holds for later navigations, also to another site, and for dedicated workers.
      It does NOT reach a service worker or a frame of another site (an iframe from another host): both keep the browser's own values, in script and in the headers of their own requests.
      So, after the first override, the driver turns on Target.setAutoAttach (autoAttach, waitForDebuggerOnStart and flatten all true) in the page session.
      The browser then pauses each related target (a worker, a service worker, a frame of another site) and sends the event Target.attachedToTarget with a DevTools session of the target's own.
      In that session the driver sends, one right after the other, Emulation.setUserAgentOverride and Network.setUserAgentOverride (both with the parameters the page got),
      Target.setAutoAttach (for the targets of that target) and Runtime.runIfWaitingForDebugger, through ICoreWebView2_11.CallDevToolsProtocolMethodForSession.
      Definitions: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Target.pdl (setAutoAttach, attachedToTarget)
-     and https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_11, both saved in c:\Projects\Projects AI\Social Robot\ToDo\T2 - Bot detection countermeasures\Sources\D7\.
-     Measured in WebView2 158 with SocialRobot.exe --probe on a local test server (c:\Projects\Projects AI\Social Robot\Issues\Bot detection.md, section 8, proposal 5):
+     and https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_11.
+     Measured in WebView2 158 on a local test server:
      dedicated workers, a service worker and a frame of another site were attached and resumed, also after a navigation,
      and then showed the override where they showed "Microsoft Edge WebView2" without it: the service worker in script (its own request carried no sec-ch-ua), the frame in script and in sec-ch-ua.
      Not measured: a target inside an attached target (a worker of a frame of another site), and the auto-attach off in the destructor.
@@ -58,11 +56,10 @@ UNIT LightVcl.Internet.PageDriver;
    DOCUMENT SCRIPT (opt-in; off by default)
      DocumentScript holds JavaScript that the browser runs in every new document before the document's own first script, through ICoreWebView2.AddScriptToExecuteOnDocumentCreated:
      it "runs on all top-level document and child frame page navigations", "after the global object has been created, but before the HTML document has been parsed"
-     (https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2, saved in
-     c:\Projects\Projects AI\Social Robot\Issues\Bot detection - measurements\Sources E\02_learn.microsoft.com_en-us_microsoft-edge_webview2_reference_win32_icorewebview2.txt).
+     (https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2).
      Run registers it before the user-agent override and before the first step, and waits for the browser's answer. A failure fails the run with StepDocumentScript.
      It is registered once per value: a changed DocumentScript is added beside the script registered before, which stays.
-     Measured in WebView2 158 with a script that deletes window.chrome.webview (c:\Projects\Projects AI\Social Robot\Issues\Bot detection - measurements\Output - T50 - probe with doc script.txt):
+     Measured in WebView2 158 with a script that deletes window.chrome.webview:
      the object was gone for the page's first script, in frames made by script and read in the same task (about:blank, srcdoc), in a frame of the same site, in a frame of another site,
      and in the page after a navigation. A worker and a service worker have no window.chrome, with or without the script. Not measured: a window the page opens (window.open).
 
@@ -72,8 +69,7 @@ UNIT LightVcl.Internet.PageDriver;
      Three DevTools calls per step: Page.getFrameTree (the id of the main frame), Page.createIsolatedWorld with that frameId and a worldName
      ("Creates an isolated world for the given frame", it answers the executionContextId), and Runtime.evaluate with that contextId and returnByValue
      ("Specifies in which execution context to perform evaluation").
-     Protocol text: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Page.pdl and .../pdl/js_protocol.pdl, saved in
-     c:\Projects\Projects AI\Social Robot\Issues\Bot detection - measurements\Sources E\ (files 01 and 04).
+     Protocol text: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Page.pdl and .../pdl/js_protocol.pdl.
      A navigation ends the world with its document. So no context id is kept: every step asks for the world again, and after a navigation it gets a new, empty one.
      The result is stored as RunScript stores it: a string as it is, any other value as JSON text, undefined as "null". A script that raises fails the step.
 
@@ -83,30 +79,30 @@ UNIT LightVcl.Internet.PageDriver;
        1. Runtime.evaluate with returnByValue false. Its expression returns the one element that matches the selector, so the answer carries result.objectId.
           The expression throws when no element or more than one matches, or when the element is not a file input. The answer then carries exceptionDetails, and the step fails with its reason.
        2. DOM.setFileInputFiles with files [the full path] and that objectId.
-     Definitions: c:\Projects\Projects AI\Social Robot\Sources\cdp-js_protocol.pdl (Runtime.evaluate line 1540, returnByValue line 1558, RemoteObject.objectId line 1182, ExceptionDetails line 1377)
-     and c:\Projects\Projects AI\Social Robot\Sources\cdp-DOM.pdl (setFileInputFiles lines 680-690), from https://github.com/ChromeDevTools/devtools-protocol, folder pdl.
+     Definitions: js_protocol.pdl (Runtime.evaluate line 1540, returnByValue line 1558, RemoteObject.objectId line 1182, ExceptionDetails line 1377)
+     and DOM.pdl (setFileInputFiles lines 680-690), from https://github.com/ChromeDevTools/devtools-protocol, folder pdl.
      A missing file fails the step before any call. A relative path is expanded against the current folder when the step is added.
      The size of the input does not matter: a site often hides its file input (0x0). WaitFor demands a non-zero size, so it can never wait for such an input; use WaitUntil.
      The step does not check what the page did with the file: the caller reads it back, as after InsertText.
-     Measured with SocialRobot.exe --selftest on WebView2 157 (c:\Projects\Projects AI\Social Robot\Test page\selftest.html, an input whose CSS sets width 0, height 0, opacity 0):
+     Measured on WebView2 157 (an input whose CSS sets width 0, height 0, opacity 0):
      DOM.setFileInputFiles needs no DOM.enable when it gets an objectId, and the page receives an input and a change event, both with isTrusted true.
      A site may make its file input only after a click on its own media button, and that click may open the Windows file dialog:
-     measured on LinkedIn (c:\Projects\Projects AI\Social Robot\Probes\Out - linkedin attach - windows dialogs.txt): a script click (element.click()) on its "Media" button
+     measured on a live site: a script click (element.click()) on its "Media" button
      opened a visible #32770 window "Open" of msedgewebview2.exe. So such a caller sends InterceptFileChooser(TRUE) before that click and InterceptFileChooser(FALSE) when it is done.
      Page.setInterceptFileChooserDialog: "When file chooser interception is enabled, native file chooser dialog is not shown. Instead, a protocol event Page.fileChooserOpened is emitted."
-     (https://chromedevtools.github.io/devtools-protocol/tot/Page/, saved in c:\Projects\Projects AI\Social Robot\Sources\cdp pages\02_chromedevtools.github.io_devtools-protocol_tot_Page.txt line 372).
+     (https://chromedevtools.github.io/devtools-protocol/tot/Page/).
      The driver does not listen for Page.fileChooserOpened; the event is not needed, because AttachFile sets the files itself.
 
    WAIT CLICKABLE
      Click with cmMouse sends its mouse events only after a hit test: document.elementFromPoint at the centre of the element must be the element or inside it.
      A covered element fails the Click step at once, before any mouse event. A site may lay a transparent element over the whole window
-     (measured on X: its hashtag typeahead puts a position:fixed div with no attribute and no text in front of everything, c:\Projects\Projects AI\Social Robot\SocialRobot.XRecipe.pas, THE TYPEAHEAD).
+     (measured on a live site: its typeahead list puts a position:fixed div with no attribute and no text in front of everything).
      WaitClickable runs the same hit test as a wait step, without the click, so a caller can make the element reachable and check it BEFORE it commits to the click.
 
    TYPE TEXT
      TypeText types like InsertText with imKeyboard (focus the element, caret at its end, Input.insertText), but in parts, and waits PausesMs[i] before part i.
      A part that is exactly LF (#10) is an Enter key press; any other part that holds a CR or a LF raises EArgumentException when the step is added.
-     The caller makes the parts and the pauses (Social Robot: c:\Projects\Projects AI\Social Robot\SocialRobot.Timing.pas). The step does not check the text that arrived: the caller reads it back.
+     The caller makes the parts and the pauses. The step does not check the text that arrived: the caller reads it back.
      The waits run on the delay timer between two DevTools calls of the same step, so the step's TimeOut must cover their sum: TypeText adds the sum to the TimeOut it is given,
      and KeyCallMs per DevTools call (1 per part, 2 per Enter) and TimerTickMs per wait above 0, as TypeKeys does.
 
@@ -117,9 +113,9 @@ UNIT LightVcl.Internet.PageDriver;
      Any other part (an emoji, a letter with an accent, a longer text) goes in with one Input.insertText, as Puppeteer's Keyboard.type does for a character that is no key.
      The wait GapsMs[i] comes before the part, HoldsMs[i] between its key-down and its key-up. A part that goes in with Input.insertText has no hold.
      InsertText with imKeyPress presses the same keys with no waits at all.
-     The key table and the fields of each event follow Puppeteer, saved in c:\Projects\Projects AI\Social Robot\ToDo\T2 - Bot detection countermeasures\Sources\:
-       01_raw.githubusercontent.com_puppeteer_puppeteer_main_packages_puppeteer-core_src_common_USKeyboardLayo.txt (the US layout: Space line 343, Digit0-9 lines 437-446, KeyA-Z lines 447-472, punctuation lines 543-554, ShiftLeft line 322),
-       02_raw.githubusercontent.com_puppeteer_puppeteer_main_packages_puppeteer-core_src_cdp_Input.ts.txt (CdpKeyboard: keyDown lines 70-82, Shift sets modifiers bit 8 before its own keyDown line 67, keyUp lines 160-168, Input.insertText line 172).
+     The key table and the fields of each event follow Puppeteer (https://github.com/puppeteer/puppeteer, folder packages/puppeteer-core/src):
+       common/USKeyboardLayout.ts (the US layout: Space line 343, Digit0-9 lines 437-446, KeyA-Z lines 447-472, punctuation lines 543-554, ShiftLeft line 322),
+       cdp/Input.ts (CdpKeyboard: keyDown lines 70-82, Shift sets modifiers bit 8 before its own keyDown line 67, keyUp lines 160-168, Input.insertText line 172).
      Two departures from Puppeteer: * + - / are typed on the main keys (Digit8 and Equal with Shift, Minus, Slash), not on the numpad (Puppeteer lines 595-598),
      and a shifted character gets a Shift press around it, where Puppeteer's type() sends 'A' with modifiers 0.
      Each part costs DevTools calls (2 per key, 4 per shifted key, 1 per Input.insertText), and a wait above 0 runs on a TTimer, which fires only on a tick of the system timer.
@@ -137,14 +133,14 @@ UNIT LightVcl.Internet.PageDriver;
      It does not scroll and sends no mouse move: it hit-tests that point again (and checks that the element is enabled), and fails, pressing nothing,
      when the point is covered, when no MovePointer to that selector ended since the last Navigate, or when a Click with cmMouse moved the pointer or a Wheel scrolled the page since.
      So a caller can move the pointer before its last checks and press later, on the same point, with no jump of the pointer between.
-     The fields of the three mouse events follow Puppeteer's CdpMouse (the file 02_... named in TYPE KEYS: move lines 304-323, down lines 328-349, up lines 353-374).
+     The fields of the three mouse events follow Puppeteer's CdpMouse (the file cdp/Input.ts named in TYPE KEYS: move lines 304-323, down lines 328-349, up lines 353-374).
      The time-outs grow as in TYPE KEYS: KeyCallMs per call and TimerTickMs per wait above 0.
 
    WHEEL (turns of the mouse wheel, as a hand scrolls a page)
      Wheel sends one Input.dispatchMouseEvent of type mouseWheel per entry of DeltasY, WaitsMs[i] before entry i, with deltaX 0.
-     DeltasY are CSS pixels ("Y delta in CSS pixels for mouse wheel event", c:\Projects\Projects AI\Social Robot\Sources\cdp-Input.pdl lines 200-203); a positive delta scrolls down.
+     DeltasY are CSS pixels ("Y delta in CSS pixels for mouse wheel event", Input.pdl lines 200-203); a positive delta scrolls down.
      Every event goes to the pointer's place: where the last mouse event of this driver went (MovePointer, Click with cmMouse, Wheel), as Puppeteer's CdpMouse.wheel
-     sends it at its own position (the file 02_... named in TYPE KEYS, lines 407-421, whose fields it sends too). Before the first mouse event it is the centre of the viewport,
+     sends it at its own position (the file cdp/Input.ts named in TYPE KEYS, lines 407-421, whose fields it sends too). Before the first mouse event it is the centre of the viewport,
      which then becomes the pointer's place. A place outside the viewport is moved to its nearest edge. The step sends no mouse move and clicks nothing.
      It scrolls whatever the page scrolls under that point; the caller reads the result with a script of its own.
      A wheel ends the place PressPointer may press on, because the page moved under the pointer: a press needs a new MovePointer after it.
@@ -181,7 +177,6 @@ UNIT LightVcl.Internet.PageDriver;
       restartTimer uses at least 1 ms, so Pause(0) still ends.
 
    The DevTools commands and their parameters: https://raw.githubusercontent.com/ChromeDevTools/devtools-protocol/master/pdl/domains/Input.pdl
-   (saved as c:\Projects\Projects AI\Social Robot\Sources\cdp-Input.pdl).
    The values sent for Enter, Escape, Tab and Backspace follow Puppeteer's US layout (the file named in TYPE KEYS, lines 319, 340, 303, 302).
 =============================================================================================================}
 
