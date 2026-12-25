@@ -12,6 +12,8 @@ UNIT LightVcl.Visual.LabelEdit;
      CheckFileExistence - when true, shows green for existing files, red for non-existing files
      Valid property - allows manual control of validity state (vaNone/vaValid/vaInvalid)
 
+  The green and the red are visible also under a VCL style (skin).
+
   Note: Unlike TLightEdit, empty text is treated as invalid when CheckFileExistence is enabled.
         This component provides positive feedback (green) for valid files, not just red for invalid.
 
@@ -33,9 +35,12 @@ TYPE
      FCheckFileEx: Boolean;
      FPressEnter: TNotifyEvent;
      FValid: TValidity;
+     FStyleOff: TStyleElements;                   { What ShowEditColor took out of StyleElements }
+    procedure showValidity;
     procedure setValid(const Value: TValidity);
    protected
      procedure Change; override;
+     procedure Loaded; override;
      procedure KeyPress (VAR Key: Char); override;
    public
      constructor Create(AOwner: TComponent); override;
@@ -119,7 +124,7 @@ TYPE
 procedure Register;
 
 IMPLEMENTATION
-USES LightCore.Colors;
+USES LightCore.Colors, LightVcl.Visual.Edit;
 
 
 
@@ -166,10 +171,25 @@ procedure TCubicLabelEdit.setValid(const Value: TValidity);
 begin
  if FValid = Value then Exit;
  FValid:= Value;
+ if NOT (csLoading in ComponentState)             { StyleElements can come after Valid in the DFM. Loaded shows the color }
+ then showValidity;
+end;
+
+
+procedure TCubicLabelEdit.Loaded;
+begin
+ inherited Loaded;
+ if FValid <> vaNone                              { A Color of the DFM stays }
+ then showValidity;
+end;
+
+
+procedure TCubicLabelEdit.showValidity;
+begin
  case FValid of
-   vaNone   : Color:= clWindow;
-   vaValid  : Color:= clGreenFade;
-   vaInvalid: Color:= clRedFade;
+   vaNone   : ShowEditColor(Self, clWindow   , FStyleOff);
+   vaValid  : ShowEditColor(Self, clGreenFade, FStyleOff);
+   vaInvalid: ShowEditColor(Self, clRedFade  , FStyleOff);
  end;
 end;
 

@@ -51,32 +51,41 @@ end;
 
 
 procedure TCubicValueListEditor.LoadFromFile(CONST FileName: string);
-VAR rw, cl, Rows, adres: Integer;
+VAR rw, cl, Rows, Cols, adres: Integer;
     TS: TStringList;
     OldOptions: TKeyOptions;
 begin
- ClearAllRows;
-
  TS:= StringFromFileTSL(FileName);
  TRY
-   Rows    := StrToInt(TS.strings[0]);
-   ColCount:= StrToInt(TS.strings[1]);
+   { # Check the file. The current rows are cleared only after that, so a missing or damaged file raises and the table keeps its content }
+   if TS.Count < 2
+   then raise Exception.Create('TCubicValueListEditor.LoadFromFile: not a table file: '+ FileName);
+   Rows:= StrToInt(TS.strings[0]);
+   Cols:= StrToInt(TS.strings[1]);
+   if TS.Count < 2+ Int64(Rows)* Cols
+   then raise Exception.Create('TCubicValueListEditor.LoadFromFile: the file is not complete: '+ FileName);
 
-   { Create empty rows }
+   ClearAllRows;
+   ColCount:= Cols;
+
    OldOptions:= KeyOptions;
    KeyOptions:= [];                                                                                    { If keyUnique is present, can't load two identical keys, so disable it temporarily }
-   for rw:= 1 to Rows
-     DO InsertRow(' ', ' ', TRUE);                                                                     { Start at 1 because there's already one empty row created by default }
-   KeyOptions:= OldOptions;                                                                            { Restore original options }
+   TRY
+     { Create empty rows }
+     for rw:= 1 to Rows
+       DO InsertRow(' ', ' ', TRUE);                                                                   { Start at 1 because there's already one empty row created by default }
 
-   { Fill cells with text }
-   Adres:= 2;
-   for rw:= 1 TO Rows DO
-     for cl:= 0 TO ColCount-1 DO
-      begin
-       Cells[cl, rw]:= TS.Strings[adres];
-       inc(adres);
-      end;
+     { Fill cells with text }
+     Adres:= 2;
+     for rw:= 1 TO Rows DO
+       for cl:= 0 TO ColCount-1 DO
+        begin
+         Cells[cl, rw]:= TS.Strings[adres];
+         inc(adres);
+        end;
+   FINALLY
+     KeyOptions:= OldOptions;                                                                          { Restore original options. After the fill: writing a cell checks the key too (TValueListStrings.Put) }
+   END;
  FINALLY
    FreeAndNil(TS);
  END;

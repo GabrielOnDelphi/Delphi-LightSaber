@@ -53,6 +53,8 @@ TYPE
    procedure setShowHint(aValue: boolean);
    function  checkMinMax(NewValue: Real): Real;
    function  getFilteredText: string;
+   procedure showValue;
+   procedure valueChanged;
    procedure CMExit(var Message: TCMExit); message CM_EXIT;
 
   protected
@@ -74,10 +76,11 @@ TYPE
    function ValueAsString: string;                          overload;
 
   published
-   property MinValue  : Real         read FMinValue   write FMinValue;
-   property MaxValue  : Real         read FMaxValue   write FMaxValue;
-   property Increment : Real         read FIncrement  write FIncrement;
-   property Decimals  : Integer      read FDecimals   write FDecimals default 1;
+   { 'nodefault': without it the DFM never stores a float of 0, and the form then loads the value of the constructor (-10 for MinValue) }
+   property MinValue  : Real         read FMinValue   write FMinValue  nodefault;
+   property MaxValue  : Real         read FMaxValue   write FMaxValue  nodefault;
+   property Increment : Real         read FIncrement  write FIncrement nodefault;
+   property Decimals  : Integer      read FDecimals   write FDecimals default 2;    { Must be the value set in the constructor }
    property ShowHint  : Boolean      read GetShowHint write SetShowHint;
    property Hint      : string       read GetHint     write SetHint;
    property Enabled   : Boolean      read GetEnabled  write SetEnabled;
@@ -143,7 +146,7 @@ begin
  FMinValue           := -10;                          { Type real is the same as double }
  FMaxValue           := +10;
  FValue              := 0.00;
- FDecimals           := 2;                            { Put a big number otherwise there will be an odd (but correct) behavior when the user type a number with more decimals then FDecimals }
+ FDecimals           := 2;                            { When the user types more decimals than this, Value keeps them all but the text is rounded when the control loses the focus }
 
  Width               := 75;
  Height              := 21;
@@ -211,18 +214,35 @@ end;
    VALUE CHANGED
 -----------------------------------}
 
-procedure TLightFloatSpinEdit.UpdateEditorValue;
-VAR SelStart: Integer;
+{ Writes FValue in the editor. Does not trigger OnChange }
+procedure TLightFloatSpinEdit.showValue;
+VAR
+   SelStart: Integer;
+   s: string;
 begin
+ s:= Real2Str(FValue, FDecimals);
+ if EditBox.Text = s then EXIT;
+
  EditBox.OnChange:= NIL;
  SelStart        := EditBox.SelStart;
- EditBox.Text    := Real2Str(FValue, FDecimals);  { Set value in the editor }
+ EditBox.Text    := s;                            { Set value in the editor }
  EditBox.SelStart:= SelStart;                     { Restore selection }
  EditBox.OnChange:= EditChanged;                  { Restore event. Triggered when the user edited the text value }
+end;
 
+
+procedure TLightFloatSpinEdit.valueChanged;
+begin
  if NOT (csLoading in ComponentState) then
    if Assigned(FOnChange)
    then FOnChange(Self);
+end;
+
+
+procedure TLightFloatSpinEdit.UpdateEditorValue;
+begin
+ showValue;
+ valueChanged;
 end;
 
 
@@ -294,7 +314,8 @@ procedure TLightFloatSpinEdit.CMExit(var Message: TCMExit);
 begin
   inherited;
   if checkMinMax (Value) <> Value
-  then SetValue (Value);
+  then SetValue (Value)
+  else showValue;     { The text can be empty or half typed ('-', '1.'). Show the number that Value really holds }
 end;
 
 
@@ -326,7 +347,9 @@ begin
 end;
 
 
-{ The user edited the text value }
+{ The user edited the text value.
+  Don't format the text here: the user is still typing. '-0' would become '0' and '0.' would become '0', so the next keys would give 0.5 instead of -0.5 and 7 instead of 0.7.
+  CMExit formats the text when the control loses the focus. }
 procedure TLightFloatSpinEdit.EditChanged(Sender: TObject);
 VAR
  r: Real;
@@ -343,7 +366,9 @@ begin
    if r <> FValue then
      begin
       FValue:= r;
-      UpdateEditorValue;
+      if sFiltered <> EditBox.Text
+      then showValue;                { Invalid characters were pasted. Remove them }
+      valueChanged;
      end;
   end;
 end;
@@ -430,6 +455,7 @@ begin
  if EditBox = NIL then EXIT;  { During construction, sub-controls might not exist yet }
  EditBox.Enabled:= aValue;
  UpDown.Enabled := aValue;
+ inherited SetEnabled(aValue);  { Enables/disables our own window too. A window created while Enabled=FALSE gets WS_DISABLED (TWinControl.CreateParams), and a disabled parent blocks the mouse and keyboard for EditBox and UpDown. Must be last: CM_ENABLEDCHANGED reads Enabled, which is EditBox.Enabled }
 end;
 
 
@@ -495,6 +521,7 @@ begin
    Assert(NOT System.Math.IsNaN(ExtValue), 'Float is NAN!');
    Assert(NOT System.Math.IsInfinite(ExtValue), 'Float is Infinite!');
    Result:= FloatToStrF(ExtValue, ffFixed, 16, Decimals);
+   if Pos('E', Result) > 0 then EXIT;                                           { More than 16 digits before the decimal separator: FloatToStrF returns the scientific format ('1E17') }
 
    ComaPos:= Pos(FormatSettings.DecimalSeparator, Result);
    Assert(ComaPos > 1, 'Decimal separator not found!');

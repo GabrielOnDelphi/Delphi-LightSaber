@@ -68,22 +68,16 @@ begin
  //ToDo: re-create the labels and progress bars when the DriveCount changes (drive removed/added to the system)
  if not (csDesigning in ComponentState) then
   begin
-   { First pass: count valid drives. Drive 0=Current, 1=A, 2=B, 3=C, etc. We skip A and B (floppy drives). }
-   Index:= 0;
+   { Create controls for each valid drive. Drive 0=Current, 1=A, 2=B, 3=C, etc. We skip A and B (floppy drives).
+     Ask for each drive only once: it is slow, and a drive plugged in or out between two questions would give arrays of the wrong length. }
    for CurDrive:= 3 to 26 DO
-    if DiskInDrive(CurDrive)        { Note: THIS IS VERY SLOW IF THE DISK IS NOT IN DRIVE! }
-    then Inc(Index);
-
-   { Allocate arrays }
-   SetLength(DriveLabels, Index);
-   SetLength(ProgressBars, Index);
-   SetLength(DriveNumbers, Index);
-
-   { Second pass: create controls for each valid drive }
-   Index:= 0;
-   for CurDrive:= 3 to 26 DO
-    if DiskInDrive(CurDrive) then
+    if DiskInDrive(CurDrive) then   { Note: THIS IS VERY SLOW IF THE DISK IS NOT IN DRIVE! }
      begin
+      Index:= Length(DriveNumbers);
+      SetLength(DriveLabels , Index+1);
+      SetLength(ProgressBars, Index+1);
+      SetLength(DriveNumbers, Index+1);
+
       DriveNumbers[Index]:= CurDrive;
 
       DriveLabels[Index]:= TLabel.Create(Self);
@@ -91,8 +85,6 @@ begin
 
       ProgressBars[Index]:= TProgressBar.Create(Self);
       ProgressBars[Index].Parent:= Self;
-
-      Inc(Index);
      end;
   end;
 

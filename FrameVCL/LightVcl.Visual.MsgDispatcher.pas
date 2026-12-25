@@ -115,7 +115,7 @@ begin
 
  { lblMainText }
  FMainText:= TLabel.Create(Self);                                                                  { It will be freed by the Parent control }
- FMainText.Parent:= Self;    //But I can set Parent for child controls
+ FMainText.Parent:= FGradient;    { Not Self: a TLabel has no window, so Self would paint it under FGradient, which covers the same area }
  FMainText.Align      := alClient;
  FMainText.Caption    := 'Welcome';   { A caption needs no window: without one, WM_SETTEXT only stores the text (TWinControl.DefaultHandler passes it to TControl.DefaultHandler) }
  FMainText.Font.Color := clBlack;

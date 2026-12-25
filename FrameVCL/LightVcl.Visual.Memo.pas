@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.Memo;
 
 {=============================================================================================================
-   2026.03.21
+   2026.12.24
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -54,6 +54,8 @@ TYPE
      FAutoScrollBars: Boolean;                                            { Auto show/hide vertical scrollbar based on content }
      FUpdatingScrollBars: Boolean;                                        { Recursion guard for UpdateAutoScrollBars }
      procedure SetAutoScrollBars(Value: Boolean);
+     function  startOfLine(CONST sText: string; CharPos: Integer): Integer;
+     procedure swapWithNextLine(CONST sText: string; TopStart: Integer);
      procedure WMSize(var Message: TWMSize); message WM_SIZE;
    protected
      procedure Change; override;
@@ -79,7 +81,7 @@ TYPE
      function  CountWords: Integer;
 
      { Util }
-     procedure SwapLines(x, y: Integer);
+     procedure SwapLines(x, y: Integer);                                  { x and y are indexes in Lines, which are rows on the screen when WordWrap is on }
      procedure CopyToClipboardAll;
      function  Search(SrcStr: string): Boolean;
      procedure AddInteger (Number: Integer);
@@ -130,6 +132,7 @@ TYPE
      procedure UpdateAutoScrollBars;                                                              { Show/hide vertical scrollbar based on content. Requires ScrollBars = ssVertical or ssBoth }
      function  LoadFromFile(FileName: string): Boolean;        { Loadtext from specified file IF the file exists. Otherwise, don't show an error }
    published
+     property HideSelection default FALSE;                                                        { The value that Create sets. With the default of TMemo (TRUE), a TRUE chosen in the IDE was not saved in the DFM }
      property CursorAfterSearch: Boolean   read FCursAfter write  FCursAfter default FALSE;       { If TRUE, instead of highlighting the found word, place the cursor after the word (no selection). Used in Matthias Kloss' program }
      property TypeMode         : TTypeMode read FTypeMode  write  FTypeMode;
      property AutoScrollBars   : Boolean   read FAutoScrollBars write SetAutoScrollBars default FALSE;  { Auto show/hide vertical scrollbar. Set ScrollBars to ssVertical or ssBoth for this to work }
@@ -141,7 +144,7 @@ procedure Register;
 IMPLEMENTATION
 
 USES
-   LightCore.IO, LightCore;
+   LightCore.IO, LightCore, LightCore.StringList;
 
 {  How to know when the USER changed the text in a TMemo/TEdit?
    https://stackoverflow.com/questions/41719647/how-to-know-when-the-user-changed-the-text-in-a-tmemo-tedit/56832800#56832800
@@ -503,8 +506,9 @@ procedure TLightMemo.KeyDown(VAR Key: Word; Shift: TShiftState);
 begin
  inherited;
 
- { "Select All" (CTRL+A) functionality }
- if (Key = Ord('A')) and (ssCtrl in Shift) then                                                    { http://delphi.about.com/od/adptips2004/a/bltip0804_4.htm }
+ { "Select All" (CTRL+A) functionality.
+   Not with Alt: Windows reports AltGr as Ctrl+Alt, and AltGr+A types a letter on a Polish keyboard. }
+ if (Key = Ord('A')) and (ssCtrl in Shift) and (GetKeyState(VK_MENU) >= 0) then                    { http://delphi.about.com/od/adptips2004/a/bltip0804_4.htm }
   begin
     SelectAll;
     Key:= 0;
@@ -517,41 +521,73 @@ begin
 end;
 
 
-{ Overwrite capabilities }
+{ Overwrite capabilities. Backspace and Enter also arrive here, as control characters: they replace nothing }
 procedure TLightMemo.KeyPress(VAR Key: Char);
 begin
  inherited;
- if (SelLength = 0) AND (TypeMode= tmOverwrite)
- then SelLength := 1;
-end;
-
-
-
-
-
-
-{ Move current line up by swapping with the line above.
-  Does nothing if already at the first line. Cursor stays on same line number. }
-procedure TLightMemo.LineUp;
-begin
- if CurrentLine > 0
- then SwapLines(CurrentLine, CurrentLine - 1);
-end;
-
-
-{ Move current line down by swapping with the line below, keeping cursor on the moved line }
-procedure TLightMemo.LineDown;
-VAR NewPos: TPoint;
-begin
- if CurrentLine < Lines.Count-1 then
+ if (TypeMode= tmOverwrite) AND (Key >= #32) AND (SelLength = 0) then
   begin
-   SwapLines(CurrentLine, CurrentLine + 1);
-
-   { Move cursor down to follow the line }
-   NewPos.X:= CaretPos.X;
-   NewPos.Y:= CaretPos.Y + 1;
-   CaretPos:= NewPos;
+   SelLength:= 1;
+   if StartsStr(CR, SelText) then SelLength:= 0;                         { End of line: do not join it with the next line }
   end;
+end;
+
+
+
+
+
+
+{ Position in sText of the first character of the line that holds CharPos. A whole line, also when WordWrap shows it on several rows }
+function TLightMemo.startOfLine(CONST sText: string; CharPos: Integer): Integer;
+begin
+ Result:= CharPos;
+ while (Result > 1) AND (sText[Result-1] <> LF)
+  DO Dec(Result);
+end;
+
+
+{ Swaps the line that starts at TopStart (a position in sText, the Text of this memo) with the line below it, if there is one.
+  Leaves the caret at the end of the line that moved down. }
+procedure TLightMemo.swapWithNextLine(CONST sText: string; TopStart: Integer);
+VAR TopEnd, BtmStart, BtmEnd: Integer;
+begin
+ TopEnd  := PosEx(CRLFw, sText, TopStart);
+ BtmStart:= TopEnd + Length(CRLFw);
+ if (TopEnd = 0) OR (BtmStart > Length(sText)) then EXIT;                { No line below }
+
+ BtmEnd:= PosEx(CRLFw, sText, BtmStart);
+ if BtmEnd = 0
+ then BtmEnd:= Length(sText) + 1;
+
+ SelStart := TopStart - 1;                                               { SelStart is 0-indexed }
+ SelLength:= BtmEnd - TopStart;
+ SelText  := Copy(sText, BtmStart, BtmEnd - BtmStart) + CRLFw + Copy(sText, TopStart, TopEnd - TopStart);
+end;
+
+
+{ Move the current line up by swapping it with the line above. The caret follows the line.
+  Does nothing if already at the first line. }
+procedure TLightMemo.LineUp;
+VAR
+  sText: string;
+  TopStart: Integer;
+begin
+ sText:= Text;
+ TopStart:= startOfLine(sText, SelStart + 1) - Length(CRLFw);              { The line break that ends the line above }
+ if TopStart < 1 then EXIT;                                              { First line }
+
+ TopStart:= startOfLine(sText, TopStart);
+ swapWithNextLine(sText, TopStart);
+ SelStart:= TopStart - 1;
+end;
+
+
+{ Move the current line down by swapping it with the line below. The caret follows the line. }
+procedure TLightMemo.LineDown;
+VAR sText: string;
+begin
+ sText:= Text;
+ swapWithNextLine(sText, startOfLine(sText, SelStart + 1));
 end;
 
 
@@ -697,7 +733,7 @@ VAR SortList: TStringList;
 begin
   SortList := TStringList.Create;
   try
-    SortList.Assign(Lines);
+    SortList.Text:= Text;       { Not Lines: with WordWrap, Lines holds the rows on screen }
     SortList.Sort;
     Lines.Text:= SortList.Text;
   finally
@@ -707,23 +743,20 @@ end;
 
 
 procedure TLightMemo.Randomize;
-VAR
-   i, NewLine: Integer;
+VAR TSL: TStringList;
 begin
- Lines.BeginUpdate;
+ TSL:= String2TSL(Text);         { Not Lines: with WordWrap, Lines holds the rows on screen }
  TRY
-   for i:= 0 to Lines.Count-1 DO
-    begin
-     NewLine:= Random(Lines.Count);
-     SwapLines(i, NewLine);
-    end;
+   TSL.Shuffle;
+   Lines.Text:= TSL.Text;
  FINALLY
-   Lines.EndUpdate;
+   FreeAndNil(TSL);
  END;
 end;
 
 
-{ Swap two lines in the memo. Does nothing if indices are equal or out of bounds. }
+{ Swap two rows of Lines. Does nothing if indices are equal or out of bounds.
+  With WordWrap on, a row can be only a piece of a line: LineUp and LineDown move whole lines. }
 procedure TLightMemo.SwapLines(x, y: Integer);
 VAR s: string;
 begin
@@ -802,7 +835,7 @@ VAR i1, i2, IsBreakTime: Integer;
 begin
  TSL:= TStringList.Create;
  TRY
-  TSL.Assign(Lines);                                                                               { Work on copy - direct edits would trigger slow GUI refreshes }
+  TSL.Text:= Text;                                                                                 { Work on copy - direct edits would trigger slow GUI refreshes. Not Lines: with WordWrap, Lines holds the rows on screen }
   Result:= 0;
   IsBreakTime:= 0;
 
@@ -837,48 +870,50 @@ end;
 { Remove all lines that contains the specified text.
   The function is case INSENSITIVE }
 function TLightMemo.RemoveLines(const BadWord: string; PartialMatch: Boolean): Integer;
-VAR Before, i: Integer;
+VAR i: Integer;
+    TSL: TStringList;
 begin
- Before:= Lines.Count;
+ TSL:= String2TSL(Text);         { Not Lines: with WordWrap, Lines holds the rows on screen }
+ TRY
+   Result:= TSL.Count;
+   if PartialMatch
+   then TSL.RemoveLines(BadWord)
+   else
+     for i:= TSL.Count-1 downto 0 DO
+       if SameText(BadWord, TSL[i])
+       then TSL.Delete(i);
 
- if PartialMatch then
-   begin
-     for i:= Lines.Count-1 downto 0 DO
-       if PosInsensitive(BadWord, Lines[i]) > 0
-       then Lines.Delete(i);
-   end
- else
-   for i:= Lines.Count-1 downto 0 DO
-     if SameText(BadWord, Lines[i])
-     then Lines.Delete(i);
-
- Result:= Before - Lines.Count;
+   Result:= Result - TSL.Count;
+   if Result > 0
+   then Lines.Text:= TSL.Text;
+ FINALLY
+   FreeAndNil(TSL);
+ END;
 end;
 
 
 { Remove all lines that does not contain this text }
 function TLightMemo.KeepLines(CONST KeepText: string): Integer;
-VAR i: Integer;
+VAR TSL: TStringList;
 begin
- Result:= 0;
- for i:= Lines.Count-1 downto 0 DO
-  if PosInsensitive(KeepText, Lines[i])= 0 then { if text not found, then delete line }
-   begin
-    Lines.Delete(i);
-    Inc(Result);
-   end;
+ TSL:= String2TSL(Text);         { Not Lines: with WordWrap, Lines holds the rows on screen }
+ TRY
+   Result:= TSL.KeepLines(KeepText);
+   if Result > 0
+   then Lines.Text:= TSL.Text;
+ FINALLY
+   FreeAndNil(TSL);
+ END;
 end;
 
 
 
 { Delete all lines except the first 'HowManyLines' ones at the top.
-  Does nothing if HowManyLines <= 0 or exceeds line count. }
+  Does nothing if HowManyLines <= 0. }
 procedure TLightMemo.KeepFirstLines(CONST HowManyLines: Integer);
-VAR i: Integer;
 begin
- if HowManyLines <= 0 then EXIT;
- for i:= Lines.Count-1 downto HowManyLines
-   DO Lines.Delete(i);
+ if HowManyLines > 0
+ then Lines.Text:= ExtractTopLines(Text, HowManyLines, FALSE);
 end;
 
 
@@ -889,7 +924,7 @@ VAR i: Integer;
 begin
  TSL:= TStringList.Create;       { We do all the edits (trimming) in a non-visual control because it is WAY much faster then to update each line of a visual memo. Maybe I should use BeginUpdate }
  TRY
-  TSL.Assign(Lines);
+  TSL.Text:= Text;               { Not Lines: with WordWrap, Lines holds the rows on screen }
 
   for i:= TSL.Count-1 downto 0
    DO TSL[i]:= System.SysUtils.Trim(TSL[i]);
@@ -964,10 +999,16 @@ end;
 
 function TLightMemo.CountNonEmptyLines: Integer;                                                         { From here: http://stackoverflow.com/questions/2822471/delphi-center-specific-line-in-trichedit-by-scrolling }
 VAR s: string;
+    TSL: TStringList;
 begin
  Result:= 0;
- for s in Lines DO
-  if s<> '' then Inc(Result);
+ TSL:= String2TSL(Text);         { Not Lines: with WordWrap, Lines holds the rows on screen }
+ TRY
+   for s in TSL DO
+    if s<> '' then Inc(Result);
+ FINALLY
+   FreeAndNil(TSL);
+ END;
 end;
 
 
@@ -997,11 +1038,13 @@ procedure TLightMemo.WMPaste(var Message: TWMPaste);
 var
   s: string;
 begin
+  if ReadOnly then EXIT;         { EM_REPLACESEL also changes a read-only edit control, so the check is needed here }
+
   if Clipboard.HasFormat(cf_Text) then
   begin
     s := Clipboard.AsText;
     s := AdjustLineBreaks(s);    { Convert text containing Mac and Unix-style line endings (LF) to Win }
-    SelText := s;
+    SendMessage(Handle, EM_REPLACESEL, WPARAM(TRUE), LPARAM(PChar(s)));    { Not SelText: it sends 0 as wParam (CanUndoSelText is FALSE), and then the user cannot undo the paste }
   end;
 end;
 

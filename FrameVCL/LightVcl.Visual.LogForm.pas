@@ -22,6 +22,7 @@
 INTERFACE
 
 USES
+  Winapi.Messages,
   System.Classes, System.SysUtils,
   Vcl.Controls, Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Menus,
   LightCore.AppData, LightVcl.Visual.AppDataForm, LightCore.LogRam, LightVcl.Common.LogViewer, LightVcl.Common.LogFilter,
@@ -53,6 +54,8 @@ TYPE
     procedure mnuCopySelectedClick (Sender: TObject);
     procedure chkScrollDownClick(Sender: TObject);
   private
+    procedure setMinWidth;
+    procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
     procedure LoadSettings;
     procedure SaveSettings;
   public
@@ -66,6 +69,7 @@ IMPLEMENTATION {$R *.DFM}
 
 
 USES
+   System.Math,
    LightCore.LogTypes, LightCore.INIFile, LightVcl.Visual.AppData;
 
 
@@ -96,10 +100,52 @@ begin
   { VCL orders alRight controls by their right edge (InsertBefore in Vcl.Controls.pas): the larger right edge goes further right.
     Without this line the filter can take the rightmost slot and push btnClear under the checkboxes. }
   btnClear.Left:= LogFilter.Left + LogFilter.Width + 1;
+  setMinWidth;
 
   LoadSettings;
   chkLogOnError.Checked:= AppData.RamLog.ShowOnError;
   chkScrollDown.Checked:= Log.AutoScroll;
+end;
+
+
+{ The window is never narrower than the controls of its bottom panel, else the verbosity filter (alRight) covers the last checkbox (alLeft).
+  The width of the checkboxes follows the font, so this runs again after each change of the font. }
+procedure TfrmRamLog.setMinWidth;
+VAR
+  i, Need, Text, Missing: Integer;
+  Ctrl: TControl;
+  Level: TLogVerbLvl;
+begin
+  { The filter has a fixed width: with a big font its trackbar covers the end of its label. Make room for the longest level name. }
+  Text:= 0;
+  Canvas.Font:= LogFilter.Font;
+  for Level:= Low(TLogVerbLvl) to High(TLogVerbLvl) do
+    Text:= Max(Text, Canvas.TextWidth('Verbosity: '+ Verbosity2String(Level)));
+  Missing:= Text + LogFilter.TrackBar.Width - LogFilter.Width;
+  if Missing > 0 then
+    begin
+      LogFilter.SetBounds(LogFilter.Left - Missing, LogFilter.Top, LogFilter.Width + Missing, LogFilter.Height);
+      btnClear.Left:= LogFilter.Left + LogFilter.Width + 1;    { Stays the rightmost: see FormPostInitialize }
+    end;
+
+  Need:= Width - ClientWidth;     { The borders of the window }
+  for i:= 0 to pnlBottom.ControlCount - 1 do
+    begin
+      Ctrl:= pnlBottom.Controls[i];
+      Inc(Need, Ctrl.Width);
+      if Ctrl.AlignWithMargins
+      then Inc(Need, Ctrl.Margins.Left + Ctrl.Margins.Right);
+    end;
+  Constraints.MinWidth:= Need;    { Also makes a narrower window wider }
+end;
+
+
+{ A move to a monitor with another scale ends with this message too. The inherited call gives the new font to the checkboxes. }
+procedure TfrmRamLog.CMFontChanged(var Message: TMessage);
+begin
+  inherited;
+  if LogFilter <> NIL             { NIL until FormPostInitialize }
+  then setMinWidth;
 end;
 
 

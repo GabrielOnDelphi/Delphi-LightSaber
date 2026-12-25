@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.MinimalPathLabel;
 
 {=============================================================================================================
-   2026.01
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -16,6 +16,8 @@
   If ShowFullTextAsHint is TRUE then the entire untruncated path will be shown in the Hint.
   A hint of your own (written in the DFM or in code) is kept: the full path is shown on the line below it.
 
+  AutoSize is FALSE by default: with TRUE the label shrinks to a short path, and the next, longer path is then cut to that width.
+
   Usage:
     MinimalPathLabel1.CaptionMin:= 'C:\Very\Long\Path\To\Some\File.txt';
 
@@ -26,6 +28,7 @@ INTERFACE
 {.$WARN UNIT_PLATFORM OFF}   {Silence the 'W1005 Unit Vcl.FileCtrl is specific to a platform' warning }
 
 USES
+  Winapi.Windows, Winapi.Messages,
   System.SysUtils, System.Classes, Vcl.Controls, Vcl.StdCtrls, Vcl.FileCtrl;
 
 TYPE
@@ -37,12 +40,18 @@ TYPE
     FAutoHint: string;   { The last hint that SetCaption wrote. A Hint different from it was set by the user }
     procedure SetCaption(Value: string);
     procedure UpdateMinimizedCaption;
+    function  minimizedCaption: string;
+    procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
+   protected
+    procedure Loaded; override;
    public
     constructor Create(AOwner: TComponent); override;
     procedure Resize; override;
    published
     property CaptionMin: string read FFullCaption write SetCaption;
     property ShowFullTextAsHint: Boolean read FShowFull write FShowFull default TRUE;
+    property AutoSize default FALSE;        { Same here }
+    property ShowAccelChar default FALSE;   { The constructor sets it, so the default must match it }
   end;
 
 procedure Register;
@@ -59,23 +68,64 @@ IMPLEMENTATION
 constructor TMinimalPathLabel.Create(AOwner: TComponent);
 begin
  inherited Create(AOwner);                                                                         // Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create
+ AutoSize:= FALSE;
  ShowHint:= TRUE;
  FShowFull:= TRUE;
- FFullCaption:= 'Minimized text';
+ ShowAccelChar:= FALSE;                                                                            // '&' is a legal character in a file name. With TRUE, 'R&D' is painted as 'RD'
+end;
+
+
+procedure TMinimalPathLabel.Loaded;
+begin
+ inherited Loaded;
+ UpdateMinimizedCaption;    { The form scales its controls between the reading of CaptionMin and this moment, and no Resize runs while csLoading is set }
+end;
+
+
+{ The text that fits into the current width.
+  Measured on the desktop DC, as TCustomLabel.AdjustBounds does: the canvas of the label needs a window of the parent, and a panel that has no parent yet raises EInvalidOperation.
+  The canvas takes the font of the label only when TCustomLabel measures or paints the text (DoDrawText), so the font is assigned here. }
+function TMinimalPathLabel.minimizedCaption: string;
+VAR DC: HDC;
+begin
+ DC:= GetDC(0);
+ TRY
+   Canvas.Handle:= DC;
+   TRY
+     Canvas.Font:= Font;
+     Result:= Vcl.FileCtrl.MinimizeName(FFullCaption, Canvas, Width);
+   FINALLY
+     Canvas.Handle:= 0;
+   END;
+ FINALLY
+   ReleaseDC(0, DC);
+ END;
 end;
 
 
 { Updates the minimized caption based on the current width.
-  Called internally after Width changes or when CaptionMin is set. }
+  Called internally after Width or Font changes or when CaptionMin is set. }
 procedure TMinimalPathLabel.UpdateMinimizedCaption;
 begin
- { Parent must be tested BEFORE Canvas is touched. A label with no parent window cannot create its
-   canvas - TControlCanvas.CreateHandle raises EInvalidOperation, 'Control has no parent window' -
-   so setting CaptionMin before the control was parented used to crash. Show the full text until
-   then; Resize runs this again as soon as the control has a parent and a width. }
+ if (FFullCaption = '') AND (csDesigning in ComponentState) then
+  begin
+   Caption:= 'Minimized text';     { Only for the form designer. Loaded replaces it at run time }
+   EXIT;
+  end;
+
+ { Show the full text while the label has no parent or no width. The next Resize or change of the font runs this again }
  if (Width > 0) AND (Parent <> NIL)
- then Caption:= Vcl.FileCtrl.MinimizeName(FFullCaption, Canvas, Width)
- else Caption:= FFullCaption;  // Fallback when control not yet sized or not yet parented
+ then Caption:= minimizedCaption
+ else Caption:= FFullCaption;
+end;
+
+
+{ Another font (also a form that moved to a monitor with another scale) changes the width of the text }
+procedure TMinimalPathLabel.CMFontChanged(var Message: TMessage);
+begin
+ inherited;
+ if NOT (csLoading in ComponentState)    { The DFM reads CaptionMin after Font }
+ then UpdateMinimizedCaption;
 end;
 
 

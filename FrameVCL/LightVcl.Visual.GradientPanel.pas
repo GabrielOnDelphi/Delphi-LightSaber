@@ -66,7 +66,7 @@ procedure TGradPanel.Paint;
 begin
   inherited;
   if FShowGrad
-  then GradientFill(Self, Color2, Color1);
+  then GradientFill(Self, ColorToRGB(Color2), ColorToRGB(Color1));    { GradientFill reads the red, green and blue bytes directly, which is wrong for a system color like clBtnFace }
 end;
 
 

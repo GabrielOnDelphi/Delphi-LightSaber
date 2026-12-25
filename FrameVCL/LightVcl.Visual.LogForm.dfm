@@ -28,7 +28,9 @@ object frmRamLog: TfrmRamLog
     Height = 507
     Align = alClient
     BevelOuter = bvNone
+    DoubleBuffered = False
     ParentColor = True
+    ParentDoubleBuffered = False
     TabOrder = 0
     object pnlBottom: TPanel
       Left = 0
