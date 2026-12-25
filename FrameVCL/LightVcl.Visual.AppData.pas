@@ -138,7 +138,7 @@ TYPE
 
   TAppData= class(TAppDataCore)
   private
-    FFont: TFont;
+    FFont: TFont;               // Not owned: the font object of the main form, or NIL before CreateMainForm. See setFont
     FFormLog: TfrmRamLog;       // Create the Log form globally (to be used by the entire Application).
     CopyDataID: DWORD;          // For SingleInstance. This is a unique message ID for our applications. Used when we send the command line to the first running instance via WM_COPYDATA
     procedure setGuiProperties(Form: TForm);
@@ -163,6 +163,9 @@ TYPE
       Set it to FALSE in the DPR, before CreateMainForm, in a program that is shipped inside the install folder of another product, such as a screensaver:
       its entry would carry its own name but start the uninstaller of that product. FALSE also removes the entry that an older build wrote. }
     RegistersUninstaller: Boolean;
+    { TRUE from the moment Windows asks whether the session may end (WM_QUERYENDSESSION), FALSE again when the logoff is canceled.
+      A form reads it in OnCloseQuery and in FormPreRelease, to skip its questions while Windows logs off or shuts down. Only TAppData and TLightForm write it. }
+    SessionEnding: Boolean;
    {--------------------------------------------------------------------------------------------------
       INIT
    --------------------------------------------------------------------------------------------------}
@@ -192,6 +195,7 @@ TYPE
     procedure Restore;
     procedure Restart;
     procedure SelfDelete(AlsoRemoveFolder: Boolean = FALSE);
+    class function SelfDeleteBatch(CONST ExeFolder: string; AlsoRemoveFolder: Boolean; OUT Refusal: string): string; static;
     procedure Minimize; override;
 
     function  RunFileAtStartUp(CONST FilePath: string; Active: Boolean; CONST Params: string= ''): Boolean;
@@ -300,32 +304,48 @@ end;
   (c:\Delphi\Delphi 13\source\vcl\Vcl.Forms.pas), so that form never gets its own WM_ENDSESSION and would be saved only
   while the forms are destroyed, when other forms may be gone already. A window hook runs before that code, so the
   forms are saved here, while all of them are alive.
+  Keeps SessionEnding up to date too. WM_ENDSESSION sets it as well as WM_QUERYENDSESSION, so it is right even when no question came before.
   Returns FALSE: the application window still handles the message. }
 function TAppData.mainWindowHook(VAR Msg: TMessage): Boolean;
 begin
   Result:= FALSE;
-  if (Msg.Msg = WM_ENDSESSION) AND (Msg.WParam <> 0)   // WParam = 0: the logoff was canceled, the program lives on
-  then SaveAllForms;
+  case Msg.Msg of
+    WM_QUERYENDSESSION: SessionEnding:= TRUE;
+    WM_ENDSESSION:
+      begin
+        SessionEnding:= Msg.WParam <> 0;               // WParam = 0: the logoff was canceled, the program lives on
+        if SessionEnding
+        then SaveAllForms;
+      end;
+  end;
 end;
 
 
+{ saveAtShutdown runs FormPreRelease, which may free other forms, so Screen.Forms can shrink during the loop.
+  That is why the index is checked again at each step, and why the log line does not read Screen.Forms[i] after the save. }
 procedure TAppData.SaveAllForms;
-VAR i: Integer;
+VAR
+  i: Integer;
+  FormID: string;
 begin
   if Screen = NIL then EXIT;
 
   for i:= Screen.FormCount - 1 downto 0 do
-    if Screen.Forms[i] is TLightForm then
+    if (i < Screen.FormCount)
+    AND (Screen.Forms[i] is TLightForm) then
+     begin
+      FormID:= Screen.Forms[i].Name+ ' ('+ Screen.Forms[i].ClassName+ ')';
       try
-        TLightForm(Screen.Forms[i]).saveBeforeExit;
+        TLightForm(Screen.Forms[i]).saveAtShutdown;
       except
         { Isolate one bad form's FormPreRelease/SaveForm from the REST of this loop and from the code that
           follows in the caller: in TAppData.Destroy that is FreeAndNil(FFormLog/Translator) and inherited Destroy
           -> SaveSettings/FreeAndNil(RamLog), and an unguarded raise here would skip all of that for a reason
           unrelated to this one form. RamLog is still alive at this point, so logging (not reraising) is the correct boundary. }
         on E: Exception
-        do doLogError('TAppData.SaveAllForms: saveBeforeExit failed for '+ Screen.Forms[i].Name+ ' ('+ Screen.Forms[i].ClassName+ '): '+ E.ClassName+ ' - '+ E.Message);
+        do doLogError('TAppData.SaveAllForms: saveBeforeExit failed for '+ FormID+ ': '+ E.ClassName+ ' - '+ E.Message);
       end;
+     end;
 end;
 
 
@@ -700,34 +720,73 @@ begin
 end;
 
 
+{ The text of the BAT that SelfDelete runs. Refusal says why the folder may not be deleted ('' = it may, or nobody asked): the BAT then deletes only the EXE }
+class function TAppData.SelfDeleteBatch(CONST ExeFolder: string; AlsoRemoveFolder: Boolean; OUT Refusal: string): string;
+CONST
+  BatDelExe    = 'if not exist "%~1" goto delete_bat' + sLineBreak +
+                 'set tries=0' + sLineBreak +
+                 ':delete_exe' + sLineBreak +
+                 'del "%~1"' + sLineBreak +
+                 'if not exist "%~1" goto exe_deleted' + sLineBreak +
+                 'set /a tries+=1' + sLineBreak +
+                 'if %tries% geq 60 goto delete_bat' + sLineBreak +
+                 '"%SystemRoot%\System32\timeout.exe" /t 2 /nobreak >nul' + sLineBreak +    { Full path: CMD looks in the current directory first, and that can be the Temp folder }
+                 'goto delete_exe' + sLineBreak +
+                 ':exe_deleted' + sLineBreak;
+  BatDelFolder = 'rd /s /q "%~2"' + sLineBreak;
+  BatDelSelf   = ':delete_bat' + sLineBreak + 'del "%~f0"';
+begin
+  Refusal:= '';
+  if AlsoRemoveFolder
+  then Refusal:= FolderDeleteRefusal(ExeFolder);
+
+  if AlsoRemoveFolder AND (Refusal = '')
+  then Result:= BatDelExe + BatDelFolder + BatDelSelf
+  else Result:= BatDelExe + BatDelSelf;
+end;
+
+
 { This is a bit dirty! It creates a BAT that deletes the EXE. Some antiviruses might block this behavior?
 
   AlsoRemoveFolder removes the folder the EXE lives in as well, with everything still in it, and NOT to the Recycle Bin.
   It is FALSE by default, so every existing caller keeps deleting only the EXE. Pass TRUE only from a program that runs
   from a folder of its own: the DNA Baser v6 uninstaller copies itself into %TEMP%\<AppName>\, and its INI and its
-  'portable.marker' stayed there after every uninstall (added 2026.09.22). }
+  'portable.marker' stayed there after every uninstall (added 2026.09.22).
+  A folder that FolderDeleteRefusal protects (Windows, Program Files, a user profile, the root of a drive) is never removed: then only the EXE is deleted, and the log says why.
+
+  The BAT holds no path. CMD reads a BAT in the OEM code page and SaveToFile writes the ANSI one, so a path with an accented letter
+  (the Temp folder holds the user name) would not be found. The paths are arguments of the BAT instead, because CreateProcess passes them as Unicode:
+     %1 = the EXE, %2 = the folder of the EXE, %0 = the BAT itself
+
+  The EXE can be deleted only after this program ends, so the BAT tries again after a pause of 1 to 2 seconds.
+  It gives up after 60 tries (a write-protected EXE, or one that another program holds open): then it leaves the EXE and the folder in place, and deletes only itself.
+  It also deletes only itself when it does not find the EXE at its start. That is the proof that the paths arrived right, needed before 'rd /s /q':
+  CMD expands a folder name such as '%OS%' in its command line, and %2 is then another folder. }
 procedure TAppData.SelfDelete(AlsoRemoveFolder: Boolean = FALSE);
-CONST
-  BatCode       = ':delete_exe' + sLineBreak + 'del "%s"' + sLineBreak + 'if exist "%s" goto delete_exe' + sLineBreak + 'del "%s"';
-  BatCodeFolder = ':delete_exe' + sLineBreak + 'del "%s"' + sLineBreak + 'if exist "%s" goto delete_exe' + sLineBreak + 'rd /s /q "%s"' + sLineBreak + 'del "%s"';
 VAR
  List    : TStringList;
+ Refusal : string;
  PI      : TProcessInformation;
  SI      : TStartupInfo;
  BatPath : string;
+ CmdLine : string;
  TempDir : string;
  CurDir  : PChar;
 begin
   BatPath := TPath.Combine(TPath.GetTempPath, ChangeFileExt(ExeShortName, '.BAT'));
   List := TStringList.Create;
   TRY
-    if AlsoRemoveFolder
-    then List.Text := Format(BatCodeFolder, [Application.ExeName, Application.ExeName, ExcludeTrailingPathDelimiter(ExtractFilePath(Application.ExeName)), BatPath])
-    else List.Text := Format(BatCode      , [Application.ExeName, Application.ExeName, BatPath]);
+    List.Text := SelfDeleteBatch(ExtractFilePath(Application.ExeName), AlsoRemoveFolder, Refusal);
     List.SaveToFile(BatPath);
   FINALLY
     FreeAndNil(List);
   END;
+
+  if Refusal <> '' then
+   begin
+    doLogWarn('SelfDelete: the folder of the program is not deleted, only the program. ' + Refusal);
+    AlsoRemoveFolder:= FALSE;
+   end;
 
   FillChar(SI, SizeOf(SI), 0);
   SI.dwFlags := STARTF_USESHOWWINDOW;
@@ -744,7 +803,9 @@ begin
   // Batch files must be run through the command interpreter (CreateProcess doc), and BatPath must be
   // quoted: the temp path contains the user name, and an unquoted 'C:\Users\John Smith\...\App.BAT'
   // is split at the space — CreateProcess fails silently and the EXE is never deleted.
-  if CreateProcess( NIL, PChar('cmd.exe /c "'+ BatPath+ '"'), NIL, NIL, False, IDLE_PRIORITY_CLASS, NIL, CurDir, SI, PI) then
+  // With /s CMD removes only the outer pair of quotes and keeps the quotes around each path.
+  CmdLine:= 'cmd.exe /s /c ""'+ BatPath+ '" "'+ Application.ExeName+ '" "'+ ExcludeTrailingPathDelimiter(ExtractFilePath(Application.ExeName))+ '""';
+  if CreateProcess( NIL, PChar(CmdLine), NIL, NIL, False, IDLE_PRIORITY_CLASS, NIL, CurDir, SI, PI) then
    begin
      CloseHandle(PI.hThread);
      CloseHandle(PI.hProcess);
@@ -773,10 +834,19 @@ end;
 
 
 { Bring the application back to screen (if minimized, in background, hidden).
-  Sets Visible to TRUE, restores from minimized state, and brings to front. }
+  Sets Visible to TRUE, restores from minimized state, and brings to front.
+  A window that was maximized before it was minimized comes back maximized. }
 procedure TAppData.Restore;
+VAR
+  Placement: TWindowPlacement;
+  WasMaximized: Boolean;
 begin
   Assert(Application.MainForm <> NIL, 'MainForm not created! Call CreateMainForm first.');
+
+  Placement.length:= SizeOf(Placement);
+  WasMaximized:= IsIconic(Application.MainForm.Handle)
+             AND GetWindowPlacement(Application.MainForm.Handle, @Placement)
+             AND ((Placement.flags AND WPF_RESTORETOMAXIMIZED) <> 0);
 
   Application.MainForm.Visible:= TRUE;
   if Application.MainForm.WindowState = wsMinimized
@@ -785,6 +855,8 @@ begin
   { Use Restore to restore the application to its previous size before it was minimized.
     Note: Don't confuse the Restore method, which restores the entire application, with restoring a form or window to its original size. }
   Application.Restore;
+  if WasMaximized
+  then Application.MainForm.WindowState:= wsMaximized;     { After Application.Restore, which can bring the window to its normal size }
   SetForegroundWindow(Application.MainForm.Handle);
   Application.BringToFront;
   StartMinim:= FALSE;
@@ -808,18 +880,20 @@ end;
 {-------------------------------------------------------------------------------------------------------------
    OTHERS
 -------------------------------------------------------------------------------------------------------------}
-{ Apply this font to all existing forms. }
+{ Apply this font to all existing forms. Forms created later get it in setGuiProperties.
+  FFont never points to aFont, because the caller may free aFont right after this call: the font of a TFontDialog dies with its settings window.
+  FFont points to the font of the main form, which got a copy of aFont. So it also follows a program that changes the font of its main form directly, and the scale of the monitor of the main form. }
 procedure TAppData.setFont(aFont: TFont);
 begin
-  if FFont = NIL
-  then FFont:= aFont   // We set the font for the first time.
-  else
-    begin
-      // Note: FormCount also counts invisible forms and forms created TFrom.Create(Nil).
-      FFont:= aFont;
-      for VAR i:= 0 to Screen.FormCount - 1 DO    // FormCount => forms currently displayed on the screen. CustomFormCount = as FormCount but also includes the property pages
-        Screen.Forms[i].Font:= aFont;
-    end;
+  Assert(Application.MainForm <> NIL, 'AppData.Font needs a main form!');
+
+  if (FFont <> NIL)
+  OR (aFont <> Application.MainForm.Font) then     // The first call comes from setGuiProperties, with the font of the main form: nothing to apply
+    // Note: FormCount also counts invisible forms and forms created TFrom.Create(Nil).
+    for VAR i:= 0 to Screen.FormCount - 1 DO       // FormCount => forms currently displayed on the screen. CustomFormCount = as FormCount but also includes the property pages
+      Screen.Forms[i].Font:= aFont;
+
+  FFont:= Application.MainForm.Font;
 end;
 
 
@@ -1110,6 +1184,7 @@ end;
 Function TAppData.PromptForFileName(VAR FileName: string; SaveDialog: Boolean; CONST Filter: string = ''; CONST DefaultExt: string= ''; CONST Title: string= ''; CONST InitialDir: string = ''): Boolean;
 VAR
   Dialog: TOpenDialog;
+  IsFolderName: Boolean;
 begin
   if SaveDialog
   then Dialog := TSaveDialog.Create(NIL)
@@ -1128,11 +1203,19 @@ begin
     then Dialog.Filter := Vcl.Consts.sDefaultFilter
     else Dialog.Filter := Filter;
 
-    if InitialDir= ''
-    then Dialog.InitialDir:= Self.LastUsedFolder  // Falls back to My Documents when never set (getLastUsedFolder)
-    else Dialog.InitialDir:= InitialDir;
+    { A folder goes into InitialDir, never into Dialog.FileName: the classic dialog refuses a file name that ends in a backslash and shows nothing, which looks like Cancel.
+      Details: PromptForFileName in LightVcl.Common.IO.pas }
+    IsFolderName:= (FileName <> '') AND (IsFolder(FileName) OR (ExtractFileName(FileName) = ''));
 
-    Dialog.FileName := FileName;
+    if InitialDir <> ''
+    then Dialog.InitialDir:= InitialDir
+    else
+      if IsFolderName
+      then Dialog.InitialDir:= FileName
+      else Dialog.InitialDir:= Self.LastUsedFolder;  // Falls back to My Documents when never set (getLastUsedFolder)
+
+    if NOT IsFolderName
+    then Dialog.FileName := FileName;
 
     Result := Dialog.Execute;
 
