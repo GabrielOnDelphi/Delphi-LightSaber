@@ -2,7 +2,7 @@ UNIT LightVcl.Graph.BkgColor;
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.06.10
+   2026.12.24
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
@@ -39,7 +39,7 @@ procedure ApplyBorderRectIn     (BMP: TBitmap; BorderSize: Integer; FrameColor: 
 
 { Border line }
 function  HasBlackBorder        (BMP: TBitmap; CONST Tolerance: Byte= 5): Boolean;    { Returns True if the border was black }
-procedure RemoveBorder          (BMP: TBitmap);                                       { Removes the black border that surrounds an image. The returned image will have same size. The black border will be replaced with content from image (adjacent line). Only works if the border is 1 pixel wide! }
+procedure RemoveBorder          (BMP: TBitmap);                                       { Removes the black border that surrounds an image. The returned image is 1 pixel smaller on each side. Only works if the border is 1 pixel wide! }
 
 { Utils }
 function  LineIsBlack           (BMP: TBitmap; RowNo: Integer; Tolerance: Byte= 3): Boolean;              { Returns True if the specified line contains only black pixels }
@@ -256,7 +256,10 @@ end;
      2. Draws InpBmp centered on OutBMP
      3. Optionally applies gradient fade from image edges to border color
 
-   Note: Both bitmaps must be pf24bit format. InpBmp must be at least 12x12 pixels.
+   InpBmp can be larger than OutBMP on one axis: the bands on the other axis still get their color.
+   An InpBmp under 12x12 pixels gets the background color, but no fade.
+
+   Note: Both bitmaps must be pf24bit format.
 --------------------------------------------------------------------------------------------------}
 
 {todo 1: FillTriangles: choose correct triangle middle !! }
@@ -273,31 +276,30 @@ VAR
    LNeigbour, MainPixel, RNeigbour: TRGB24;
    Line, NextLine: PRGB24Array;
 
-  { Fills the output bitmap with colored rectangles (top/bottom or left/right halves) }
+  { Fills the output bitmap with colored rectangles (top/bottom or left/right halves).
+    FillRect and not Canvas.Rectangle: Rectangle also draws an outline with Canvas.Pen, whose color is black by default. }
   procedure FillRectangles;
    begin
-    OutBMP.Canvas.Pen.Width := 0;
-
     if (btTop in Border) OR (btBottom in Border) then
      begin
       YCenter:= OutBMP.Height DIV 2;
 
       { Paint rectangles }
       OutBMP.Canvas.Brush.Color := TopColor;
-      OutBMP.Canvas.Rectangle(0,0, OutBMP.Width, YCenter);
+      OutBMP.Canvas.FillRect(Rect(0, 0, OutBMP.Width, YCenter));
 
       OutBMP.Canvas.Brush.Color := BtmColor;
-      OutBMP.Canvas.Rectangle(0,YCenter, OutBMP.Width, OutBMP.Height);
+      OutBMP.Canvas.FillRect(Rect(0, YCenter, OutBMP.Width, OutBMP.Height));
      end
     else
      if (btLeft in Border) OR (btRight in Border) then
       begin
        { Paint rectangles }
        OutBMP.Canvas.Brush.Color := LeftColor;
-       OutBMP.Canvas.Rectangle(0,0, OutBMP.Width DIV 2, OutBMP.Height);
+       OutBMP.Canvas.FillRect(Rect(0, 0, OutBMP.Width DIV 2, OutBMP.Height));
 
        OutBMP.Canvas.Brush.Color := RightColor;
-       OutBMP.Canvas.Rectangle(OutBMP.Width DIV 2, 0, OutBMP.Width, OutBMP.Height);
+       OutBMP.Canvas.FillRect(Rect(OutBMP.Width DIV 2, 0, OutBMP.Width, OutBMP.Height));
       end
    end;
 
@@ -487,6 +489,13 @@ VAR
   procedure FadeBorders;
   VAR r, c: Integer;
   begin
+   if (InpBmp.Width< 12) OR (InpBmp.Height< 12) then EXIT;
+
+   { InpBmp can stick out of OutBMP on one axis. It is already drawn, and the loops below need the first VISIBLE row/column }
+   if iTop < 0
+   then iTop:= 0;
+   if iLeft < 0
+   then iLeft:= 0;
 
    { Top border }
    if (btTop in Border) AND (TopColor > -1) then
@@ -538,7 +547,7 @@ begin
  if OutBMP = NIL
  then raise Exception.Create('FadeBorder: OutBMP parameter cannot be nil');
 
- if (InpBmp.Width< 12) OR (InpBmp.Height< 12) then EXIT;
+ if (InpBmp.Width< 1) OR (InpBmp.Height< 1) then EXIT;
 
  if (OutBMP.Width <= InpBmp.Width)                            { if input and output have same width and... }
  AND (NOT (btTop in Border) OR NOT (btBottom in Border))      { ... we don't have to process the top/bottom border }
@@ -558,9 +567,15 @@ begin
  iTop  := (OutBMP.Height - InpBmp.Height) div 2;
  iLeft := (OutBMP.Width  - InpBmp.Width)  div 2;
 
- { When the wallpaper is larger than the desktop, offsets go negative.
-   Draw centered (Canvas.Draw clips the excess) and exit - no borders to fade. }
- if (iTop < 0) OR (iLeft < 0) then
+ { A negative distance (damaged parameters) would make the fade loops index pixels outside of the scan line }
+ if BkgClrParams.NeighborDist < 0
+ then BkgClrParams.NeighborDist:= 0;
+
+ { When the wallpaper is larger than the desktop on BOTH axes, both offsets are negative.
+   Draw centered (Canvas.Draw clips the excess) and exit - no borders to fade.
+   Larger on ONE axis only (a wallpaper rotated after it was resized): the bands on the other axis must be
+   filled, else they keep what OutBMP showed before - the previous wallpaper. }
+ if (iTop < 0) AND (iLeft < 0) then
   begin
    OutBMP.Canvas.Draw(iLeft, iTop, InpBmp);
    EXIT;
@@ -611,7 +626,11 @@ begin
 
    esTriangles:
     begin
-     FillTriangles;
+     { With bands on two opposite sides only, each band has one color. FillTriangles would also draw the two missing sides,
+       in clBlack: a black line along the edge of OutBMP. }
+     if (Border = [btTop, btBottom]) OR (Border = [btLeft, btRight])
+     then FillRectangles
+     else FillTriangles;
      OutBMP.Canvas.Draw(iLeft, iTop, InpBmp);         { Copy input BMP in the middle of the output BMP }
      if BkgClrParams.FillType= ftFade then  FadeBorders;
     end;
