@@ -142,10 +142,16 @@ begin
   Assert(MaxWidth > 0, 'SmartStretchCrop: MaxWidth must be > 0');
   Assert(MaxHeight > 0, 'SmartStretchCrop: MaxHeight must be > 0');
 
+  { A panorama lower than the viewport is enlarged to its height: 60000x5 in a 200x200 viewport would become 2400000x200 pixels (1.4 GB).
+    So first remove the sides that the last crop would remove anyway. The width that stays is rounded up }
+  if IsPanoramic(BMP.Width, BMP.Height) AND (BMP.Height < MaxHeight)
+  then CropBitmap(BMP, (BMP.Height * MaxWidth + MaxHeight - 1) DIV MaxHeight, BMP.Height);
+
   ResizeOpp.Reset;
   ResizeOpp.MaxWidth  := MaxWidth;
   ResizeOpp.MaxHeight := MaxHeight;
   ResizeOpp.ResizeOpp := roFill;
+  ResizeOpp.ResizePanoram:= TRUE;   { Default FALSE = a panorama (over 6000 pixels wide) keeps its size, and the crop below would cut a small piece out of its middle }
 
   ResizeOpp.ComputeOutputSize(BMP.Width, BMP.Height);
   Stretch(BMP, ResizeOpp.OutW, ResizeOpp.OutH);
@@ -225,7 +231,9 @@ end;
  Stretch provided in: pixels
 
  The image will be enlarged/shrunk as much as possible WITHOUT exceeding either limit.
- Result: At least one dimension equals its max, the other is smaller or equal.
+ Result: At least one dimension equals its max, the other is smaller or equal, but at least 1 pixel.
+         MulDiv gives 0 for an extreme picture: 2000x5 in a 128x128 box is 0.32 pixels high, and StretchF refuses a size of 0.
+         Only the 0 is corrected: MulDiv returns -1 on overflow, and that must still fail (https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-muldiv).
 --------------------------------------------------------------------------------------------------}
 procedure StretchProport(BMP: TBitmap; CONST MaxWidth, MaxHeight: Integer);
 VAR
@@ -251,12 +259,14 @@ begin
     { Image is narrower (portrait-ish) relative to target - constrain by height }
     begin
      NewWidth := MulDiv(MaxHeight, BMP.Width, BMP.Height);
+     if NewWidth = 0 then NewWidth:= 1;
      NewHeight:= MaxHeight;
     end
    else
     { Image is wider (landscape-ish) relative to target - constrain by width }
     begin
      NewHeight:= MulDiv(MaxWidth, BMP.Height, BMP.Width);
+     if NewHeight = 0 then NewHeight:= 1;
      NewWidth := MaxWidth;
     end;
 
@@ -264,7 +274,7 @@ begin
 end;
 
 
-{ Height is automatically computed to maintain aspect ratio. }
+{ Height is automatically computed to maintain aspect ratio. It is at least 1 pixel (see the overload above). }
 procedure StretchProport(BMP: TBitmap; CONST OutWidth: Integer);
 VAR OutHeight: Integer;
 begin
@@ -275,6 +285,7 @@ begin
 
  { Use MulDiv to avoid floating-point and preserve precision }
  OutHeight:= MulDiv(OutWidth, BMP.Height, BMP.Width);
+ if OutHeight = 0 then OutHeight:= 1;
  Stretch(BMP, OutWidth, OutHeight);
 end;
 
@@ -328,6 +339,10 @@ begin
  { Recalculate width/height: NewSize = OrigSize + (OrigSize * Percent / 100) }
  NewWidth := BMP.Width  + Round(ProcentNormal(ResizePercent, BMP.Width));
  NewHeight:= BMP.Height + Round(ProcentNormal(ResizePercent, BMP.Height));
+
+ { A side of a few pixels can round to 0 (5 pixels at -95% = 0.25), and StretchF refuses a size of 0 }
+ if NewWidth  = 0 then NewWidth := 1;
+ if NewHeight = 0 then NewHeight:= 1;
 
  Stretch(BMP, NewWidth, NewHeight);
 end;
