@@ -1,7 +1,7 @@
 UNIT LightFmx.Common.IniFile;
 
 {=============================================================================================================
-   2026.08.10
+   2026.12.24
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Same as LightCore.INIFile but adds support for forms to save themselves to disk.
@@ -135,6 +135,7 @@ TYPE
 IMPLEMENTATION
 
 USES
+   System.Types, System.Math,
    LightCore.IO, LightCore.TextFile, LightCore, LightFmx.Common.AppData;
 
 
@@ -541,19 +542,166 @@ end;
 
 
 
-procedure TIniFileApp.writeSplitter(Comp: TComponent);
+{-----------------------------------------------------------------------------------------------------------------------
+   SPLITTER
+
+   Two keys: 'Name' is the position of the splitter, 'Name.PanelSize' is the size of the panel beside it.
+   FMX puts an aligned splitter back beside its panel, so only the size of the panel can bring the splitter back.
+   The first key is still written: ReadComp reads only a control that has it, and an older build of the program reads nothing else.
+   Only the aligns Left, Right, Top and Bottom are supported.
+   The VCL twin: LightVcl.Common.IniFile.pas.
+-----------------------------------------------------------------------------------------------------------------------}
+
+function isSideways(Splitter: TSplitter): Boolean;
 begin
-  if TControl(Comp).Align = TAlignLayout.Left
-  then WriteFloat(Comp.Owner.Name, Comp.Name, TControl(Comp).Position.X)
+  Result:= Splitter.Align in [TAlignLayout.Left, TAlignLayout.Right];
+end;
+
+
+{ The panel that the user resizes with this splitter, or NIL. The same place as in TSplitter.FindObject (FMX.StdCtrls.pas), which is private.
+  Unlike there, a hidden splitter finds its hidden panel. }
+function findSplitterPanel(Splitter: TSplitter): TControl;
+VAR
+  i: Integer;
+  P: TPointF;
+begin
+  if Splitter.Parent = NIL then EXIT(NIL);
+
+  { # A point just outside the splitter, on the side of the panel }
+  P:= Splitter.Position.Point;
+  case Splitter.Align of
+    TAlignLayout.Left  : P.X:= P.X - 1 - Splitter.Margins.Left;
+    TAlignLayout.Right : P.X:= P.X + 1 + Splitter.Margins.Right  + Splitter.Width;
+    TAlignLayout.Top   : P.Y:= P.Y - 1 - Splitter.Margins.Top;
+    TAlignLayout.Bottom: P.Y:= P.Y + 1 + Splitter.Margins.Bottom + Splitter.Height;
   else
-    if TControl(Comp).Align = TAlignLayout.Top
-    then WriteFloat(Comp.Owner.Name, Comp.Name, TControl(Comp).Position.Y);
+    EXIT(NIL);
+  end;
+
+  { # The control there }
+  for i:= 0 to Splitter.Parent.ChildrenCount - 1 do
+    if (Splitter.Parent.Children[i] is TControl)
+    AND (Splitter.Parent.Children[i] <> Splitter) then
+      begin
+        Result:= TControl(Splitter.Parent.Children[i]);
+        if (Result.Align = Splitter.Align)
+        AND (Result.Visible = Splitter.Visible)
+        AND Result.Margins.MarginRect(Result.BoundsRect).Contains(P)
+        then EXIT;
+      end;
+  Result:= NIL;
+end;
+
+
+{ Gives the panel its new size and moves the splitter, and every other control with the same Align further inside, with it.
+  The outer edge of the panel stays where it is.
+  FMX aligns by itself when it can, in the order of the positions. So each control gets the place where FMX puts it too, computed before the first change. }
+procedure resizeSplitterPanel(Splitter: TSplitter; Panel: TControl; NewSize: Single);
+VAR
+  Available, Delta, PanelPos: Single;
+  Inner: TArray<TControl>;
+  InnerPos: TArray<Single>;
+  Maximized: Boolean;
+  C: TControl;
+  i: Integer;
+begin
+  { # Keep the splitter inside the parent: the form can be smaller than on the day of the save.
+      Not in a maximized form: the form may not have its large size yet. }
+  Maximized:= (Splitter.Root <> NIL)
+          AND (Splitter.Root.GetObject is TCommonCustomForm)
+          AND (TCommonCustomForm(Splitter.Root.GetObject).WindowState = TWindowState.wsMaximized);
+  Available:= 0;
+  if Splitter.Parent is TControl then
+    if isSideways(Splitter)
+    then Available:= TControl(Splitter.Parent).Width
+    else Available:= TControl(Splitter.Parent).Height
+  else
+    if Splitter.Parent is TCommonCustomForm then
+      if isSideways(Splitter)
+      then Available:= TCommonCustomForm(Splitter.Parent).ClientWidth
+      else Available:= TCommonCustomForm(Splitter.Parent).ClientHeight;
+  if (Available > 0) AND NOT Maximized then
+    begin
+      if isSideways(Splitter)
+      then Available:= Available - Splitter.Width
+      else Available:= Available - Splitter.Height;
+      NewSize:= Min(NewSize, Max(1, Available - Splitter.MinSize));
+    end;
+
+  { # The new places }
+  if isSideways(Splitter)
+  then begin Delta:= NewSize - Panel.Width;  PanelPos:= Panel.Position.X; end
+  else begin Delta:= NewSize - Panel.Height; PanelPos:= Panel.Position.Y; end;
+  if Splitter.Align in [TAlignLayout.Right, TAlignLayout.Bottom]
+  then Delta:= -Delta;
+
+  for i:= 0 to Splitter.Parent.ChildrenCount - 1 do
+    if Splitter.Parent.Children[i] is TControl then
+      begin
+        C:= TControl(Splitter.Parent.Children[i]);
+        if (C <> Panel) AND (C.Align = Splitter.Align) then
+          case Splitter.Align of
+            TAlignLayout.Left  : if C.Position.X > PanelPos then begin Inner:= Inner + [C]; InnerPos:= InnerPos + [C.Position.X + Delta]; end;
+            TAlignLayout.Right : if C.Position.X < PanelPos then begin Inner:= Inner + [C]; InnerPos:= InnerPos + [C.Position.X + Delta]; end;
+            TAlignLayout.Top   : if C.Position.Y > PanelPos then begin Inner:= Inner + [C]; InnerPos:= InnerPos + [C.Position.Y + Delta]; end;
+            TAlignLayout.Bottom: if C.Position.Y < PanelPos then begin Inner:= Inner + [C]; InnerPos:= InnerPos + [C.Position.Y + Delta]; end;
+          end;
+      end;
+
+  { # Resize and move }
+  if isSideways(Splitter)
+  then Panel.Width := NewSize
+  else Panel.Height:= NewSize;
+  case Splitter.Align of
+    TAlignLayout.Right : Panel.Position.X:= PanelPos + Delta;
+    TAlignLayout.Bottom: Panel.Position.Y:= PanelPos + Delta;
+  end;
+  for i:= 0 to High(Inner) do
+    if isSideways(Splitter)
+    then Inner[i].Position.X:= InnerPos[i]
+    else Inner[i].Position.Y:= InnerPos[i];
+end;
+
+
+procedure TIniFileApp.writeSplitter(Comp: TComponent);
+VAR
+  Splitter: TSplitter;
+  Panel: TControl;
+  Size: Single;
+begin
+  Splitter:= Comp as TSplitter;
+  if NOT (Splitter.Align in [TAlignLayout.Left, TAlignLayout.Right, TAlignLayout.Top, TAlignLayout.Bottom]) then EXIT;
+
+  if isSideways(Splitter)
+  then WriteFloat(Comp.Owner.Name, Comp.Name, Splitter.Position.X)
+  else WriteFloat(Comp.Owner.Name, Comp.Name, Splitter.Position.Y);
+
+  Panel:= findSplitterPanel(Splitter);
+  if Panel = NIL then EXIT;
+  if isSideways(Splitter)
+  then Size:= Panel.Width
+  else Size:= Panel.Height;
+  if Size > 0                      { A panel dragged shut: the key keeps the last size it had while it was open }
+  then WriteFloat(Comp.Owner.Name, Comp.Name + '.PanelSize', Size);
 end;
 
 
 
 procedure TIniFileApp.readSplitter(Comp: TComponent);
+VAR
+  Panel: TControl;
+  Size: Single;
 begin
+  Size:= ReadFloat(Comp.Owner.Name, Comp.Name + '.PanelSize', 0);
+  if Size > 0 then
+    begin
+      Panel:= findSplitterPanel(Comp as TSplitter);
+      if Panel <> NIL
+      then resizeSplitterPanel(TSplitter(Comp), Panel, Size);
+      EXIT;
+    end;
+
+  { An INI file without the size of the panel }
   if TControl(Comp).Align = TAlignLayout.Left
   then TControl(Comp).Position.X:= ReadFloat(Comp.Owner.Name, Comp.Name, TControl(Comp).Position.X)
   else
