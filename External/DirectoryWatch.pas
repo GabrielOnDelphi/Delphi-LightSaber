@@ -200,15 +200,15 @@ begin
       begin
       if GetOverlappedResult(FDirHandle, Overlap, ResSize, False) then
        begin
-         NotifyData := FIOResult;
-
-         // check overflow
+         // Overflow: too many changes at once. Windows wrote nothing into the buffer, which still holds the names of an earlier answer. The watch goes on.
          if ResSize = 0 then
           begin
            ErrorMessage := SysErrorMessage(ERROR_NOTIFY_ENUM_DIR);
            SignalError(ErrorMessage, ERROR_NOTIFY_ENUM_DIR);
+           Continue;
           end;
 
+         NotifyData := FIOResult;
          REPEAT
            NextEntry := NotifyData^.NextEntryOffset;
 
@@ -238,6 +238,7 @@ begin
     begin
      ErrorMessage := SysErrorMessage(GetLastError);
      SignalError(ErrorMessage);
+     Terminate;     // Windows refuses the next call too (the folder was deleted between two calls), so the thread would post errors without end
     end;
 
  except

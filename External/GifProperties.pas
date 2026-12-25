@@ -57,6 +57,7 @@ CONST
 { Returns True if the GIF file contains more than one frame (animated).
   Parses only headers and skips compressed data — does not decode any pixels.
   A file that ends too early (an interrupted download or copy) ends the scan: the frames found until then decide.
+  A file that exists but cannot be opened (locked by another program) gives False. A missing file raises EFOpenError.
   Tested with 100MB GIF: ~4.1s }
 function IsAnimatedGif(CONST FileName: string): Boolean;
 VAR
@@ -95,7 +96,15 @@ VAR
 
 begin
   Result:= False;
-  fs:= TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
+  TRY
+    fs:= TFileStream.Create(FileName, fmOpenRead or fmShareDenyNone);   // DenyNone: also when another program has the file open for writing
+  EXCEPT
+    on EFOpenError do
+      if FileExists(FileName)
+      then EXIT(False)     // Locked by another program, or no right to read it
+      else RAISE;
+  END;
+
   TRY
     TRY
       // Read and validate GIF header
@@ -152,7 +161,6 @@ begin
         end;
     EXCEPT
       // Corrupt GIF - treat as not animated (Result stays False). A cut-off GIF raises nothing here: every read above is checked.
-      // File-not-found exceptions propagate from TFileStream.Create above.
     END;
   FINALLY
     FreeAndNil(fs);

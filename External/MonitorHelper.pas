@@ -24,7 +24,7 @@ UNIT MonitorHelper;
 INTERFACE
 
 USES
-  Winapi.Windows, System.SysUtils, system.StrUtils, Vcl.Forms;
+  Winapi.Windows, Winapi.MultiMon, System.SysUtils, system.StrUtils, Vcl.Forms;
 
 CONST
   DM_DISPLAYQUERYORIENTATION = $01000000;
@@ -91,6 +91,9 @@ TYPE
 
   TMonitorHelper = class helper for TMonitor
   private
+    function  outputName: string;
+    function  readDevice(out Device: TDisplayDevice): Boolean;
+    function  GetLegacyDeviceID: string;
     function  GetFriendlyName: String;
     function  GetSupportsRotation: Boolean;
     function  GetOrientation: TMonitorOrientation;
@@ -101,6 +104,7 @@ TYPE
     property FriendlyName: String read GetFriendlyName;
     property DeviceID:     String read GetDeviceID;
     property DeviceString: String read GetDeviceString;
+    property LegacyDeviceID: string read GetLegacyDeviceID;   { The DeviceID that older versions of this unit returned. Wrong when there are two or more monitors or video outputs. Only for a program that saved settings under that ID }
 
     property Orientation: TMonitorOrientation read GetOrientation write SetOrientation;
     property SupportsRotation: Boolean read GetSupportsRotation;
@@ -118,26 +122,55 @@ IMPLEMENTATION
 
 
 
+{ The video output that shows this monitor, for example '\\.\DISPLAY1'. '' if Windows does not know the monitor any more.
+  Self.MonitorNum cannot be used for this: it counts the monitors of the desktop, and EnumDisplayDevices(nil, Index) counts all the outputs of all the video cards, also the unused ones.
+  https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-monitorinfoexw }
+function TMonitorHelper.outputName: string;
+var
+  Info: TMonitorInfoEx;
+begin
+  ZeroMemory(@Info, SizeOf(Info));
+  Info.cbSize := SizeOf(Info);
+  if GetMonitorInfo(Self.Handle, @Info)
+  then Result := Info.szDevice
+  else Result := '';
+end;
+
+
+{ The monitor connected to that output. FALSE: Windows has no device for it }
+function TMonitorHelper.readDevice(out Device: TDisplayDevice): Boolean;
+var
+  Output: string;
+begin
+  ZeroMemory(@Device, SizeOf(Device));
+  Device.cb := SizeOf(Device);
+  Output := outputName;
+  Result := (Output <> '') and EnumDisplayDevices(PChar(Output), 0, Device, 0);
+end;
+
+
 function TMonitorHelper.GetFriendlyName: String;
 var
   displayDevice: TDisplayDevice;
-  devName: String;
 begin
   // todo: get friendly name from EDID
-  Result := '';
-  ZeroMemory(@displayDevice, SizeOf(displayDevice));
-  displayDevice.cb := SizeOf(displayDevice);
-
-  if EnumDisplayDevices(nil, Self.MonitorNum, displayDevice, 0) then
-   begin
-    devName := displayDevice.DeviceName;
-    EnumDisplayDevices(PChar(devName), 0, displayDevice, 0);
-    Result := displayDevice.DeviceName;
-   end;
+  if readDevice(displayDevice)
+  then Result := displayDevice.DeviceName
+  else Result := '';
 end;
 
 
 function TMonitorHelper.GetDeviceID: String;
+var
+  displayDevice: TDisplayDevice;
+begin
+  if readDevice(displayDevice)
+  then Result := displayDevice.DeviceID
+  else Result := '';
+end;
+
+
+function TMonitorHelper.GetLegacyDeviceID: String;
 var
   displayDevice: TDisplayDevice;
   devName: String;
@@ -158,18 +191,10 @@ end;
 function TMonitorHelper.GetDeviceString: String;
 VAR
   displayDevice: TDisplayDevice;
-  devName: String;
 begin
-  Result := '';
-  ZeroMemory(@displayDevice, SizeOf(displayDevice));
-  displayDevice.cb := SizeOf(displayDevice);
-
-  if EnumDisplayDevices(nil, Self.MonitorNum, displayDevice, 0) then
-   begin
-    devName := displayDevice.DeviceName;
-    EnumDisplayDevices(PChar(devName), 0, displayDevice, 0);
-    Result := displayDevice.DeviceString;
-   end;
+  if readDevice(displayDevice)
+  then Result := displayDevice.DeviceString
+  else Result := '';
 end;
 
 
@@ -183,20 +208,18 @@ end;
 function TMonitorHelper.GetSupportsRotation: Boolean;
 var
   devMode: TDevMode;
-  displayDevice: TDisplayDevice;
+  Output: string;
 begin
   Result := False;
 
-  ZeroMemory(@displayDevice, SizeOf(displayDevice));
-  displayDevice.cb := SizeOf(displayDevice);
-
-  if EnumDisplayDevices(nil, Self.MonitorNum, displayDevice, 0) then
+  Output := outputName;
+  if Output <> '' then
   begin
     ZeroMemory(@devMode, SizeOf(devMode));
     devMode.dmSize := SizeOf(devMode);
     devMode.dmFields := DM_DISPLAYQUERYORIENTATION;
 
-    Result := (ChangeDisplaySettingsEx(@displayDevice.DeviceName, devMode, 0, CDS_TEST, nil) = DISP_CHANGE_SUCCESSFUL);
+    Result := (ChangeDisplaySettingsEx(PChar(Output),devMode, 0, CDS_TEST, nil) = DISP_CHANGE_SUCCESSFUL);
   end;
 end;
 
@@ -204,19 +227,17 @@ end;
 function TMonitorHelper.GetOrientation: TMonitorOrientation;
 var
   devMode: TDeviceMode;
-  displayDevice: TDisplayDevice;
+  Output: string;
 begin
   Result := moLandscape;
 
-  ZeroMemory(@displayDevice, SizeOf(displayDevice));
-  displayDevice.cb := SizeOf(displayDevice);
-
-  if EnumDisplayDevices(nil, Self.MonitorNum, displayDevice, 0) then
+  Output := outputName;
+  if Output <> '' then
   begin
     ZeroMemory(@devMode, SizeOf(devMode));
     devMode.dmSize := SizeOf(devMode);
 
-    if EnumDisplaySettings(@displayDevice.DeviceName, ENUM_CURRENT_SETTINGS, devMode) then
+    if EnumDisplaySettings(PChar(Output),ENUM_CURRENT_SETTINGS, devMode) then
     begin
       case Pdevicemode(@devMode)^.union1.dmDisplayOrientation of
         DMDO_DEFAULT: Result := moLandscape;
@@ -234,18 +255,16 @@ end;
 procedure TMonitorHelper.SetOrientation(ANewOrientation: TMonitorOrientation);
 var
   devMode: TDevMode;
-  displayDevice: TDisplayDevice;
+  Output: string;
   dwTemp: DWORD;
 begin
-  ZeroMemory(@displayDevice, SizeOf(displayDevice));
-  displayDevice.cb := SizeOf(displayDevice);
-
-  if EnumDisplayDevices(nil, Self.MonitorNum, displayDevice, 0) then
+  Output := outputName;
+  if Output <> '' then
   begin
     ZeroMemory(@devMode, SizeOf(devMode));
     devMode.dmSize := SizeOf(devMode);
 
-    if EnumDisplaySettings(@displayDevice.DeviceName, ENUM_CURRENT_SETTINGS, devMode) then
+    if EnumDisplaySettings(PChar(Output),ENUM_CURRENT_SETTINGS, devMode) then
     begin
       if Odd(Pdevicemode(@devMode)^.union1.dmDisplayOrientation) <> Odd(Ord(ANewOrientation)) then
        begin
@@ -257,7 +276,7 @@ begin
       if Pdevicemode(@devMode)^.union1.dmDisplayOrientation <> DWORD(Ord(ANewOrientation)) then
        begin
         Pdevicemode(@devMode)^.union1.dmDisplayOrientation := DWORD(Ord(ANewOrientation));
-        ChangeDisplaySettingsEx(@displayDevice.DeviceName, devMode, 0, 0, nil);
+        ChangeDisplaySettingsEx(PChar(Output), devMode, 0, 0, nil);
        end;
     end;
   end;
