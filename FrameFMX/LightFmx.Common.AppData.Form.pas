@@ -1,7 +1,7 @@
 ﻿UNIT LightFmx.Common.AppData.Form;
 
 {=============================================================================================================
-   2026.12.24
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    DESCRIPTION
@@ -105,12 +105,11 @@ TYPE
     FOnAfterCtur: TNotifyEvent;
     FCloseOnEscape: Boolean;
     FVKSubscriptionId: TSubscriptionId;
-    FShownAfterSave: Boolean;     { TRUE when the form was shown again after its last save, so there can be something new to save (saveAgain) }
+    FPreReleaseDone: Boolean;     { TRUE once FormPreRelease and the SaveForm after it have worked. FFormSaved becomes FALSE again when the form is shown or closed again, this one never: a descendant counts on "once" }
     FVKPaddingApplied: Boolean;   { TRUE while HandleVKStateChange holds Padding.Bottom raised above the virtual keyboard }
     FVKSavedPadding: Single;      { Padding.Bottom as it was before the keyboard raised it (e.g. the Android nav-bar inset) — restored on keyboard hide }
     procedure SetGuiProperties(Form: TForm);
     procedure HandleVKStateChange(const Sender: TObject; const M: TMessage);
-    procedure saveAgain;
     procedure QueuedPostInitialize;   { Deferred from Loaded via ForceQueue. A NAMED method (not an anonymous block) so Destroy can cancel the pending entry with TThread.RemoveQueuedEvents — an anonymous TThreadProcedure cannot be removed, and a form freed before the queue drains would be dereferenced (use-after-free) when the block finally runs. }
     {$IFDEF ANDROID}
     procedure RegisterInsetsListener;   { Subscribe (once, app-wide) to FMX's inset-changed callback so padding is re-applied the moment insets arrive and on every later change. See ApplyAndroidWindowInsets. }
@@ -118,7 +117,7 @@ TYPE
     {$ENDIF}
   protected
     FEmbedded: Boolean;    { TRUE when form's layout is reparented into another form (embedded mode) }
-    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception) — from then on FormPreRelease does not run again, and only saveAgain saves the form. FFormSaved is always FALSE while FormPreRelease runs, so it cannot gate one-time cleanup there: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. So an override of FormPreRelease only saves; it frees its objects in Destroy. Same as the VCL frame. }
+    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception). The next show or close of the form sets it back to FALSE, so the form is saved again; FormPreRelease does not run again then (FPreReleaseDone). FFormSaved is always FALSE while FormPreRelease runs, so it cannot gate one-time cleanup there: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. So an override of FormPreRelease only saves; it frees its objects in Destroy. Same as the VCL frame. }
     FSavingInProgress: Boolean; { TRUE while saveBeforeExit works — separate reentrancy guard so a second Close arriving while FormPreRelease/SaveForm pump messages (e.g. a confirmation dialog) cannot re-enter and run FormPreRelease twice. Cannot reuse FFormSaved for this: it must stay FALSE until FormPreRelease returns (see above). }
     FSaveFailed: Boolean;       { TRUE after FormPreRelease or SaveForm raised. The automatic calls (TAppData.Destroy, Destroy) then do not try again, so a save that keeps failing cannot raise inside a destructor. A close of the user (DoClose) clears it and tries again. Same as the VCL frame (LightVcl.Visual.AppDataForm.pas). }
     procedure CreateToolbar;
@@ -405,9 +404,8 @@ begin
   if Action <> TCloseAction.caNone then
    begin
     FSaveFailed:= FALSE;     { The user closes again after a failed save: try once more. In FMX, Close reaches the save through DoClose (CloseQuery does not save). }
-    if FFormSaved            { Closed before, and shown again }
-    then saveAgain
-    else saveBeforeExit;
+    FFormSaved := FALSE;     { Closed before, and maybe changed since: save again. Not only in DoShow: a form that is minimized on close is not shown again }
+    saveBeforeExit;
    end;
 end;
 
@@ -416,31 +414,7 @@ end;
 procedure TLightForm.DoShow;
 begin
   inherited DoShow;
-  if FFormSaved
-  then FShownAfterSave:= TRUE;
-end;
-
-
-{ The form was saved, and FormPreRelease has run. The user showed the form again: save its new position and its new values.
-  FormPreRelease does not run a second time, because a descendant counts on "once". }
-procedure TLightForm.saveAgain;
-begin
-  if FSavingInProgress
-  OR AppData.Initializing then EXIT;
-
-  FSavingInProgress:= TRUE;
-  try
-    try
-      if AutoState > asNone
-      then SaveForm;
-      FShownAfterSave:= FALSE;     { Only here: after an exception the next close of the user tries again }
-    except
-      FSaveFailed:= TRUE;
-      RAISE;
-    end;
-  finally
-    FSavingInProgress:= FALSE;
-  end;
+  FFormSaved:= FALSE;
 end;
 
 
@@ -467,19 +441,12 @@ begin
 end;
 
 
-{ Runs FormPreRelease and saves the form, once. Called again it saves only a form that was shown after its last save (saveAgain).
+{ Runs FormPreRelease and saves the form, once. Called again it saves only a form that was shown or closed after its last save, without FormPreRelease.
   A save that raised is tried again only by the next close of the user (FSaveFailed).
   Tech details: It is enough to put SaveBeforeExit in these two places only: OnCloseQuery and OnDestroy.
   Details: https://groups.google.com/forum/#!msg/borland.public.delphi.objectpascal/82AG0_kHonU/ft53lAjxWRMJ }
 procedure TLightForm.saveBeforeExit;
 begin
-  if FFormSaved then
-   begin
-    if FShownAfterSave AND NOT FSaveFailed
-    then saveAgain;
-    EXIT;
-   end;
-
   if NOT FFormSaved
   AND NOT FSavingInProgress   // Reentrancy guard - see the field's declaration comment.
   AND NOT FSaveFailed         // A failed save is tried again only by a close of the user - see the field's declaration comment.
@@ -488,11 +455,12 @@ begin
     FSavingInProgress:= TRUE;
     try
       try
-        FormPreRelease;
+        if NOT FPreReleaseDone
+        then FormPreRelease;
 
         if AutoState > asNone   // Give the user the option not to save the form
         then SaveForm;
-        FShownAfterSave:= FALSE;
+        FPreReleaseDone:= TRUE; // Only here: when SaveForm raises, the next close of the user runs FormPreRelease again
         FFormSaved:= TRUE;      // Only here: after an exception the form is not saved, and the next close of the user saves it
       except
         FSaveFailed:= TRUE;
@@ -537,7 +505,7 @@ begin
 end;
 
 
-{ Called once, when FFormSaved = False. Called again, at the next close of the user, only after it or SaveForm raised (see saveBeforeExit) }
+{ Called once, when FPreReleaseDone = False. Called again, at the next close of the user, only after it or SaveForm raised (see saveBeforeExit) }
 procedure TLightForm.FormPreRelease;
 VAR
    Cb: TProc;
