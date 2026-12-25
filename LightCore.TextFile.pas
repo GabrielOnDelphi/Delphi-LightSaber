@@ -102,11 +102,9 @@ USES
 --------------------------------------------------------------------------------------------------}
  function  HasUtf16Mark        (CONST Bytes: TBytes): Boolean;                                     { TRUE if Bytes start with the UTF-16 little-endian byte order mark, FF FE }
  function  LooksLikeUtf16      (CONST Bytes: TBytes): Boolean;                                     { A guess, for text without a byte order mark: UTF-16 (TRUE) or the OEM code page (FALSE) }
- function  HasZero             (CONST Bytes: TBytes): Boolean;
  function  Utf16ToStr          (CONST Bytes: TBytes; Start: Integer): string;                      { Start: index of the first byte to convert. 2 skips the byte order mark }
  {$IFDEF MSWINDOWS}
  function  OemToStr            (CONST Bytes: TBytes): string;                                      { From the OEM code page (the old DOS character set). Zeros are left out }
- function  IncompleteCharBytes (CONST Bytes: TBytes; Utf16: Boolean; CodePage: Cardinal = CP_OEMCP): Integer;   { How many bytes at the end of Bytes are the start of a character whose rest is still missing (0 to 3) }
  {$ENDIF}
 
 
@@ -834,15 +832,6 @@ begin
 end;
 
 
-function HasZero(CONST Bytes: TBytes): Boolean;
-VAR B: Byte;
-begin
-  for B in Bytes do
-    if B = 0 then EXIT(TRUE);
-  Result:= FALSE;
-end;
-
-
 { An odd last byte is no character }
 function Utf16ToStr(CONST Bytes: TBytes; Start: Integer): string;
 begin
@@ -871,27 +860,6 @@ begin
   Result:= string(Ansi);
 end;
 
-
-function IncompleteCharBytes(CONST Bytes: TBytes; Utf16: Boolean; CodePage: Cardinal = CP_OEMCP): Integer;
-VAR i, Even: Integer;
-begin
-  if Utf16 then
-    begin
-      Result:= Length(Bytes) MOD 2;
-      Even:= Length(Bytes) - Result;
-      if (Even >= 2) AND (Bytes[Even-1] in [$D8..$DB])     { The first half of a surrogate pair }
-      then Inc(Result, 2);
-      EXIT;
-    end;
-
-  { From the start, because the second byte of a character can look like a first byte }
-  i:= 0;
-  WHILE i < Length(Bytes) DO
-    if IsDBCSLeadByteEx(CodePage, Bytes[i])
-    then Inc(i, 2)
-    else Inc(i);
-  Result:= i - Length(Bytes);                              { 1 when the last byte is a first byte }
-end;
 {$ENDIF}
 
 

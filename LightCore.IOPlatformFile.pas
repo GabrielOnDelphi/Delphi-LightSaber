@@ -176,8 +176,8 @@ begin
     { A LF with a CR before it is a finished Windows line ending. Writing a second CR
       would give CR CR LF, which is what corrupted files that held both kinds. }
     if (B = CHAR_LF) AND (PrevB <> CHAR_CR)
-    then OutStream.Write(Pair, 2)   { solitary LF -> CRLF }
-    else OutStream.Write(B, 1);
+    then OutStream.WriteBuffer(Pair, 2)   { solitary LF -> CRLF }
+    else OutStream.WriteBuffer(B, 1);
 
     PrevB:= B;
 
@@ -216,7 +216,7 @@ begin
 
     { Skip CR characters - keep everything else including LF }
     if B <> CHAR_CR
-    then OutStream.Write(B, 1);
+    then OutStream.WriteBuffer(B, 1);
 
     if Assigned(Notify)
     then begin
@@ -258,7 +258,7 @@ begin
       as CRLF - the difference is whether the LF that follows is written again or dropped. }
     if PendingCR then
      begin
-       OutStream.Write(Pair, 2);
+       OutStream.WriteBuffer(Pair, 2);
        PendingCR:= FALSE;
        if B = CHAR_LF
        then CONTINUE;      { that LF belonged to the CR and was just written - do not write it twice }
@@ -266,11 +266,11 @@ begin
 
     if B = CHAR_CR
     then PendingCR:= TRUE
-    else OutStream.Write(B, 1);
+    else OutStream.WriteBuffer(B, 1);
   end;
 
   if PendingCR             { CR as the very last byte of the file }
-  then OutStream.Write(Pair, 2);
+  then OutStream.WriteBuffer(Pair, 2);
 end;
 
 
@@ -303,7 +303,7 @@ begin
 
     if PendingCR then
      begin
-       OutStream.Write(Pair, 2);      { the held-back CR, written as a full CRLF }
+       OutStream.WriteBuffer(Pair, 2);      { the held-back CR, written as a full CRLF }
        PendingCR:= FALSE;
        if B = CHAR_LF
        then begin                     { that LF belonged to the CR - already written }
@@ -320,8 +320,8 @@ begin
     then PendingCR:= TRUE             { decide on the next byte }
     else
       if B = CHAR_LF
-      then OutStream.Write(Pair, 2)   { solitary LF -> CRLF }
-      else OutStream.Write(B, 1);
+      then OutStream.WriteBuffer(Pair, 2)   { solitary LF -> CRLF }
+      else OutStream.WriteBuffer(B, 1);
 
     if Assigned(Notify)
     then begin
@@ -331,7 +331,7 @@ begin
   end;
 
   if PendingCR                        { CR as the very last byte of the file }
-  then OutStream.Write(Pair, 2);
+  then OutStream.WriteBuffer(Pair, 2);
 
   { Signal completion }
   if Assigned(Notify)
@@ -339,6 +339,23 @@ begin
 end;
 
 
+
+{ Raises when the stream starts with a UTF-16 byte order mark: a line ending is 4 bytes there, and the byte-level
+  conversion would destroy the text. UTF-16 without the mark is not detected. The stream must be at position 0 and is left there. }
+procedure refuseUtf16(InStream: TStream; CONST Message: string);
+VAR Mark: array[0..1] of Byte;
+begin
+  if InStream.Size < 2 then EXIT;
+  InStream.ReadBuffer(Mark, 2);
+  InStream.Position:= 0;
+  if ((Mark[0] = $FF) AND (Mark[1] = $FE))
+  OR ((Mark[0] = $FE) AND (Mark[1] = $FF))
+  then raise Exception.Create(Message);
+end;
+
+
+
+{ The four file-based conversions raise on a UTF-16 file (see refuseUtf16), before the output file is created }
 
 { File-based conversion: Windows to Unix line endings }
 procedure WinToUnix(CONST InputFile, OutputFile: String; Notify: TConvertNotify);
@@ -351,6 +368,7 @@ begin
 
   InpStream:= TBufferedFileStream.Create(InputFile, fmOpenRead OR fmShareDenyWrite, 1*mb);
   TRY
+    refuseUtf16(InpStream, 'WinToUnix: UTF-16 files are not supported: ' + InputFile);
     OutStream:= TBufferedFileStream.Create(OutputFile, fmCreate OR fmOpenWrite, 1*mb);
     TRY
       WinToUnix(InpStream, OutStream, Notify);
@@ -376,6 +394,7 @@ begin
   OutStream:= nil;  
   TRY
     InpStream:= TBufferedFileStream.Create(InputFile, fmOpenRead OR fmShareDenyWrite, 1*mb);
+    refuseUtf16(InpStream, 'UnixToWin: UTF-16 files are not supported: ' + InputFile);
     OutStream:= TBufferedFileStream.Create(OutputFile, fmCreate OR fmOpenWrite, 1*mb);
     UnixToWin(InpStream, OutStream, Notify);
   FINALLY
@@ -398,8 +417,9 @@ begin
 
   InpStream:= TBufferedFileStream.Create(InputFile, fmOpenRead OR fmShareDenyWrite, 1*mb);
   TRY
+    refuseUtf16(InpStream, 'MacToWin: UTF-16 files are not supported: ' + InputFile);
     Result:= IsMacFile(InpStream);
-    if Result then 
+    if Result then
     begin
       InpStream.Position:= 0;  { Reset after IsMacFile scan }
       OutStream:= TBufferedFileStream.Create(OutputFile, fmCreate OR fmOpenWrite, 1*mb);
@@ -428,6 +448,7 @@ begin
   OutStream:= nil;
   TRY
     InpStream:= TBufferedFileStream.Create(InputFile, fmOpenRead OR fmShareDenyWrite, 1*mb);
+    refuseUtf16(InpStream, 'AnyToWin: UTF-16 files are not supported: ' + InputFile);
     OutStream:= TBufferedFileStream.Create(OutputFile, fmCreate OR fmOpenWrite, 1*mb);
     AnyToWin(InpStream, OutStream, Notify);
   FINALLY
@@ -440,7 +461,9 @@ end;
 { Rewrites the file so that every line ending is CRLF.
   The file is written back ONLY when the conversion really changed something, so a folder of
   already-correct files keeps its time stamps and nothing is rewritten for nothing.
-  Returns TRUE when the file was changed. }
+  Returns TRUE when the file was changed.
+  Raises on a file that starts with a UTF-16 byte order mark: a line ending is 4 bytes there, and the byte-level
+  conversion would destroy the text, also in a file that is already correct. UTF-16 without the mark is not detected. }
 function FixEntersInPlace(CONST FileName: string): Boolean;
 VAR
    InpStream, OutStream: TMemoryStream;
@@ -451,6 +474,8 @@ begin
   InpStream:= TMemoryStream.Create;
   TRY
     InpStream.LoadFromFile(FileName);
+    refuseUtf16(InpStream, 'FixEntersInPlace: UTF-16 files are not supported. The file was not changed: ' + FileName);
+
     OutStream:= TMemoryStream.Create;
     TRY
       AnyToWin(InpStream, OutStream, NIL);

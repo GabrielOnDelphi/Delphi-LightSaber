@@ -100,14 +100,18 @@ TYPE
 
   TLightStream= class(System.Classes.TBufferedFileStream)
    private
+     FWrittenSinceSize: Boolean;                  // The write buffer may hold bytes that are not on disk yet. See GetSize
      CONST LisaMagicNumber: Cardinal= $6153694C;     // The LiSa string for "Light Saber'.
      CONST LisaMagicNumberOld: Cardinal= $4C695361;  // Backward compat: byte-swapped version used before 2026
      CONST FrozenPaddingSize = 64;                // NEVER-EVER MODIFY THIS CONSTANT! All files saved with this constant will not work anymore. Enough for 16 Integer variables.
      function readSignature: AnsiString;
      procedure checkSafetyLimit(Count: Cardinal);
+   protected
+     function GetSize: Int64; override;           // Keeps the read buffer
    public
      constructor CreateRead (CONST FileName: string; BufferSize: Integer = 1*MB);   // BufferSize also makes the parameter list differ from CreateWrite's (else W1029 in every unit that uses this class)
      constructor CreateWrite(CONST FileName: string);
+     function  Write(const Buffer; Count: Longint): Longint; override;
 
      { Header }
      procedure WriteHeader (CONST Signature: AnsiString; Version: Word);
@@ -240,6 +244,32 @@ end;
 constructor TLightStream.CreateWrite(CONST FileName: string);
 begin
   inherited Create(FileName, fmOpenWrite OR fmCreate);
+end;
+
+
+{ The size of the stream, bytes not yet on disk included.
+  The inherited GetSize moves to the end of the file and back, and TBufferedFileStream.Seek(soEnd) empties the read buffer.
+  Every routine that checks a length against Size would then read the whole buffer from disk again for each string.
+  So ask the operating system for the file size, and leave the buffer alone.
+  It is asked each time, never remembered: SetSize or another program can change the file.
+  FileSeek moves the file pointer of the handle. TBufferedFileStream does not rely on it: it seeks to its own position before each read and write of the file.
+  After a write, the inherited GetSize runs once: it also writes the buffer to disk. }
+function TLightStream.GetSize: Int64;
+begin
+  if FWrittenSinceSize then
+    begin
+      Result:= inherited GetSize;
+      FWrittenSinceSize:= FALSE;
+    end
+  else
+    Result:= FileSeek(Handle, Int64(0), soFromEnd);
+end;
+
+
+function TLightStream.Write(const Buffer; Count: Longint): Longint;
+begin
+  FWrittenSinceSize:= TRUE;
+  Result:= inherited Write(Buffer, Count);
 end;
 
 
