@@ -119,6 +119,10 @@ type
     [Test]
     procedure MoveFolderSlow_TwoDestinationNamesOfOneFile_ContentsDiffer_RaisesKeepsSource;
     [Test]
+    procedure MoveFolder_TwoDestinationNamesOfOneFolder_RaisesKeepsSource;
+    [Test]
+    procedure MoveFolder_DestinationHoldsJunctionElsewhere_Moves;
+    [Test]
     procedure MoveFolder_SourceJunctionHeldOpen_RaisesKeepsSource;
     [Test]
     procedure MoveFolder_BrokenJunctionInSource_Moves;
@@ -812,7 +816,7 @@ begin
   end;
   Assert.IsTrue(FileExists(TPath.Combine(FVictim, 'plain.txt')), 'MoveFolder: the source file plain.txt must survive');
   Assert.IsTrue(FileExists(TPath.Combine(FVictim, 'Sub\inner.txt')), 'MoveFolder: the source file Sub\inner.txt must survive');
-  Assert.IsTrue(ContainsText(Refusal, 'are one file'), 'MoveFolder must name the reason. Got: "'+ Refusal+ '"');
+  Assert.IsTrue(ContainsText(Refusal, 'one would overwrite the other'), 'MoveFolder must name the reason. Got: "'+ Refusal+ '"');
   Assert.AreEqual('old', TFile.ReadAllText(TPath.Combine(Dest, 'plain.txt')), 'MoveFolder: nothing must be copied before the refusal');
 end;
 
@@ -842,9 +846,61 @@ begin
   end;
   Assert.IsTrue(FileExists(TPath.Combine(FVictim, 'plain.txt')), 'MoveFolderSlow: the source file plain.txt must survive');
   Assert.IsTrue(FileExists(TPath.Combine(FVictim, 'Sub\inner.txt')), 'MoveFolderSlow: the source file Sub\inner.txt must survive');
-  Assert.IsTrue(ContainsText(Refusal, 'are one file'), 'MoveFolderSlow must name the reason. Got: "'+ Refusal+ '"');
+  Assert.IsTrue(ContainsText(Refusal, 'one would overwrite the other'), 'MoveFolderSlow must name the reason. Got: "'+ Refusal+ '"');
 end;
 {$WARN SYMBOL_DEPRECATED ON}
+
+
+{ FRoot\Dest\Other is a junction to FRoot\Dest\Sub. The source holds Sub\inner.txt and Other\inner.txt with different contents: both copies would be one file.
+  The destination holds no inner.txt yet, so only the folders tell. The junction and its target lie inside FRoot }
+procedure TTestDeleteGuard.MoveFolder_TwoDestinationNamesOfOneFolder_RaisesKeepsSource;
+VAR SubFile, OtherFile, Dest, Link, Refusal: string;
+begin
+  buildPlainVictim;
+  SubFile  := TPath.Combine(FVictim, 'Sub\inner.txt');
+  OtherFile:= TPath.Combine(FVictim, 'Other\inner.txt');
+  Dest     := TPath.Combine(FRoot, 'Dest');
+  Link     := TPath.Combine(Dest, 'Other');
+  assertInsideRoot(FVictim);
+  assertInsideRoot(Link);
+  Assert.IsTrue(System.SysUtils.ForceDirectories(ExtractFileDir(OtherFile)), 'Precondition: cannot create the folder of '+ OtherFile);
+  TFile.WriteAllText(OtherFile, 'other content');
+  Assert.IsTrue(System.SysUtils.ForceDirectories(TPath.Combine(Dest, 'Sub')), 'Precondition: cannot create the folders of '+ Dest);
+  Assert.IsTrue(makeJunction(Link, TPath.Combine(Dest, 'Sub')), 'Precondition: mklink /J must create the junction '+ Link);
+
+  Refusal:= '';
+  try
+    MoveFolder(FVictim, Dest, TRUE);
+  except
+    on E: Exception do Refusal:= E.Message;
+  end;
+  Assert.IsTrue(FileExists(SubFile), 'MoveFolder: the source file must survive: '+ SubFile);
+  Assert.IsTrue(FileExists(OtherFile), 'MoveFolder: the source file must survive: '+ OtherFile);
+  Assert.IsTrue(ContainsText(Refusal, 'one would overwrite the other'), 'MoveFolder must name the reason. Got: "'+ Refusal+ '"');
+  Assert.IsFalse(FileExists(TPath.Combine(Dest, 'plain.txt')), 'MoveFolder: nothing must be copied before the refusal: '+ Dest);
+end;
+
+
+{ FRoot\Dest\Sub is a junction to FRoot\Target, a folder that no other name of the destination leads to: no danger, the files go through it }
+procedure TTestDeleteGuard.MoveFolder_DestinationHoldsJunctionElsewhere_Moves;
+VAR Dest, Link, Moved: string;
+begin
+  buildTarget;
+  buildPlainVictim;
+  Dest := TPath.Combine(FRoot, 'Dest');
+  Link := TPath.Combine(Dest, 'Sub');
+  Moved:= TPath.Combine(FTarget, 'inner.txt');
+  assertInsideRoot(FVictim);
+  assertInsideRoot(Link);
+  Assert.IsTrue(System.SysUtils.ForceDirectories(Dest), 'Precondition: cannot create '+ Dest);
+  Assert.IsTrue(makeJunction(Link, FTarget), 'Precondition: mklink /J must create the junction '+ Link);
+
+  MoveFolder(FVictim, Dest, TRUE);
+  waitGone(FVictim);
+  Assert.IsTrue(FileExists(Moved), 'MoveFolder must move the file through the junction: '+ Moved);
+  Assert.IsTrue(FileExists(FKeep), 'MoveFolder must keep what the junction target already holds: '+ FKeep);
+  Assert.IsFalse(DirectoryExists(FVictim), 'MoveFolder must delete the source: '+ FVictim);
+end;
 
 
 { FRoot\Victim\link is a junction to FRoot\Target, which another program has open. The copy cannot read it, so MoveFolder must say so and keep the source }
@@ -1123,7 +1179,7 @@ end;
 
 
 
-{ # Registration: only with --delete-tests }
+{ # ReplaceFolder }
 
 { FRoot\Target holds keep.txt. After the call it holds only the content of FRoot\Victim }
 procedure TTestDeleteGuard.ReplaceFolder_TakesThePlace;
@@ -1166,6 +1222,8 @@ begin
   Assert.IsTrue(isReparsePoint(FRootLink), 'The junction is still there');
 end;
 
+
+{ # Registration: only with --delete-tests }
 
 { Read here, in the initialization section, before DUnitX parses its options, so the fixture can stay unregistered. }
 function deleteTestsRequested: Boolean;
