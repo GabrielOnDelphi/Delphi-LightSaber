@@ -268,11 +268,15 @@ end;
 
 
 
-{ WARNING: This function may not work reliably on modern Windows versions.
-  Screen saver window class names vary between Windows versions. }
+{ SPI_GETSCREENSAVERRUNNING: "Determines whether a screen saver is currently running on the window station of the calling process."
+  https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow
+  The two window class names alone are not enough: a screen saver can use a class name of its own. }
 function IsScreenSaverOn: Boolean;
+VAR Running: BOOL;
 begin
- Result:= (FindWindow('WindowsScreenSaverClass', NIL) <> 0)
+ Running:= FALSE;
+ Result:= (SystemParametersInfo(SPI_GETSCREENSAVERRUNNING, 0, @Running, 0) AND Running)
+       OR (FindWindow('WindowsScreenSaverClass', NIL) <> 0)
        OR (FindWindow('Default Screen Saver', NIL) <> 0);
 end;
 
@@ -419,10 +423,12 @@ function InitSystemShutdown(const ComputerName: WideString; Reboot, Force: Boole
 VAR
   Privilege: string;
   Enabled: Boolean;
+  LastErr: DWORD;
 begin
   Result:= FALSE;
   Privilege:= InitSystemShutdownPrivilege(ComputerName);
   Enabled:= SetPrivilege(Privilege, TRUE);
+  LastErr:= GetLastError;
   if Enabled OR (ComputerName <> '')
   then
     TRY
@@ -432,10 +438,14 @@ begin
         TimeOut,              // Timeout in seconds
         Force,                // Force apps to close?
         Reboot);              // Reboot after shutdown?
+      LastErr:= GetLastError;   // SetPrivilege below overwrites it: AdjustTokenPrivileges sets ERROR_SUCCESS
     FINALLY
       if Enabled
       then SetPrivilege(Privilege, FALSE);
     END;
+
+  if NOT Result
+  then SetLastError(LastErr);
 
   {$IFDEF Debug}
   if NOT Result

@@ -38,7 +38,7 @@ UNIT LightVcl.Common.LogViewer;
 INTERFACE
 
 USES
-   Winapi.Windows,
+   Winapi.Windows, Winapi.Messages,
    System.Classes, System.SysUtils, System.UITypes,
    Vcl.Graphics, Vcl.Controls, Vcl.StdCtrls, Vcl.Forms, Vcl.Grids, Vcl.ExtCtrls, VCL.ComCtrls,
    LightCore.LogRam, LightCore.LogTypes, LightCore.LogLinesAbstract;
@@ -87,13 +87,17 @@ TYPE
      procedure setShowDate(const Value: Boolean);
      procedure setShowTime(const Value: Boolean);
      procedure FixFixedRow;
+     procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
      procedure resizeColumns;
+     procedure fitRowHeight;
      procedure setVerbFilter(const Value: TLogVerbLvl);
      function  getLineFiltered(Row: Integer): PLogLine;
      procedure scrollBarChange(Sender: TObject);
    protected
+     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
      procedure CreateWnd; override;
      procedure Resize; override;
+     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
      procedure setUpRows;
      procedure GridDrawCell(Sender: TObject; ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState);
    public
@@ -155,11 +159,15 @@ procedure Register;
 IMPLEMENTATION
 
 USES
-   Winapi.Messages, Winapi.RichEdit,
+   System.Math,
+   Winapi.RichEdit,
    LightCore, LightCore.Types,
    LightCore.Colors, LightVcl.Common.Clipboard, LightVcl.Common.LogFilter;
 
 CONST
+   MinRowHeight = 22;   { At 96 PPI. A bigger font makes the rows higher: see fitRowHeight }
+   TextTop      = 2;    { The text of a row starts this many pixels below the top of the cell (GridDrawCell, and TStringGrid.DrawCell for the header) }
+
   DefaultTimeFormat = 'hh:nn';
 
 
@@ -201,7 +209,7 @@ begin
   // Grid setup
   FGrid        := THackGrid.Create(Self);
   FGrid.Parent := Self;
-  FGrid.DefaultRowHeight:= 22;          { TCustomGrid.SetDefaultRowHeight needs no window: UpdateScrollRange and Invalidate exit without one }
+  FGrid.DefaultRowHeight:= MinRowHeight;       { TCustomGrid.SetDefaultRowHeight needs no window: UpdateScrollRange and Invalidate exit without one }
 end;
 
 
@@ -572,7 +580,7 @@ begin
   FGrid.Canvas.Font.Color:= Verbosity2Color(CurLine.Level, NOT IsLightStyleColor(clWindow));
   if CurLine.Bold
   then FGrid.Canvas.Font.Style:= FGrid.Canvas.Font.Style + [fsBold];
-  FGrid.Canvas.TextRect(ARect, ARect.Left + 5, ARect.Top + 2, s);
+  FGrid.Canvas.TextRect(ARect, ARect.Left + 5, ARect.Top + TextTop, s);
 end;
 
 
@@ -662,7 +670,7 @@ end;
    Adjusts column widths based on current display settings.
    - Single column mode: Message column takes full width.
    - Two column mode: Time column sized to fit date/time text, Message column takes remainder.
-   Called when: component resizes, date/time display toggles, or scrollbar visibility changes.
+   Called when: component resizes, font changes, date/time display toggles, or scrollbar visibility changes.
 --------------------------------------------------------------------------------------------------}
 procedure TLogViewer.resizeColumns;
 var
@@ -686,6 +694,52 @@ begin
          FGrid.ColWidths[1] := FGrid.ClientWidth - TimeColWidth - FGrid.GridLineWidth;
        end;
   end;
+end;
+
+
+{ When the form moves to a monitor with another scale, VCL sets the new size first and the new font last (TCustomForm.ScaleForPPIRect, Vcl.Forms.pas).
+  So Resize measures the column "Time" with the old font, and the column must be measured again here.
+  The inherited call gives the new font to the grid. FGrid is NIL while the constructor or the destructor runs. }
+procedure TLogViewer.CMFontChanged(var Message: TMessage);
+begin
+  inherited;
+  if FGrid <> NIL then
+    begin
+      fitRowHeight;
+      resizeColumns;
+    end;
+end;
+
+
+{ The rows are as high as one line of text, and never lower than MinRowHeight at the scale of the monitor. So a small font gets the normal height back. }
+procedure TLogViewer.fitRowHeight;
+VAR
+  BMP: TBitmap;
+  NewHeight: Integer;
+begin
+  BMP:= TBitmap.Create;                { The canvas of the grid would create the window of the grid }
+  TRY
+    BMP.Canvas.Font:= FGrid.Font;
+    NewHeight:= Max(MulDiv(MinRowHeight, FGrid.CurrentPPI, 96), BMP.Canvas.TextHeight('gp') + 2*TextTop);
+  FINALLY
+    FreeAndNil(BMP);
+  END;
+
+  if FGrid.DefaultRowHeight <> NewHeight then
+    begin
+      FGrid.DefaultRowHeight:= NewHeight;
+      setUpRows;                       { Another number of rows fits now }
+    end;
+end;
+
+
+{ TCustomGrid.ChangeScale multiplies the row height by the scale. A height that came from the font can be a pixel off after that, so it is measured again.
+  A font that comes from the form changes after this call and ends in CMFontChanged. }
+procedure TLogViewer.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  inherited ChangeScale(M, D, isDpiChange);
+  if FGrid <> NIL
+  then fitRowHeight;
 end;
 
 
@@ -761,10 +815,11 @@ begin
 end;
 
 
-{ Saves the whole log (no verbosity filter) to an RTF file, in the Verbosity2Color palette. The work is done by SaveLogAsRtf. }
+{ Saves the whole log (no verbosity filter) to an RTF file, in the Verbosity2Color palette. The work is done by SaveLogAsRtf.
+  FALSE = the colors for a light background, also when the program has a dark style: the file is read on white paper, and the other palette has white text. }
 procedure TLogViewer.SaveAsRtf(const FullPath: string);
 begin
-  SaveLogAsRtf(FRamLog, FullPath, Verbosity2Color, NOT IsLightStyleColor(clWindow), Self);
+  SaveLogAsRtf(FRamLog, FullPath, Verbosity2Color, FALSE, Self);
 end;
 
 
@@ -912,6 +967,18 @@ end;
 procedure TLogViewer.RegisterVerbFilter(TrackBar: TPanel);
 begin
   FVerbTrackBar:= TrackBar;
+  if FVerbTrackBar <> NIL
+  then FVerbTrackBar.FreeNotification(Self);   { For a filter that has another owner. See Notification }
+end;
+
+
+{ The filter can be freed before the viewer, for example when the programmer deletes it in the form designer }
+procedure TLogViewer.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if (Operation = opRemove)
+  AND (AComponent = FVerbTrackBar)
+  then FVerbTrackBar:= NIL;
 end;
 
 

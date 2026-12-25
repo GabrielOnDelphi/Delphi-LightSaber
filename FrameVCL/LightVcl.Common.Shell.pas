@@ -113,10 +113,11 @@ end;
 
   Usage example:
     var MyIcon: TIcon;
-    if ExtractIconFromFile('app.exe') > 0 then
+    var IconHandle:= ExtractIconFromFile('app.exe');    // Call it once: each call returns a new icon that the caller must destroy
+    if IconHandle > 0 then
     begin
       MyIcon:= TIcon.Create;
-      MyIcon.Handle:= ExtractIconFromFile('app.exe');
+      MyIcon.Handle:= IconHandle;                       // TIcon destroys the handle
       Image1.Picture.Icon:= MyIcon;
       FreeAndNil(MyIcon);
     end; }
@@ -124,6 +125,11 @@ function ExtractIconFromFile(IcoFileName: String): THandle;
 begin
  Assert(IcoFileName <> '', 'IcoFileName cannot be empty!');
  Result:= ExtractIcon(Application.Handle, PChar(IcoFilename), Word(0));  { Index 0 = first icon }
+
+ { "If the file specified was not an executable file, DLL, or icon file, the return is 1." 1 is not an icon handle.
+   https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-extracticonw }
+ if Result = 1
+ then Result:= 0;
 end;
 
 

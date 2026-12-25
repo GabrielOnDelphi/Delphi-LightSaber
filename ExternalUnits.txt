@@ -8,8 +8,9 @@
 # FastMM4 - memory manager, linked in Debug builds only
 FastMM4
 
-# Autopilot for Delphi - the AI automation bridge, linked by 3 demos in Debug only (AUTOPILOT define)
+# Autopilot for Delphi - the AI automation bridge, linked by demos in Debug only (AUTOPILOT define)
 Autopilot.Bridge.Vcl
+Autopilot.Bridge.Fmx
 
 # Graphics32 - github.com/graphics32/graphics32 ; used by LightVcl.Graph.ResizeGr32 and LightVcl.Graph.FX.RotateGr32,
 # which are NOT in the package LightVcl.Graphics, and by other units only with the GR32 define

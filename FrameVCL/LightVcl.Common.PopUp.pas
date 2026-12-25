@@ -32,7 +32,7 @@ UNIT LightVcl.Common.PopUp;
 INTERFACE
 
 USES
-  Winapi.Windows, Winapi.Messages, System.Types, System.Classes, Vcl.Menus;
+  Winapi.Windows, System.Types, System.Classes, Vcl.Menus;
 
 TYPE
   TPopupUpMenu = class(Vcl.Menus.TPopupMenu)
@@ -59,7 +59,6 @@ VAR
 begin
   SetPopupPoint(Point(X, Y));   { Keep the TPopupMenu.PopupPoint contract - OnClick handlers commonly read it; without this it stays at (0,0) }
   DoPopup(Self);   { Fire OnPopup event - same as inherited would do }
-  PostMessage(PopupList.Window, WM_CANCELMODE, 0, 0);
   AdjustBiDiBehavior;   { Handle right-to-left alignment if needed }
 
   AFlags := Flags[UseRightToLeftAlignment, Alignment]

@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.SystemSecurity;
 
 {=============================================================================================================
-   2026.01.29
+   2026.12.24
    www.GabrielMoraru.com
 
 =============================================================================================================}
@@ -9,7 +9,7 @@ UNIT LightVcl.Common.SystemSecurity;
 INTERFACE
 USES
    Winapi.Windows,
-   System.SysUtils;
+   System.SysUtils, System.Character;
 
 procedure Hack_DisableSystemKeys(Disable: Boolean);
 function  CalculatePasswordStrength(const Password: string): Integer;
@@ -34,8 +34,9 @@ end;
   - Contains lowercase letters
   - Contains uppercase letters
   - Contains digits
-  - Contains special characters }
+  - Contains special characters: every character that is no letter and no digit, the space included }
 function CalculatePasswordStrength(const Password: string): Integer;
+VAR C: Char;
 begin
   Result := 0;
 
@@ -56,8 +57,9 @@ begin
   then Inc(Result);
 
   // Special character criteria
-  if Password.IndexOfAny(['!', '@', '#', '$', '%', '^', '&', '*', '(', ')']) >= 0
-  then Inc(Result);
+  for C in Password do
+    if NOT C.IsLetterOrDigit
+    then EXIT(Result + 1);
 end;
 
 

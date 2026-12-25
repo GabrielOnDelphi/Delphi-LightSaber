@@ -104,9 +104,11 @@ end;
 { Returns hardware report as TStringList.
   Note: Caller must free the returned TStringList! }
 function GenerateHardwareRepTSL: TStringList;
+VAR Report: string;
 begin
+ Report:= GenerateHardwareRep;     { First: it raises when there is no main form (see ScreenResApi), and the list would leak }
  Result:= TStringList.Create;
- Result.Text:= GenerateHardwareRep;
+ Result.Text:= Report;
 end;
 
 
