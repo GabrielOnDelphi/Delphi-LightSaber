@@ -9,7 +9,7 @@
 > Scope: the reusable library units only (`LightCore.*`, `LightVcl.*`, `LightFmx.*`).
 > Excludes Form*.pas UI plumbing, tests, demos, and External\ 3rd-party code.
 
-## LightCore.AppData (29)
+## LightCore.AppData (28)
 
 ```pascal
 function getLastUsedFolder: string;
@@ -36,8 +36,7 @@ procedure Minimize; virtual;
 function BetaTesterMode: Boolean;
 function IsHardCodedExp(Year, Month, Day: word): Boolean;
 procedure PopUpLogWindow;
-function CommandLinePath: string; overload;
-function CommandLinePath(CONST Params: array of string): string; overload; // For unit tests
+function CommandLinePath: string;
 procedure ExtractPathFromCmdLine(MixedInput: string; OUT Path, Parameters: string);
 function FindCmdLineSwitch(const Switch: string; IgnoreCase: Boolean): Boolean; deprecated 'Use System.SysUtils.FindCmdLineSwitch';
 function ExeName: string;
@@ -559,7 +558,7 @@ function ProgramConnect2Internet: Integer; overload; { Legacy: google.com + the 
 function ProgramConnect2Internet(const TestURL: string; TimeoutMs: Integer= ConnectivityProbeTimeout; const ExpectBody: string= ''): Integer; overload; { Caller-set endpoint + timeout, so a startup check gets a verdict in seconds instead of the 60 s download default. Returns: -1 = PC not connected (WinInet); 0 = PC online but NO reply came back (this exe is firewall-blocked, or the endpoint is down); 1 = reached the endpoint and the body matched (genuinely online); 2 = reached the endpoint (HTTP 200) but the body was NOT ExpectBody -> a captive portal or a content-rewriting proxy is in the path, which is NOT a firewall block. Pass ConnectivityProbeURL for a fast, light default. ExpectBody='' = any HTTP 200 counts as 1 (state 2 never occurs); set it (e.g. ConnectivityProbeBody) to tell a genuine reply apart from a portal/proxy interception.}
 function ProgramConnect2InternetS: string;
 function IsPortOpened(const Host: string; Port: Integer): Boolean; { Here's something very simple with which you can check a port status(opened/closed) on remote host. Add WinSock to uses clause}
-function IsAllowedURL(CONST URL: string): Boolean; { TRUE for a http, https, mailto or claude link: the only texts that OpenURL opens }
+function IsAllowedURL(CONST URL: string): Boolean; { TRUE for a http, https, mailto or claude link. OpenURL opens these, and a text that starts with 'www.', and nothing else }
 procedure OpenURL(const URL: string); { Opens URL in the default browser. Cross-platform (Win/macOS/Android/iOS). }
 Procedure CreateUrl (CONST FullFileName, sFullURL: string); { Creates an .URL file }
 ```
@@ -1572,16 +1571,12 @@ function BiosDate: string; { Never returns an empty string. Returns BiosUnknown 
 function BiosID : string; { Never returns an empty string. Returns BiosUnknown when the BIOS identifier is not published }
 ```
 
-## LightCore.SystemConsole (7)
+## LightCore.SystemConsole (3)
 
 ```pascal
 procedure SetConsoleColor(AColor: TColor);
 function ConsoleColorAttribute(AColor: TColor): Word;
 function ConsoleOutputToStr(CONST Bytes: TBytes): string;
-procedure decide(LastPiece: Boolean);
-function decode(CONST Bytes: TBytes): string;
-function Add(CONST Bytes: TBytes): string; { The text that is complete now. Can be '' }
-function Finish: string; { The rest, when the program has ended }
 ```
 
 ## LightCore.SystemPermissions (3)
@@ -1601,7 +1596,7 @@ function WindowsUpTime: TDateTime;
 function UserIdleTime: Cardinal;
 ```
 
-## LightCore.TextFile (27)
+## LightCore.TextFile (25)
 
 ```pascal
 procedure StringToFile (CONST FileName: string; CONST aString: String; WriteOp: TWriteOperation= woOverwrite; WritePreamble: TWritePreamble= wpAuto);
@@ -1627,10 +1622,8 @@ function ForceAddBOM (CONST FileName: string): Boolean;
 function ForceRemoveBOM (CONST FileName: string): Boolean;
 function HasUtf16Mark (CONST Bytes: TBytes): Boolean; { TRUE if Bytes start with the UTF-16 little-endian byte order mark, FF FE }
 function LooksLikeUtf16 (CONST Bytes: TBytes): Boolean; { A guess, for text without a byte order mark: UTF-16 (TRUE) or the OEM code page (FALSE) }
-function HasZero (CONST Bytes: TBytes): Boolean;
 function Utf16ToStr (CONST Bytes: TBytes; Start: Integer): string; { Start: index of the first byte to convert. 2 skips the byte order mark }
 function OemToStr (CONST Bytes: TBytes): string; { From the OEM code page (the old DOS character set). Zeros are left out }
-function IncompleteCharBytes (CONST Bytes: TBytes; Utf16: Boolean; CodePage: Cardinal = CP_OEMCP): Integer; { How many bytes at the end of Bytes are the start of a character whose rest is still missing (0 to 3) }
 ```
 
 ## LightCore.Time (33)
@@ -1731,7 +1724,7 @@ procedure IE_EndSession;
 procedure IE_SetProxy(CONST Proxy: string); { Change IE proxy settings globally }
 ```
 
-## LightCore.Win.IO (20)
+## LightCore.Win.IO (21)
 
 ```pascal
 function GetProgramFilesDir : string;
@@ -1747,6 +1740,7 @@ function FolderIsSpecial (CONST Path: string): Boolean; { Returns True if the pa
 procedure SetCompressionAtr (CONST FileName: string; const CompressionFormat: byte= 1);
 function GetDriveType (CONST Path: string): Integer;
 function GetDriveTypeS (CONST Path: string): string; { Returns drive type asstring }
+function PathIsOnNetwork (CONST Path: string): Boolean; { TRUE for \\server\share and for a drive letter that stands for a network share }
 function GetVolumeLabel (CONST Drive: Char): string; { Returns volume label of a disk }
 function DiskInDrive (CONST Path: string): Boolean; overload; { From www.gnomehome.demon.nl/uddf/pages/disk.htm#disk0 . Also see http://community.borland.com/article/0,1410,15921,00.html }
 function DiskInDrive (CONST DriveNo: Byte): Boolean; overload; { THIS IS VERY SLOW IF THE DISK IS NOT IN DRIVE! The GUI will freeze until the drive responds. }
@@ -1900,14 +1894,13 @@ function ShortenString (CONST s: string; MaxLength: Integer): string; { Cuts the
 function CollapseAndTruncate(CONST s: string; MaxChars: Integer): string; { One line, cut at the end: 'First words of a long te...'. For a label made of free text }
 ```
 
-## LightFmx.Common.AppData.Form (27)
+## LightFmx.Common.AppData.Form (26)
 
 ```pascal
 procedure FormKeyUp(Sender: TObject; var Key: Word; var KeyChar: WideChar; Shift: TShiftState);
 procedure btnOsBackClick(Sender: TObject);
 procedure SetGuiProperties(Form: TForm);
 procedure HandleVKStateChange(const Sender: TObject; const M: TMessage);
-procedure saveAgain;
 procedure QueuedPostInitialize; { Deferred from Loaded via ForceQueue. A NAMED method (not an anonymous block) so Destroy can cancel the pending entry with TThread.RemoveQueuedEvents — an anonymous TThreadProcedure cannot be removed, and a form freed before the queue drains would be dereferenced (use-after-free) when the block finally runs. }
 procedure RegisterInsetsListener; { Subscribe (once, app-wide) to FMX's inset-changed callback so padding is re-applied the moment insets arrive and on every later change. See ApplyAndroidWindowInsets. }
 function CloseTopmostSecondary: Boolean; { Closes the top-most visible non-embedded secondary TLightForm, if any. Used by the Back handler so a non-modally-shown form is dismissed instead of backgrounding the app. }
@@ -1967,7 +1960,7 @@ procedure PickAnyFileFromStorage(const MimeType: string = '*/*'); // Opens syste
 procedure ProcessLaunchIntent(const AOnFileReceived: TFileSelectedEvent);
 ```
 
-## LightFmx.Common.CenterControl (8)
+## LightFmx.Common.CenterControl (10)
 
 ```pascal
 procedure CenterFormOnDesktop(Form: TForm);
@@ -1978,6 +1971,8 @@ procedure CenterControl(Ctrl: TControl); overload;
 procedure CenterControl(Ctrl: TControl; const AParentWidth, AParentHeight: Single); overload;
 procedure EnsureControlVisible(Ctrl: TControl); overload;
 procedure EnsureControlVisible(Ctrl: TControl; const AParentWidth, AParentHeight: Single); overload;
+function GetSplitterPanelSize(Splitter: TSplitter): Single;
+procedure SetSplitterPanelSize(Splitter: TSplitter; NewSize: Single);
 ```
 
 ## LightFmx.Common.CrashHandler (5)
@@ -2466,7 +2461,7 @@ procedure CompactSvgButtons(Parent: TFmxObject; Compact: Boolean);
 procedure Register;
 ```
 
-## LightVcl.Common.CenterControl (12)
+## LightVcl.Common.CenterControl (14)
 
 ```pascal
 procedure CorrectFormPositionDesktop(Form: TForm);
@@ -2481,6 +2476,8 @@ procedure CorrectCtrlPosition(Ctrl, Parent: TControl); overload;
 procedure CenterInvalidChild(Ctrl, Parent: TControl);
 procedure CenterChild(Ctrl, Parent: TControl);
 procedure CenterChildX(Ctrl, Parent: TControl);
+function GetSplitterPanelSize(Splitter: TSplitter): Integer;
+procedure SetSplitterPanelSize(Splitter: TSplitter; NewSize: Integer);
 ```
 
 ## LightVcl.Common.Clipboard (7)
@@ -2551,12 +2548,13 @@ function GetEllipsisText (CONST s: String; Handle: HDC; MaxWidth, MaxHeight: Int
 function GetEllipsisText (CONST s: string; Canvas: TCanvas; MaxWidth: Integer): string; overload;
 ```
 
-## LightVcl.Common.ExecuteProc (5)
+## LightVcl.Common.ExecuteProc (6)
 
 ```pascal
 function ExecuteProcMsg(ExeFile: string): Boolean;
 function ExecuteProc(ExeFile: string; WindowState: Integer = SW_SHOWNORMAL): Boolean;
 function ExecuteAndWait(ExeFile: string; Params: string = ''; Hide: Boolean = FALSE; WaitTime: Cardinal = INFINITE): Cardinal;
+procedure WaitForProcess(hProcess: THandle; WaitTime: Cardinal);
 function ExecuteAndGetOut(CONST CmdLine: string; Work: string = 'C:\'): string;
 procedure ExecuteAndGetOutDyn(CONST CmdLine: string; CONST Output: TProc<string>;
 ```
@@ -2575,14 +2573,13 @@ function ExecuteExplorerSelect(FileName: string): Boolean;
 procedure ExecuteControlPanel_ScreenRes;
 ```
 
-## LightVcl.Common.IniFile (16)
+## LightVcl.Common.IniFile (15)
 
 ```pascal
 procedure readCtrlPos (Ctrl: TControl);
 procedure writeCtrlPos (Ctrl: TControl);
 procedure writeSplitter(Comp: TComponent);
 procedure readSplitter (Comp: TComponent);
-function monitorPPI (CONST Bounds: TRect): Integer; virtual; { The scale of the monitor that holds most of Bounds, or of the nearest one. A test overrides it, to simulate a second monitor }
 function IsSupported(WinCtrl: TComponent): Boolean; virtual;
 procedure SaveForm (Form: TForm; AutoState: TAutoState = asPosOnly); { Save ALL supported controls on this form }
 procedure LoadForm (Form: TForm; AutoState: TAutoState = asPosOnly);
@@ -2596,14 +2593,13 @@ procedure ReadGroup (WinCtrl: TWinControl);
 procedure WriteGroup (WinCtrl: TWinControl);
 ```
 
-## LightVcl.Common.IO (22)
+## LightVcl.Common.IO (21)
 
 ```pascal
 function DirectoryExistMsg (CONST Path: string): Boolean;
 function FileExistsMsg (CONST FileName: string): Boolean;
 function ForceDirectoriesMsg (CONST FullPath: string): Boolean; { Wrapper around LightCore.IO.ForceDirectoriesB. Returns True if directory exists or was created, False on failure. Shows error dialog on failure. }
 procedure MoveFolderMsg (CONST FromFolder, ToFolder: String; SilentOverwrite: Boolean);
-procedure ReplaceFolder (CONST FromFolder, ToFolder: string); { TO BE DELETED - use LightCore.IO.ReplaceFolder }
 function DeleteFileWithMsg (CONST FileName: string): Boolean;
 function GetMyDocumentsAPI : string; deprecated 'Use GetMyDocuments instead';
 function GetMyPicturesAPI : string; deprecated 'Use GetMyPictures instead';
@@ -2666,7 +2662,7 @@ procedure setShowTime(const Value: Boolean);
 procedure FixFixedRow;
 procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
 procedure resizeColumns;
-procedure fitRowHeight;
+procedure resizeRows;
 procedure setVerbFilter(const Value: TLogVerbLvl);
 function getLineFiltered(Row: Integer): PLogLine;
 procedure scrollBarChange(Sender: TObject);
@@ -2773,13 +2769,14 @@ function CalculatePasswordStrength(const Password: string): Integer;
 procedure DelayEx(CONST ms : cardinal);
 ```
 
-## LightVcl.Common.Translate (28)
+## LightVcl.Common.Translate (29)
 
 ```pascal
 procedure loadTexts(Ini: TMemIniFile);
 procedure clearAllButTexts(Ini: TMemIniFile);
+function toEnglish(CONST OldText: string): string;
 procedure translateTexts(Component: TComponent);
-procedure translateTextProp(Instance: TObject; CONST PropName: string);
+procedure translateProperty(Instance: TObject; CONST PropName: string);
 procedure translateItems(Combo: TComboBox);
 procedure WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
 procedure ReadComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
@@ -2806,7 +2803,7 @@ function trs(CONST s: string): string;
 function OpenLangFile(CONST FileName: string): TMemIniFile;
 ```
 
-## LightVcl.Common.VclUtils (27)
+## LightVcl.Common.VclUtils (30)
 
 ```pascal
 procedure MenuVisibility (Item: TMenuItem; Enabled, Visible: Boolean);
@@ -2836,6 +2833,9 @@ function ShowControlState (Control: TControl): string;
 function ShowInheritanceTree(Control: TControl): string;
 function SetActivePage (PageControl: TPageControl; CONST PageName: string): TTabSheet; { Set the active tab for the specified PageControl, but instead of using an index we use a string }
 procedure ToggleCheckbox (CheckBox: TCheckBox; BasedOn: TButtonControl); { Disable and uncheck CheckBox if BasedOn is checked }
+function ValueInLimits (Spin: TSpinEdit): Integer; overload; { The value of the box, inside its MinValue..MaxValue, also while the user still types in it }
+function ValueInLimits (Box: TNumberBox): Extended; overload;
+function RichEditLineHeight(Font: TFont): Integer; { Height in pixels of one text line in a rich edit with this font }
 ```
 
 ## LightVcl.Common.Window (5)
@@ -3154,14 +3154,12 @@ procedure showHeader(aPicture: TGraphic; const aText: string);
 procedure GuiFromObject;
 ```
 
-## LightVcl.Graph.RainShelter (10)
+## LightVcl.Graph.RainShelter (8)
 
 ```pascal
 procedure Clear;
 procedure loadPicture(Stream: TLightStream; w, h: Integer);
-function loadOldFormat(Stream: TLightStream): Boolean;
-function loadLisaShelter(Stream: TLightStream): Boolean;
-procedure useOldParams(CONST OldParams: array of Integer);
+function loadShelterFormat(Stream: TLightStream): Boolean;
 function ImportImage (aFileName: string): Boolean;
 function LoadFromFile(aFileName: string): Boolean;
 procedure SaveToFile (aFileName: string; Mask: TBitmap);
@@ -3322,7 +3320,7 @@ function HasGrayscalePalette(const FileName: string): Boolean; overload;
 function HasGrayscalePalette(BMP: TBitmap): Boolean; overload;
 ```
 
-## LightVcl.Internet.Browser (15)
+## LightVcl.Internet.Browser (16)
 
 ```pascal
 function HookNavigation: Boolean;
@@ -3340,6 +3338,7 @@ procedure StopTimers;
 procedure Succeed(CONST Text: string);
 procedure Fail(Outcome: TPageOutcome; CONST Info: string);
 procedure ReadPage(CONST Url, JavaScript: string);
+function JsString(CONST S: string): string;
 ```
 
 ## LightVcl.Internet.Common (3)
@@ -3348,15 +3347,6 @@ procedure ReadPage(CONST Url, JavaScript: string);
 function CheckURLStartMsg (CONST URL: string): Boolean; { Check if the URL starts with HTTP or with www }
 function TestProgramConnectionMsg(ShowMsgOnSuccess: Boolean= FALSE): Integer; { The Msg suffix means: this one puts a modal box on screen. For a silent verdict call LightCore.Internet.ProgramConnect2Internet }
 Procedure CreateUrlOnDesktop (CONST ShortFileName, sFullURL: string);
-```
-
-## LightVcl.Internet.Download.Indy (4)
-
-```pascal
-procedure Execute; override;
-function DownloadFile (CONST URL, Referer, DestinationFile: string; OUT ErrorMsg: String): Boolean; { Downloads file using Indy with HTTPS support. Streams directly to disk. }
-function DownloadThread (CONST URL, DestinationFile: string; OUT ErrorMsg: String): Boolean; { WARNING: Blocks GUI! Uses RAM. No HTTPS support. }
-function DownloadThread2(CONST URL, DestinationFile: string; OUT ErrorMsg: String): Boolean; { Threaded download. App won't close until done. No HTTPS support. }
 ```
 
 ## LightVcl.Internet.Email (3)
@@ -3453,10 +3443,9 @@ function ResultOf(CONST Name: string): string; { '' when no step stored that nam
 function Busy: Boolean;
 ```
 
-## LightVcl.TranslatorAPI (19)
+## LightVcl.TranslatorAPI (18)
 
 ```pascal
-procedure setApiKey(const Value: string);
 function GetProviderName: string; virtual; abstract;
 function TranslateText(const Text, TargetLang: string; const SourceLang: string = ''): string; virtual; abstract;
 function TranslateBatch(const Texts: TArray<string>; const TargetLang: string; const SourceLang: string = ''): TArray<string>; virtual; abstract;
@@ -3528,14 +3517,13 @@ function GetVersionInfoMajor: Word;
 function GetVersionInfoMinor: Word;
 ```
 
-## LightVcl.Visual.AppDataForm (26)
+## LightVcl.Visual.AppDataForm (25)
 
 ```pascal
 procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
 procedure QueuedPostInitialize; { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
 procedure RunPostInitialize;
 procedure returnBorrowedControls;
-procedure saveAgain;
 procedure Loaded; override;
 procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 procedure DoShow; override;
@@ -3671,13 +3659,14 @@ function SelectedDualItem: string;
 procedure Register;
 ```
 
-## LightVcl.Visual.CountDown (14)
+## LightVcl.Visual.CountDown (15)
 
 ```pascal
 procedure setStartValue(Value: Cardinal);
 procedure TimerTimer(Sender: TObject);
 procedure setResolution(Value: Cardinal);
 function getResolution: Cardinal;
+procedure showProgress;
 procedure Tick; { Call this to advance the countdown }
 function TimeLeftNice: Integer; { If interval under 15 minutes, show time in seconds (max 3 digits: up to 999 seconds) else show time in minutes }
 procedure Reset; { Resets the TimeLeft. Does not start the timer! }
@@ -3772,6 +3761,7 @@ procedure Register;
 
 ```pascal
 procedure focusFirstSelected;
+procedure CMHintShow(VAR Message: TCMHintShow); message CM_HINTSHOW;
 procedure Change; override;
 function confirmDelete(CONST Question: string): Boolean; virtual; { Asks the user. A unit test overrides it, because a test cannot answer a box }
 function MoveSelectionUp : Boolean; { Returns true if it succesfully moved the selection }
@@ -3791,7 +3781,6 @@ procedure DeleteSelectedFiles; { All selected files, to Recycle Bin, after one q
 procedure DeleteSelectedAndFocus;
 procedure KeyUp (VAR Key: Word; Shift: TShiftState); override;
 procedure ReadFileNames; override;
-procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
 procedure Register;
 ```
 
@@ -3900,8 +3889,8 @@ procedure Register;
 ## LightVcl.Visual.ListBox (38)
 
 ```pascal
+procedure CMHintShow(VAR Message: TCMHintShow); message CM_HINTSHOW;
 procedure Resize; override;
-procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
 procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
 procedure LBADDSTRING(var M: TMessage); message LB_ADDSTRING;
 procedure LBDELETE(var M: TMessage); message LB_DELETESTRING;
@@ -3970,14 +3959,12 @@ procedure ClearAllRows;
 procedure Register;
 ```
 
-## LightVcl.Visual.Memo (59)
+## LightVcl.Visual.Memo (57)
 
 ```pascal
 procedure SetAutoScrollBars(Value: Boolean);
-function posToChar(X, Y: Integer): Integer;
-function caretLineStart(CONST sText: string): Integer;
-procedure swapWithNextLine(CONST sText: string; TopStart: Integer; CaretAtTop: Boolean);
-procedure setTextLines(TSL: TStringList; CONST LastLine: string);
+function startOfLine(CONST sText: string; CharPos: Integer): Integer;
+procedure swapWithNextLine(CONST sText: string; TopStart: Integer);
 procedure WMSize(var Message: TWMSize); message WM_SIZE;
 procedure Change; override;
 procedure KeyDown (VAR Key: Word; Shift: TShiftState); override; { "Select All" (CTRL+A) functionality }
@@ -4039,7 +4026,7 @@ procedure Register;
 ```pascal
 procedure SetCaption(Value: string);
 procedure UpdateMinimizedCaption;
-function minimizedText: string;
+function minimizedCaption: string;
 procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
 procedure Loaded; override;
 procedure Resize; override;
@@ -4078,12 +4065,12 @@ procedure Register;
 ## LightVcl.Visual.PathEdit (43)
 
 ```pascal
-function pathIsOnNetwork: Boolean;
-function charsAreValid: string;
+function textHasValidChars: string;
 procedure askNetworkLater;
 procedure cancelNetwork;
 procedure netTimerTick (Sender: TObject);
 procedure showNetworkAnswer(Answer: TNetworkAnswer);
+procedure showValidity(IsValid: Boolean); { Green or red }
 procedure syncDirectory;
 procedure syncFileList(IsValid: Boolean);
 procedure btnCreateClick (Sender: TObject);
@@ -4402,7 +4389,7 @@ procedure HideProgress; { From any thread. Also removes the pin }
 procedure Register;
 ```
 
-## LightVcl.Visual.StringGrid (37)
+## LightVcl.Visual.StringGrid (36)
 
 ```pascal
 procedure setHighlight (CONST Value: string);
@@ -4412,7 +4399,6 @@ function MouseOnSortPos (MouseX, MouseColumn: Integer): Boolean; { Helper for So
 procedure NaturalSort (SortCol: Integer); { Sorts numbers the way a human reads them: 1, 2, 10 - not 1, 10, 2 }
 procedure FastSort (SortCol: Integer; CaseSensitive: Boolean);
 procedure PasteText (CONST Text: string); { Puts tab-delimited text into the grid, from the top-left cell of the selection on. What does not fit in the grid is dropped. Called by PasteFromClipboard. }
-procedure CreateWnd; override;
 procedure DeleteRow (ARow: Longint); override;
 procedure DeleteCurrentRow; override;
 procedure KeyDown (VAR Key: Word; Shift: TShiftState); override;
@@ -4665,4 +4651,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3426 public routines across 246 units._
+_3417 public routines across 245 units._
