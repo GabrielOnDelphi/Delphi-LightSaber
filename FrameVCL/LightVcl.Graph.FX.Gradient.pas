@@ -66,6 +66,7 @@ procedure GradientFill(Control: TWinControl; Color1, Color2: TColor; Orientation
    procedure VertexColor(VAR aVertex: triVertex; aColor: TColor);
    begin
      { Convert TColor to TRIVERTEX format (16-bit color channels) }
+     aColor:= ColorToRGB(aColor);      { A system color like clBtnFace holds an index, not red, green and blue }
      aVertex.Red   := GetRValue(aColor) SHL 8;
      aVertex.Green := GetGValue(aColor) SHL 8;
      aVertex.Blue  := GetBValue(aColor) SHL 8;

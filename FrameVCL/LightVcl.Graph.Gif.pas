@@ -141,7 +141,7 @@ VAR
    CurFile, sCounter: string;
 begin
  sCounter:= LightCore.LeadingZeros(IntToStr(FrameNo), 6);
- CurFile:= OutputFolder+ ExtractOnlyName(FileName)+ sCounter+ '.bmp';
+ CurFile:= Trail(OutputFolder)+ ExtractOnlyName(FileName)+ sCounter+ '.bmp';
  Frame.SaveToFile(CurFile);
 end;
 
@@ -212,18 +212,23 @@ begin
  then EXIT(NIL);
 
  Result:= TBitmap.Create;
- Result.SetSize(GIFImg.Width, GIFImg.Height);
+ TRY
+   Result.SetSize(GIFImg.Width, GIFImg.Height);
 
- { A Draw on a canvas the renderer has not drawn on before resets it to frame 0 (Vcl.Imaging.GIFImg.pas, TCustomGIFRenderer.Draw calls Reset),
-   so a FrameIndex set before the first Draw on the new bitmap is lost.
-   The renderer also composes frame N on top of frames 0..N-1 (disposal methods), so: start at frame 0, then step forward to FrameNo. }
- Renderer.FrameIndex:= 0;
- Renderer.Draw(Result.Canvas, Result.Canvas.ClipRect);
- for VAR i:= 1 to Integer(FrameNo) do
-  begin
-   Renderer.NextFrame;
+   { A Draw on a canvas the renderer has not drawn on before resets it to frame 0 (Vcl.Imaging.GIFImg.pas, TCustomGIFRenderer.Draw calls Reset),
+     so a FrameIndex set before the first Draw on the new bitmap is lost.
+     The renderer also composes frame N on top of frames 0..N-1 (disposal methods), so: start at frame 0, then step forward to FrameNo. }
+   Renderer.FrameIndex:= 0;
    Renderer.Draw(Result.Canvas, Result.Canvas.ClipRect);
-  end;
+   for VAR i:= 1 to Integer(FrameNo) do
+    begin
+     Renderer.NextFrame;
+     Renderer.Draw(Result.Canvas, Result.Canvas.ClipRect);
+    end;
+ EXCEPT
+   FreeAndNil(Result);
+   RAISE;
+ END;
 end;
 
 

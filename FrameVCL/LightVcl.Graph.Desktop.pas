@@ -78,6 +78,7 @@ end;
 { IMPORTANT! If I call this, I lose the DrawingForm in BioniX }
 procedure SetSystemColor(PropertyToChange: Integer; Color: TColor);
 begin
+  Color:= ColorToRGB(Color);         { Windows expects red, green and blue. A system color like clBtnFace holds an index }
   Winapi.Windows.SetSysColors(1, PropertyToChange, Color);   { 1 indicates how many parameters to change. In our case, only one: PropertyToChange }
 end;
 

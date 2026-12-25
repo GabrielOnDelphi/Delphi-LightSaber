@@ -183,9 +183,9 @@ begin
 
    Result:= TBitmap.Create;
    TRY
-     Result.PixelFormat := pf24bit;
      Result.HandleType:= bmDIB;
-     Result.Assign(JPG);    { This takes 4 sec for a large image }
+     Result.Assign(JPG);              { This takes 4 sec for a large image }
+     Result.PixelFormat:= pf24bit;    { After Assign, which takes over the format of the JPEG: 8 bit for a grayscale one, 32 bit for CMYK }
    EXCEPT
       FreeAndNil(Result);   { We only free the result in case of failure }
       Raise;
@@ -239,7 +239,8 @@ begin
 end;
 
 
-{ Saves any TGraphic (TBitmap, TIcon, TMetafile, etc.) as a JPEG file.
+{ Saves a TBitmap, a TJPEGImage, a TWICImage or a TGIFImage as a JPEG file.
+  A TIcon, a TMetafile or a TPngImage raises EConvertError: TJPEGImage.Assign does not accept it (c:\Delphi\Delphi 13\source\vcl\Vcl.Imaging.jpeg.pas). Draw it on a TBitmap first.
   OutputFile is the full path including filename for the output JPEG.
   Note: Does not create parent directories - use Bmp2Jpg for that functionality. }
 procedure Graph2Jpg(Graph: TGraphic; OutputFile: string; CompressFactor: Integer= DelphiJpgQuality);

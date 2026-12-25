@@ -166,9 +166,14 @@ begin
  Result:= CreateBitmap(OutWidth, OutHeight);
  Assert(Result <> NIL, 'TileBitmap: Failed to create output bitmap');
 
- for TileX:= 0 TO (OutWidth div BMP.Width) do
-   for TileY:= 0 TO (OutHeight div BMP.Height) do
-     Result.Canvas.Draw(TileX * BMP.Width, TileY * BMP.Height, BMP);
+ TRY
+   for TileX:= 0 TO (OutWidth div BMP.Width) do
+     for TileY:= 0 TO (OutHeight div BMP.Height) do
+       Result.Canvas.Draw(TileX * BMP.Width, TileY * BMP.Height, BMP);
+ EXCEPT
+   FreeAndNil(Result);
+   RAISE;
+ END;
 end;
 
 
@@ -298,30 +303,35 @@ end;
   The previous one-line `Bmp.Canvas.CopyRect(...same canvas..., Rect(0,dy,dx,0))` produced no
   flip in practice. TCanvas.CopyRect calls StretchBlt; per MSDN, opposite signs in src vs dst
   height should mirror Y, but MSDN is silent on overlapping same-DC src/dst — empirically GDI
-  does not flip in that case. Use scanlines on a temp bitmap to sidestep the unspecified path.
-  See: https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-stretchblt }
+  does not flip in that case. Swap the scanlines instead, to sidestep the unspecified path.
+  See: https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-stretchblt
+
+  The rows are swapped inside Bmp, because an 8-bit bitmap must keep its palette: assigning pf8bit to the PixelFormat of a second
+  bitmap gives that one the halftone palette (TBitmap.SetPixelFormat), so the copied pixels would show other colors. }
 procedure FlipDown(Bmp: TBitmap);
 var
    y, dy, RowBytes: Integer;
-   Temp: TBitmap;
+   Row: TBytes;
+   Upper, Lower: PByte;
 begin
  Assert(Bmp <> NIL, 'FlipDown: Bmp is nil');
  if (Bmp.Width = 0) OR (Bmp.Height = 0) then EXIT;
  if Bmp.Height = 1 then EXIT;          { Single-row bitmap — vertical flip is a no-op }
 
- Temp:= TBitmap.Create;
- TRY
-   Temp.PixelFormat:= Bmp.PixelFormat;
-   Temp.SetSize(Bmp.Width, Bmp.Height);
-   dy:= Bmp.Height;
-   { Row stride from the address delta of two consecutive scanlines. Safe because Height >= 2 here. }
-   RowBytes:= Abs(NativeInt(Bmp.ScanLine[0]) - NativeInt(Bmp.ScanLine[1]));
-   for y:= 0 to dy - 1 DO
-     Move(Bmp.ScanLine[y]^, Temp.ScanLine[dy - 1 - y]^, RowBytes);
-   Bmp.Assign(Temp);
- FINALLY
-   FreeAndNil(Temp);
- END;
+ Bmp.HandleType:= bmDIB;               { For a DDB, each access to ScanLine makes a new copy of the pixels and frees the previous one (TBitmap.FreeImage, TBitmap.DIBNeeded) }
+ dy:= Bmp.Height;
+ { Row stride from the address delta of two consecutive scanlines. Safe because Height >= 2 here. }
+ RowBytes:= Abs(NativeInt(Bmp.ScanLine[0]) - NativeInt(Bmp.ScanLine[1]));
+ SetLength(Row, RowBytes);
+ for y:= 0 to (dy DIV 2) - 1 DO
+  begin
+   Upper:= Bmp.ScanLine[y];
+   Lower:= Bmp.ScanLine[dy - 1 - y];
+   Move(Upper^ , Row[0], RowBytes);
+   Move(Lower^ , Upper^, RowBytes);
+   Move(Row[0] , Lower^, RowBytes);
+  end;
+ Bmp.Modified:= TRUE;                  { Fires OnChange. Writing through ScanLine does not do it }
 end;
 
 
@@ -427,6 +437,10 @@ begin
      BlurBackdrop     := FALSE;
                          Stream.ReadPaddingValidation;    { 64 bytes default }
    end;
+
+ { GetImageScale (LightVcl.Graph.Bitmap.pas) raises from 100 % up }
+ if TileThreshold > 99
+ then TileThreshold:= 99;
 end;
 
 

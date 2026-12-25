@@ -1,7 +1,7 @@
 UNIT LightVcl.Graph.FX.Rotate;
 
 {=============================================================================================================
-   2026.12.03
+   2026.12.24
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Rotate an image at a specified angle.
@@ -60,33 +60,210 @@ IMPLEMENTATION
 USES
    {$IFDEF GR32}
    LightVcl.Graph.FX.RotateGr32, {$ENDIF}
-   LightVcl.Graph.Bitmap;
+   LightVcl.Graph.FX, LightVcl.Graph.Bitmap;
 
 
 
 
 
-{ Autorotate image based on its EXIF orientation tag }
+{ Autorotate image based on its EXIF orientation tag.
+  The name of a TTiffOrientation value says on which visual side the first row (first word) and the first column (second word) of the stored picture belong.
+  Four of the eight values are mirrored pictures: they need a flip, alone or after a quarter turn.
+  See PropertyTagOrientation: https://learn.microsoft.com/en-us/windows/win32/gdiplus/-gdiplus-constant-property-item-descriptions }
 procedure RotateExif(BMP: TBitmap; Exif: TExifData);
 begin
  Assert(BMP <> NIL, 'RotateExif: BMP cannot be NIL');
  Assert(Exif <> NIL, 'RotateExif: Exif cannot be NIL');
- if  (Exif.Orientation<> toUndefined)                                    { The image has info about orientation }
- AND (Exif.Orientation<> toTopLeft)                                      { This is the 'normal' orientation }
- AND (Exif.Orientation<> toLeftTop) then                                 { 'Flipped' (left hand in the right side of the picture }
-   case Exif.Orientation of                                              { The normal orientation is toTopLeft }
-    toRightBottom, toBottomRight: RotateBitmap(BMP, 180);
-    toRightTop   , toTopRight   : RotateBitmap(BMP, 90, TRUE);
-    toLeftBottom , toBottomLeft : RotateBitmap(BMP, 270, TRUE);     { TTiffOrientation = (toUndefined, toTopLeft, toTopRight, toBottomRight, toBottomLeft, toLeftTop (i.e. rotated), toRightTop, toRightBottom, toLeftBottom); }
-   end;
+
+ case Exif.Orientation of                               { toUndefined and toTopLeft (the normal orientation) need no change }
+   toTopRight   : FlipRight(BMP);                       { 2 }
+   toBottomRight: RotateBitmap(BMP, 180);               { 3 }
+   toBottomLeft : FlipDown(BMP);                        { 4 }
+   toLeftTop    :                                       { 5 }
+     begin
+      RotateBitmap(BMP, 90, TRUE);
+      FlipRight(BMP);
+     end;
+   toRightTop   : RotateBitmap(BMP, 90, TRUE);          { 6 }
+   toRightBottom:                                       { 7 }
+     begin
+      RotateBitmap(BMP, 270, TRUE);
+      FlipRight(BMP);
+     end;
+   toLeftBottom : RotateBitmap(BMP, 270, TRUE);         { 8 }
+ end;
 end;
 
 
-{ Main rotation function. Selects the best available algorithm. }
+{ TRUE when the turned picture fills the whole bitmap, so no empty corner is left: 0, 90, 180 and 270 degrees, in both directions.
+  Exception: a picture that is not a square, turned by 90 or 270 degrees in a bitmap that keeps its size.
+  QuarterTurns is the number of clockwise quarter turns: 0 to 3 }
+function fillsBitmap(BMP: TBitmap; Degs: Single; AdjustSize: Boolean; OUT QuarterTurns: Integer): Boolean;
+begin
+ QuarterTurns:= 0;
+ Degs:= FMod(Degs, 360);
+ if Frac(Degs / 90) <> 0 then EXIT(FALSE);
+
+ QuarterTurns:= (Round(Degs / 90) + 4) MOD 4;
+ Result:= AdjustSize OR NOT Odd(QuarterTurns) OR (BMP.Width = BMP.Height);
+end;
+
+
+{ Copies one pixel }
+procedure copyPixel(Src, Dst: PByte; BytesPerPixel: Integer); inline;
+begin
+ case BytesPerPixel of
+   2: PWord(Dst)^:= PWord(Src)^;
+   3: begin
+        PWord(Dst)^:= PWord(Src)^;
+        Dst[2]:= Src[2];
+      end;
+ else
+   PCardinal(Dst)^:= PCardinal(Src)^;
+ end;
+end;
+
+
+{ Turns the picture by 180 degrees in its own memory. BMP is a DIB of 2, 3 or 4 bytes per pixel }
+procedure turnHalf(BMP: TBitmap; BytesPerPixel: Integer);
+VAR
+  x, y, Count: Integer;
+  Pixel: Cardinal;
+  Upper, Lower: PByte;
+begin
+ for y:= 0 to (BMP.Height-1) DIV 2 do
+  begin
+   Upper:= BMP.ScanLine[y];                                        { runs from the first pixel of this row to the right }
+   Lower:= BMP.ScanLine[BMP.Height-1-y];
+   Inc(Lower, (BMP.Width-1)* BytesPerPixel);                       { runs from the last pixel of the opposite row to the left }
+   Count:= BMP.Width;
+   if y = BMP.Height-1-y then Count:= Count DIV 2;                 { the middle row changes places with itself }
+
+   for x:= 1 to Count do
+    begin
+     copyPixel(Upper, PByte(@Pixel), BytesPerPixel);
+     copyPixel(Lower, Upper, BytesPerPixel);
+     copyPixel(PByte(@Pixel), Lower, BytesPerPixel);
+     Inc(Upper, BytesPerPixel);
+     Dec(Lower, BytesPerPixel);
+    end;
+  end;
+end;
+
+
+{ Turns the picture by 90 or 270 degrees clockwise. Needs the memory of one more picture. BMP is a DIB of 2, 3 or 4 bytes per pixel }
+procedure turnQuarter(BMP: TBitmap; Clockwise: Boolean; BytesPerPixel: Integer);
+CONST
+  TileSize = 64;    { A row of the source becomes a column of the result. The copy goes tile by tile, so that it stays in the CPU cache }
+VAR
+  Turned: TBitmap;
+  W, H, x, y, TileX, TileY, SrcRowBytes, DstRowBytes, DstStep: Integer;
+  SrcTop, DstTop, Src, Dst: PByte;
+begin
+ W:= BMP.Width;
+ H:= BMP.Height;
+ Turned:= TBitmap.Create;
+ TRY
+   Turned.PixelFormat:= BMP.PixelFormat;                           { Before SetSize: a bitmap without a format is not a DIB }
+   Turned.SetSize(H, W);
+   Turned.AlphaFormat:= BMP.AlphaFormat;                           { Before the copy: TBitmap.SetAlphaFormat multiplies the pixels with their alpha }
+
+   { TBitmap always stores the last row first (TBitmap.GetScanLine), so the next row is at a lower address }
+   SrcTop:= BMP.ScanLine[0];
+   DstTop:= Turned.ScanLine[0];
+   SrcRowBytes:= BytesPerScanline(W, BytesPerPixel* 8, 32);
+   DstRowBytes:= BytesPerScanline(H, BytesPerPixel* 8, 32);
+   if Clockwise
+   then DstStep:= -DstRowBytes
+   else DstStep:=  DstRowBytes;
+
+   TileY:= 0;
+   while TileY < H do
+    begin
+     TileX:= 0;
+     while TileX < W do
+      begin
+       for y:= TileY to Min(TileY + TileSize, H) - 1 do
+        begin
+         Src:= SrcTop;
+         Dec(Src, y* SrcRowBytes);
+         Inc(Src, TileX* BytesPerPixel);
+
+         Dst:= DstTop;
+         if Clockwise then                                         { x,y goes to H-1-y,x }
+          begin
+           Dec(Dst, TileX* DstRowBytes);
+           Inc(Dst, (H-1-y)* BytesPerPixel);
+          end
+         else                                                      { x,y goes to y,W-1-x }
+          begin
+           Dec(Dst, (W-1-TileX)* DstRowBytes);
+           Inc(Dst, y* BytesPerPixel);
+          end;
+
+         for x:= TileX to Min(TileX + TileSize, W) - 1 do
+          begin
+           copyPixel(Src, Dst, BytesPerPixel);
+           Inc(Src, BytesPerPixel);
+           Inc(Dst, DstStep);
+          end;
+        end;
+       Inc(TileX, TileSize);
+      end;
+     Inc(TileY, TileSize);
+    end;
+
+   { Assign takes these from Turned too, and BMP must keep its own.
+     With tmAuto, TransparentColor is read from the canvas, and a new bitmap has tmAuto already }
+   if BMP.TransparentMode = tmFixed
+   then Turned.TransparentColor:= BMP.TransparentColor AND $FFFFFF; { TBitmap.GetTransparentColor adds $02000000 }
+   Turned.Transparent:= BMP.Transparent;
+   BMP.Assign(Turned);                                            { No copy: both share one picture, and Turned is freed now }
+ FINALLY
+   FreeAndNil(Turned);
+ END;
+end;
+
+
+{ Turns the picture by 90, 180 or 270 degrees clockwise. It moves whole pixels, so each pixel keeps its exact bytes, and what was opaque stays opaque.
+  Memory: 180 degrees needs no second picture, 90 and 270 degrees need one. So a 108 megapixel photo fits into a 32-bit program. GDI+ RotateFlip and DrawImage need about three more.
+  Raises EOutOfResources when the memory is not enough. BMP is then not changed.
+  Uses no canvas. Runs on the BioniX thumbnail worker (ExtractThumbnailJpg -> RotateExif): see LightVcl.Graph.Bitmap.ReleaseCanvasDC }
+procedure turnExact(BMP: TBitmap; QuarterTurns: Integer);
+VAR BytesPerPixel: Integer;
+begin
+ if (QuarterTurns = 0) OR (BMP.Width = 0) OR (BMP.Height = 0) then EXIT;
+
+ BMP.HandleType:= bmDIB;                                           { ScanLine of a DDB returns a copy of the pixels }
+ case BMP.PixelFormat of
+   pf1bit, pf4bit, pf8bit: BMP.PixelFormat:= pf24bit;
+   pfCustom              : BMP.PixelFormat:= pf32bit;
+ end;
+ case BMP.PixelFormat of
+   pf15bit, pf16bit: BytesPerPixel:= 2;
+   pf24bit         : BytesPerPixel:= 3;
+ else
+   BytesPerPixel:= 4;
+ end;
+
+ if BMP.Handle = 0 then RaiseLastOSError;                          { Reading Handle frees the DC of the canvas (TBitmap.GetHandle) }
+ if QuarterTurns = 2
+ then turnHalf(BMP, BytesPerPixel)
+ else turnQuarter(BMP, QuarterTurns = 1, BytesPerPixel);
+
+ BMP.Modified:= TRUE;                                              { Fires OnChange. Writing through ScanLine does not do it }
+end;
+
+
+{ Main rotation function. Selects the best available algorithm.
+  With GR32 defined, a picture that leaves empty corners comes back transparent (BMP.Transparent = TRUE). }
 procedure RotateBitmap(BMP: TBitmap; Degs: Single; AdjustSize: Boolean= TRUE; BkColor: TColor = clNone);
+VAR QuarterTurns: Integer;
 begin
  Assert(BMP <> NIL, 'RotateBitmap: BMP cannot be NIL');
- if Degs <> 0 then
+ if fillsBitmap(BMP, Degs, AdjustSize, QuarterTurns)
+ then turnExact(BMP, QuarterTurns)
+ else
    {$IFDEF GR32}
      RotateBitmapGR32(Bmp, Degs, AdjustSize, BkColor, TRUE, 13);
    {$ELSE}
@@ -98,7 +275,17 @@ end;
 
 
 
-{ Based on GDI+ }
+{ GDI+ reports a failure only through its status. Without this check, a photo that is too large for the memory comes back as an empty picture, with no error }
+procedure checkGdiPlus(Status: TStatus; CONST Step: string);
+begin
+  if Status <> Ok
+  then raise Exception.Create('RotateBitmapGDI: '+ Step+ ' failed, GDI+ status '+ IntToStr(Ord(Status))+ ' (3 = out of memory)');
+end;
+
+
+{ Based on GDI+, except for 90, 180 and 270 degrees: see turnExact.
+  Raises an exception when the picture cannot be rotated, for example when a very large photo does not fit into the memory of a 32-bit program.
+  BMP can be empty after that: do not save it over the original file. }
 procedure RotateBitmapGDI(BMP: TBitmap; Degs: Single; AdjustSize: Boolean= TRUE; BkColor: TColor = clNone);
 var
   Tmp: TGPBitmap;
@@ -108,12 +295,25 @@ var
   Graphs: TGPGraphics;
   DC: HDC;
   OldBitmap: HGDIOBJ;
+  QuarterTurns: Integer;
 begin
   Assert(Bmp <> NIL, 'RotateBitmapGDI: BMP cannot be NIL');
-  Degs:= FMod(Degs, 360);   { Whole turns change nothing. Measured: without this line, 450 degrees lands one pixel off, while 90 degrees is exact (test TestRotateGDI_QuarterTurn_MapsEveryPixel) }
+  if fillsBitmap(BMP, Degs, AdjustSize, QuarterTurns) then
+   begin
+    turnExact(BMP, QuarterTurns);
+    EXIT;
+   end;
+  Degs:= FMod(Degs, 360);   { Whole turns change nothing }
+
+  { GDI+ draws into an 8-bit DC with only a few of its colors. Measured: 32 of the 256 grays of a gray picture are left (a gray JPEG is a pf8bit bitmap) }
+  if Bmp.PixelFormat in [pf1bit, pf4bit, pf8bit]
+  then Bmp.PixelFormat:= pf24bit;
+
   Tmp := TGPBitmap.Create(Bmp.Handle, Bmp.Palette);   { The image as it is now. Bmp itself is resized and cleared below, then Tmp is drawn into it }
   Matrix := TGPMatrix.Create;
   TRY
+    checkGdiPlus(Tmp.GetLastStatus, 'the copy of the picture');
+
     if AdjustSize then
     begin
       C := Cos(DegToRad(Degs));
@@ -149,10 +349,9 @@ begin
             Graphs.SetInterpolationMode(InterpolationModeHighQualityBicubic);
             Graphs.SetPixelOffsetMode(PixelOffsetModeHighQuality);
             Graphs.SetSmoothingMode(SmoothingModeHighQuality);  }
-          Graphs.SetTransform(Matrix);
-
           //tmp.Save(getappdir + '2post.bmp', nil, nil);
-          Graphs.DrawImage(Tmp, -Integer(Tmp.GetWidth) / 2, -Integer(Tmp.GetHeight) / 2);   { The centre of the image goes on the origin, the point the matrix rotates around }
+          Graphs.SetTransform(Matrix);
+          checkGdiPlus(Graphs.DrawImage(Tmp, -Integer(Tmp.GetWidth) / 2, -Integer(Tmp.GetHeight) / 2), 'drawing');   { The centre of the image goes on the origin, the point the matrix rotates around }
           //Graphs.DrawImage(Tmp, Top.recta);  //DiffW, DiffH);
         FINALLY
           FreeAndNil(Graphs);
@@ -168,6 +367,8 @@ begin
     FreeAndNil(Matrix);
     FreeAndNil(Tmp);
   end;
+
+  Bmp.Modified:= TRUE;   { Fires OnChange. Drawing through a private DC does not do it }
 end;
 
 {      if AdjustSize

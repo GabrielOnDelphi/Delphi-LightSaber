@@ -2,7 +2,7 @@
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.07.07
+   2026.12.25
 --------------------------------------------------------------------------------------------------------------
    Features:
 
@@ -11,6 +11,7 @@
        ~ Convert between ANSI and UTF8
        ~ BOM
        ~ Encoding detection
+     * Raw bytes (not a file) to string: UTF-16, OEM code page
 
        Wikipedia:
        The UTF-8 representation of the BOM is the (hexadecimal) byte sequence EF BB BF .
@@ -41,6 +42,7 @@
 INTERFACE
 
 USES
+  {$IFDEF MSWINDOWS} Winapi.Windows, {$ENDIF}
   System.IOUtils, System.SysUtils, System.Classes;
 
 
@@ -92,6 +94,20 @@ USES
 
  function  ForceAddBOM         (CONST FileName: string): Boolean;
  function  ForceRemoveBOM      (CONST FileName: string): Boolean;
+
+
+{--------------------------------------------------------------------------------------------------
+   BYTES TO STRING
+   For text that does not come from a file, such as the output of a program
+--------------------------------------------------------------------------------------------------}
+ function  HasUtf16Mark        (CONST Bytes: TBytes): Boolean;                                     { TRUE if Bytes start with the UTF-16 little-endian byte order mark, FF FE }
+ function  LooksLikeUtf16      (CONST Bytes: TBytes): Boolean;                                     { A guess, for text without a byte order mark: UTF-16 (TRUE) or the OEM code page (FALSE) }
+ function  HasZero             (CONST Bytes: TBytes): Boolean;
+ function  Utf16ToStr          (CONST Bytes: TBytes; Start: Integer): string;                      { Start: index of the first byte to convert. 2 skips the byte order mark }
+ {$IFDEF MSWINDOWS}
+ function  OemToStr            (CONST Bytes: TBytes): string;                                      { From the OEM code page (the old DOS character set). Zeros are left out }
+ function  IncompleteCharBytes (CONST Bytes: TBytes; Utf16: Boolean; CodePage: Cardinal = CP_OEMCP): Integer;   { How many bytes at the end of Bytes are the start of a character whose rest is still missing (0 to 3) }
+ {$ENDIF}
 
 
 IMPLEMENTATION
@@ -777,6 +793,106 @@ begin
     if Ord(S[I]) > 127 then Exit(True);
   Result := False;
 end;
+
+
+{-------------------------------------------------------------------------------------------------------------
+   BYTES TO STRING
+-------------------------------------------------------------------------------------------------------------}
+
+{ In UTF-16 the letters of the Latin alphabet, the digits, the spaces and the line breaks have a zero as their second byte.
+  Text in the OEM code page has no zeros, and its line breaks are the bytes 13 and 10 side by side. }
+function LooksLikeUtf16(CONST Bytes: TBytes): Boolean;
+VAR
+  i, ZeroFirst, ZeroSecond: Integer;
+  HasLineBreak: Boolean;
+begin
+  ZeroFirst   := 0;
+  ZeroSecond  := 0;
+  HasLineBreak:= FALSE;
+  for i:= 0 to High(Bytes) do
+    if Bytes[i] = 0 then
+      if Odd(i) then
+        begin
+          Inc(ZeroSecond);
+          if Bytes[i-1] = 10
+          then HasLineBreak:= TRUE;
+        end
+      else Inc(ZeroFirst)
+    else
+      if (i > 0) AND (Bytes[i] = 10) AND (Bytes[i-1] = 13)
+      then EXIT(FALSE);
+
+  { A Chinese text has few zeros, but it has line breaks. A text without a line break must be mostly Latin: one stray zero in an OEM text is no proof }
+  Result:= (ZeroSecond > ZeroFirst)
+       AND (HasLineBreak OR (ZeroSecond * 2 > Length(Bytes) DIV 2));
+end;
+
+
+function HasUtf16Mark(CONST Bytes: TBytes): Boolean;
+begin
+  Result:= (Length(Bytes) >= 2) AND (Bytes[0] = $FF) AND (Bytes[1] = $FE);
+end;
+
+
+function HasZero(CONST Bytes: TBytes): Boolean;
+VAR B: Byte;
+begin
+  for B in Bytes do
+    if B = 0 then EXIT(TRUE);
+  Result:= FALSE;
+end;
+
+
+{ An odd last byte is no character }
+function Utf16ToStr(CONST Bytes: TBytes; Start: Integer): string;
+begin
+  Result:= TEncoding.Unicode.GetString(Bytes, Start, ((Length(Bytes) - Start) DIV 2) * 2);
+end;
+
+
+{$IFDEF MSWINDOWS}
+{ OEM code page. The zeros are left out: when one of several programs wrote UTF-16, its Latin text stays readable }
+function OemToStr(CONST Bytes: TBytes): string;
+VAR
+  Ansi: AnsiString;
+  i, Len: Integer;
+begin
+  SetLength(Ansi, Length(Bytes));
+  Len:= 0;
+  for i:= 0 to High(Bytes) do
+    if Bytes[i] <> 0 then
+      begin
+        Inc(Len);
+        Ansi[Len]:= AnsiChar(Bytes[i]);
+      end;
+  if Len = 0 then EXIT('');
+  SetLength(Ansi, Len);
+  OemToAnsiBuff(PAnsiChar(Ansi), PAnsiChar(Ansi), Len);
+  Result:= string(Ansi);
+end;
+
+
+function IncompleteCharBytes(CONST Bytes: TBytes; Utf16: Boolean; CodePage: Cardinal = CP_OEMCP): Integer;
+VAR i, Even: Integer;
+begin
+  if Utf16 then
+    begin
+      Result:= Length(Bytes) MOD 2;
+      Even:= Length(Bytes) - Result;
+      if (Even >= 2) AND (Bytes[Even-1] in [$D8..$DB])     { The first half of a surrogate pair }
+      then Inc(Result, 2);
+      EXIT;
+    end;
+
+  { From the start, because the second byte of a character can look like a first byte }
+  i:= 0;
+  WHILE i < Length(Bytes) DO
+    if IsDBCSLeadByteEx(CodePage, Bytes[i])
+    then Inc(i, 2)
+    else Inc(i);
+  Result:= i - Length(Bytes);                              { 1 when the last byte is a first byte }
+end;
+{$ENDIF}
 
 
 { Creates a file that contains random strings. NoOfLines=10000000 creates a files of about 140MB }

@@ -1572,11 +1572,16 @@ function BiosDate: string; { Never returns an empty string. Returns BiosUnknown 
 function BiosID : string; { Never returns an empty string. Returns BiosUnknown when the BIOS identifier is not published }
 ```
 
-## LightCore.SystemConsole (2)
+## LightCore.SystemConsole (7)
 
 ```pascal
 procedure SetConsoleColor(AColor: TColor);
 function ConsoleColorAttribute(AColor: TColor): Word;
+function ConsoleOutputToStr(CONST Bytes: TBytes): string;
+procedure decide(LastPiece: Boolean);
+function decode(CONST Bytes: TBytes): string;
+function Add(CONST Bytes: TBytes): string; { The text that is complete now. Can be '' }
+function Finish: string; { The rest, when the program has ended }
 ```
 
 ## LightCore.SystemPermissions (3)
@@ -1596,7 +1601,7 @@ function WindowsUpTime: TDateTime;
 function UserIdleTime: Cardinal;
 ```
 
-## LightCore.TextFile (21)
+## LightCore.TextFile (27)
 
 ```pascal
 procedure StringToFile (CONST FileName: string; CONST aString: String; WriteOp: TWriteOperation= woOverwrite; WritePreamble: TWritePreamble= wpAuto);
@@ -1620,6 +1625,12 @@ function ConvertToAnsi (CONST FileName: string): Boolean;
 procedure ConvertToUTF (CONST FileName: string);
 function ForceAddBOM (CONST FileName: string): Boolean;
 function ForceRemoveBOM (CONST FileName: string): Boolean;
+function HasUtf16Mark (CONST Bytes: TBytes): Boolean; { TRUE if Bytes start with the UTF-16 little-endian byte order mark, FF FE }
+function LooksLikeUtf16 (CONST Bytes: TBytes): Boolean; { A guess, for text without a byte order mark: UTF-16 (TRUE) or the OEM code page (FALSE) }
+function HasZero (CONST Bytes: TBytes): Boolean;
+function Utf16ToStr (CONST Bytes: TBytes; Start: Integer): string; { Start: index of the first byte to convert. 2 skips the byte order mark }
+function OemToStr (CONST Bytes: TBytes): string; { From the OEM code page (the old DOS character set). Zeros are left out }
+function IncompleteCharBytes (CONST Bytes: TBytes; Utf16: Boolean; CodePage: Cardinal = CP_OEMCP): Integer; { How many bytes at the end of Bytes are the start of a character whose rest is still missing (0 to 3) }
 ```
 
 ## LightCore.Time (33)
@@ -2540,19 +2551,13 @@ function GetEllipsisText (CONST s: String; Handle: HDC; MaxWidth, MaxHeight: Int
 function GetEllipsisText (CONST s: string; Canvas: TCanvas; MaxWidth: Integer): string; overload;
 ```
 
-## LightVcl.Common.ExecuteProc (11)
+## LightVcl.Common.ExecuteProc (5)
 
 ```pascal
 function ExecuteProcMsg(ExeFile: string): Boolean;
 function ExecuteProc(ExeFile: string; WindowState: Integer = SW_SHOWNORMAL): Boolean;
 function ExecuteAndWait(ExeFile: string; Params: string = ''; Hide: Boolean = FALSE; WaitTime: Cardinal = INFINITE): Cardinal;
 function ExecuteAndGetOut(CONST CmdLine: string; Work: string = 'C:\'): string;
-function ConsoleOutputToStr(CONST Bytes: TBytes): string;
-function IncompleteCharBytes(CONST Bytes: TBytes; Utf16: Boolean; CodePage: Cardinal = CP_OEMCP): Integer;
-procedure decide(LastPiece: Boolean);
-function decode(CONST Bytes: TBytes): string;
-function Add(CONST Bytes: TBytes): string; { The text that is complete now. Can be '' }
-function Finish: string; { The rest, when the program has ended }
 procedure ExecuteAndGetOutDyn(CONST CmdLine: string; CONST Output: TProc<string>;
 ```
 
@@ -4070,9 +4075,17 @@ function LastControl: TControl;
 procedure Register;
 ```
 
-## LightVcl.Visual.PathEdit (36)
+## LightVcl.Visual.PathEdit (43)
 
 ```pascal
+function pathIsOnNetwork: Boolean;
+function charsAreValid: string;
+procedure askNetworkLater;
+procedure cancelNetwork;
+procedure netTimerTick (Sender: TObject);
+procedure showNetworkAnswer(Answer: TNetworkAnswer);
+procedure syncDirectory;
+procedure syncFileList(IsValid: Boolean);
 procedure btnCreateClick (Sender: TObject);
 procedure btnBrowseClick (Sender: TObject);
 procedure btnExploreClick (Sender: TObject);
@@ -4083,7 +4096,6 @@ procedure edtPathOnClick (Sender: TObject);
 procedure edtKeyDown (Sender: TObject; var Key: Word; Shift: TShiftState);
 procedure setFileList (const Value: TFileListBox);
 procedure setDirListBox (const Value: TDirectoryListBox);
-function canWriteToFolder(const Folder: string): Boolean;
 procedure setPath (const Value: string);
 procedure setInputType (const Value: TInputType);
 procedure setOpenSrc (const Value: Boolean);
@@ -4653,4 +4665,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3414 public routines across 246 units._
+_3426 public routines across 246 units._

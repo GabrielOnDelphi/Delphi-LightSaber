@@ -306,8 +306,10 @@ begin
  { Log instead of dialog: SaveDB runs from the destructor (during shutdown) and from grid-draw
    paths; surfacing a modal dialog there would block the app and is hostile to tests/services. }
  TRY
-  DbPicts .SaveToFile(CacheFolder+ 'CacheDBInput');
-  DbThumbs.SaveToFile(CacheFolder+ 'CacheDBOutput');
+  { UTF-8, because the default encoding (ANSI) writes '?' for a character of a path that is not in the Windows code page.
+    LoadFromFile recognizes the BOM, and reads a file without a BOM as ANSI }
+  DbPicts .SaveToFile(CacheFolder+ 'CacheDBInput' , TEncoding.UTF8);
+  DbThumbs.SaveToFile(CacheFolder+ 'CacheDBOutput', TEncoding.UTF8);
  EXCEPT
   on E: EFCreateError do
     AppDataCore.LogError('TCacheObj.SaveDB: Cannot create cache database file: '+ E.Message);
@@ -424,13 +426,11 @@ begin
 
  AllThumbs:= ListFilesOf(CacheFolder, sFileType, FALSE, FALSE);                                       { Returns all files with the 'Extension' from the current folder }
  TRY
-   if DbThumbs.Count= 0 then                                                                         { No DB entries → every thumb on disk is an orphan }
-    begin
-     EmptyDirectory(CacheFolder);
-     Inc(Result, AllThumbs.Count);                                                                   { EmptyDirectory has no count; bump Result by what we just nuked }
-    end
-   else
-     { Check each thumbnail file on disk to see if it exists in the DB }
+     { With an empty DB every picture in the folder counts as an orphan and is deleted below. If CacheFolder points by mistake to a protected folder (the user's Pictures, a drive root), refuse with EProtectedFolder }
+     if DbThumbs.Count = 0
+     then CheckFolderDeletable(CacheFolder);
+
+     { Check each thumbnail file on disk to see if it exists in the DB. An empty DB needs no EmptyDirectory: that would also delete the files and subfolders that are not thumbnails }
      for CurThumb:= 0 TO AllThumbs.Count-1 DO
       begin
        Exista:= FALSE;
