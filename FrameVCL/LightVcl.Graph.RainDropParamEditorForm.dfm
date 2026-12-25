@@ -122,7 +122,7 @@ object frmRainEditor: TfrmRainEditor
           Width = 58
           Height = 35
           Hint = 
-            'Desiered FPS. You might not reach this FPS number if your deskto' +
+            'Desired FPS. You might not reach this FPS number if your deskto' +
             'p resolution is high and your CPU is slow!'#13#10'Default: 18'
           Align = alLeft
           Caption = 'Target FPS:'
@@ -135,8 +135,8 @@ object frmRainEditor: TfrmRainEditor
           Height = 24
           Hint = 
             'Animation speed.'#13#10'The higher the speed, the more CPU needed.'#13#10'Al' +
-            'so, the CPU depends on the area in which it rains (greater the a' +
-            're, higher the CPU).'#13#10 +
+            'so, the CPU depends on the area in which it rains (the larger the' +
+            ' area, the higher the CPU load).'#13#10 +
             'Smoothest when the monitor refresh rate divides evenly by this value. ' +
             'On a 60 Hz monitor: 60, 30, 20, 15. On a 144 Hz monitor: 144, 72, 48, 36, 24.'
           Increment = 2
@@ -163,7 +163,7 @@ object frmRainEditor: TfrmRainEditor
           Width = 75
           Height = 37
           Align = alLeft
-          Caption = 'Wave aplitude'
+          Caption = 'Wave amplitude'
           Layout = tlCenter
         end
         object trkWaveAmp: TTrackBar
@@ -236,7 +236,7 @@ object frmRainEditor: TfrmRainEditor
           Top = 3
           Width = 81
           Height = 37
-          Hint = '[in miliseconds]'
+          Hint = '[in milliseconds]'
           Align = alLeft
           Caption = 'Droplet interval'
           Layout = tlCenter
@@ -247,7 +247,7 @@ object frmRainEditor: TfrmRainEditor
           Top = 3
           Width = 295
           Height = 34
-          Hint = 'miliseconds'
+          Hint = 'milliseconds'
           Align = alRight
           Max = 1000
           Min = 1
@@ -322,7 +322,7 @@ object frmRainEditor: TfrmRainEditor
         Width = 231
         Height = 42
         Hint = 
-          'Predefined setting. '#13#10'Controlls all settings in "Advanced" at on' +
+          'Predefined setting. '#13#10'Controls all settings in "Advanced" at on' +
           'ce.'#13#10#13#10'Left side -> Slow rain.'#13#10'Right side -> Storm'
         Max = 4
         Position = 1

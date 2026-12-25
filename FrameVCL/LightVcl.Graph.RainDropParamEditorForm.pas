@@ -68,11 +68,11 @@ TYPE
     procedure FormClose       (Sender: TObject; var Action: TCloseAction);
     procedure SettingChanged  (Sender: TObject);
   private
-    Params: PRaindropParams;
     Initializing: Boolean;     { Prevent OnChange events during initialization }
     procedure ObjectFromGUI;
     procedure showHeader(aPicture: TGraphic; const aText: string);
   public
+    Params: PRaindropParams;   { The record this editor reads and writes. Set it before any control changes: every control writes into it at once }
     procedure GuiFromObject;
     { TRUE after OK. FALSE after Cancel, Escape or the X button: aParams^ then holds again the values it had at open }
     class function ShowEditorModal(aParams: PRaindropParams): Boolean; overload; static;
@@ -84,7 +84,7 @@ TYPE
 IMPLEMENTATION {$R *.dfm}
 
 USES
-  LightVcl.Graph.ResizeWinBlt;
+  LightVcl.Common.Translate, LightVcl.Graph.ResizeWinBlt;
 
 
 
@@ -106,14 +106,14 @@ begin
   Assert(aParams <> NIL, 'TfrmRainEditor.ShowEditor: aParams cannot be nil');
   Saved:= aParams^;
   Application.CreateForm(TfrmRainEditor, Editor);  { Freed by caFree in FormClose }
-  Editor.showHeader(aPicture, aText);
-
-  Editor.Params:= aParams;
-  Editor.Initializing:= TRUE;
   TRY
+    Editor.Params:= aParams;
+    TranslateForm(Editor);
+    Editor.showHeader(aPicture, aText);
     Editor.GuiFromObject;
-  FINALLY
-    Editor.Initializing:= FALSE;
+  EXCEPT
+    FreeAndNil(Editor);      { caFree frees only a form that was shown }
+    RAISE;
   END;
 
   Result:= Editor.ShowModal = mrOk;
@@ -123,14 +123,15 @@ end;
 
 
 { Shows the header controls that the DFM hides, and makes the form taller by their height.
-  The bounds are set here, because the VCL aligns a control only once the form has a window handle. }
+  The bounds are set here, because the VCL aligns a control only once the form has a window handle.
+  They use the Margins of the controls, as the VCL does when it aligns them: the VCL scales Margins to the DPI, so the text wraps into the same lines before and after. }
 procedure TfrmRainEditor.showHeader(aPicture: TGraphic; const aText: string);
 CONST
-  MaxPictureHeight = 120;
+  MaxPictureHeight = 120;    { At 96 DPI }
 VAR
   Scale: Double;
   Full, Small: TBitmap;
-  Y, Added: Integer;
+  Y, Added, PictureWidth: Integer;
 begin
   Y:= 0;
   Added:= 0;
@@ -138,7 +139,8 @@ begin
   { # Picture: scaled down proportionally (HALFTONE), never up }
   if (aPicture <> NIL) AND NOT aPicture.Empty then
    begin
-    Scale:= Min(Min((ClientWidth - 20) / aPicture.Width, MaxPictureHeight / aPicture.Height), 1.0);
+    PictureWidth:= ClientWidth - imgEffect.Margins.Left - imgEffect.Margins.Right;
+    Scale:= Min(Min(PictureWidth / aPicture.Width, MulDiv(MaxPictureHeight, CurrentPPI, 96) / aPicture.Height), 1.0);
     Full:= TBitmap.Create;
     TRY
       Full.PixelFormat:= pf24bit;
@@ -147,7 +149,7 @@ begin
       Small:= StretchF(Full, Max(1, Round(aPicture.Width * Scale)), Max(1, Round(aPicture.Height * Scale)));
       TRY
         imgEffect.Picture.Assign(Small);
-        imgEffect.SetBounds(10, 10, ClientWidth - 20, Small.Height);
+        imgEffect.SetBounds(imgEffect.Margins.Left, imgEffect.Margins.Top, PictureWidth, Small.Height);
       FINALLY
         FreeAndNil(Small);
       END;
@@ -162,7 +164,7 @@ begin
   { # Text: AutoSize + WordWrap, so the height follows the text }
   if aText <> '' then
    begin
-    lblEffectInfo.SetBounds(12, Y + 6, ClientWidth - 24, 15);
+    lblEffectInfo.SetBounds(lblEffectInfo.Margins.Left, Y + lblEffectInfo.Margins.Top, ClientWidth - lblEffectInfo.Margins.Left - lblEffectInfo.Margins.Right, lblEffectInfo.Height);
     lblEffectInfo.Caption:= aText;
     lblEffectInfo.Visible:= TRUE;
     Inc(Added, lblEffectInfo.Margins.ControlHeight);
@@ -181,7 +183,10 @@ end;
 procedure TfrmRainEditor.FormDestroy(Sender: TObject);
 begin
   assert(Params <> NIL);
-  Container.Parent:= Self;    { We need to move the container back on its original form, in order to let that form to correctly save its children }
+  { We need to move the container back on its original form, in order to let that form to correctly save its children.
+    A host that got Container and is freed first frees Container too, and the VCL sets the field to NIL (TComponent.RemoveComponent) }
+  if Container <> NIL
+  then Container.Parent:= Self;
 end;
 
 
@@ -194,27 +199,39 @@ end;
 -------------------------------------------------------------------------------------------------------------}
 procedure TfrmRainEditor.GuiFromObject;
 begin
-  grpAdvanced.Visible    := Params.AdvancedMode;
-  spnTargetFPS.Value     := Params.TargetFPS;
-  trkWaveAmp.Position    := Params.WaveAplitude;
-  trkTravelDist.Position := Params.WaveTravelDist;
-  trkDropInterv.Position := Params.DropInterval;
-  trkDamping.Position    := Params.Damping;
-  chkMouseDrops.Checked  := Params.MouseDrops;
-  spnMouseInterv.Value   := Params.MouseDropInterv;
+  Initializing:= TRUE;     { Without it, OnChange of the first control writes the old values of the other controls into Params, before they are read here }
+  TRY
+    grpAdvanced.Visible    := Params.AdvancedMode;
+    spnTargetFPS.Value     := Params.TargetFPS;
+    trkWaveAmp.Position    := Params.WaveAplitude;
+    trkTravelDist.Position := Params.WaveTravelDist;
+    trkDropInterv.Position := Params.DropInterval;
+    trkDamping.Position    := Params.Damping;
+    chkMouseDrops.Checked  := Params.MouseDrops;
+    spnMouseInterv.Value   := Params.MouseDropInterv;
+  FINALLY
+    Initializing:= FALSE;
+  END;
+end;
+
+
+{ TSpinEdit applies MinValue and MaxValue only when it loses the focus. A typed number arrives here before that: on each key press, and when Enter closes the form }
+function limitedValue(Spin: TSpinEdit): Integer;
+begin
+  Result:= EnsureRange(Spin.Value, Spin.MinValue, Spin.MaxValue);
 end;
 
 
 procedure TfrmRainEditor.ObjectFromGUI;
 begin
   Params.AdvancedMode    := grpAdvanced.Visible;
-  Params.TargetFPS       := spnTargetFPS.Value;
+  Params.TargetFPS       := limitedValue(spnTargetFPS);
   Params.WaveAplitude    := trkWaveAmp.Position;
   Params.WaveTravelDist  := trkTravelDist.Position;
   Params.DropInterval    := trkDropInterv.Position;
   Params.Damping         := trkDamping.Position;
   Params.MouseDrops      := chkMouseDrops.Checked;
-  Params.MouseDropInterv := spnMouseInterv.Value;
+  Params.MouseDropInterv := limitedValue(spnMouseInterv);
 end;
 
 
@@ -255,13 +272,7 @@ begin
   Defaults.Reset;
   Defaults.AdvancedMode:= grpAdvanced.Visible;
   Params^:= Defaults;
-
-  Initializing:= TRUE;
-  TRY
-    GuiFromObject;
-  FINALLY
-    Initializing:= FALSE;
-  END;
+  GuiFromObject;
 end;
 
 
