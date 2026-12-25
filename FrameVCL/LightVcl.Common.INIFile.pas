@@ -105,7 +105,6 @@ TYPE
     procedure writeCtrlPos (Ctrl: TControl);
     procedure writeSplitter(Comp: TComponent);
     procedure readSplitter (Comp: TComponent);
-    function  monitorPPI   (CONST Bounds: TRect): Integer; virtual;           { The scale of the monitor that holds most of Bounds, or of the nearest one. A test overrides it, to simulate a second monitor }
   public
     ShowPositionWarn: Boolean;
 
@@ -237,7 +236,7 @@ end;
 
    DPI normalisation: positions/sizes are stored as 96-DPI canonical pixels so the same INI is portable
    across machines with different scale factors AND between non-DPI-aware and PerMonitorV2 builds.
-   For a form, the key PPI holds the scale the numbers were converted from. The position needs it, see formPosition in ReadCtrlPos.
+   For a form, the key PPI holds the scale the numbers were converted from. The position needs it, see ReadCtrlPos.
 -----------------------------------------------------------------------------------------------------------------------}
 procedure TIniFileApp.WriteCtrlPos(Ctrl: TControl);
 VAR
@@ -318,6 +317,7 @@ end;
 procedure TIniFileApp.ReadCtrlPos(Ctrl: TControl);
 VAR
   IsNonResizable: Boolean;
+  SavedPPI: Integer;
   FormPos: TPoint;
 
   { Reverse of Canonical: scale a 96-DPI INI value up to the current DPI for use on the control. }
