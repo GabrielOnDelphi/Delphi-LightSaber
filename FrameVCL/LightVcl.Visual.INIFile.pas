@@ -70,6 +70,8 @@ begin
 
   else
     RAISE Exception.Create('Unsupported control: '+ Comp.ClassName+ ', '+ Comp.Name);
+
+  Result:= TRUE;
 end;
 
 
@@ -123,6 +125,8 @@ begin
       end
      else
        RAISE exception.Create('Unsupported control: '+ Comp.ClassName+ ', '+ Comp.Name);
+
+     Result:= TRUE;
    end;
 end;
 
