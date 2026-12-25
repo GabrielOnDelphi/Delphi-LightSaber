@@ -174,7 +174,7 @@
         <DCC_N>false</DCC_N>
         <DCC_S>false</DCC_S>
         <SanitizedProjectName>FtpLiveTest</SanitizedProjectName>
-        <DCC_DcuOutput>$(Platform)_$(Config)</DCC_DcuOutput>
+        <DCC_DcuOutput>$(Platform)_$(Config)\FtpLiveTest</DCC_DcuOutput>
         <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;Winapi;System.Win;$(DCC_Namespace)</DCC_Namespace>
         <DCC_UnitSearchPath>..\FrameVCL;..\External;..\;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
         <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>

@@ -67,6 +67,18 @@ type
 
     [Test]
     procedure Test_MaximizeForm_FreedForm_BoundsNotShared;
+
+    [Test]
+    procedure Test_MaximizeForm_MaximizedTwice_RestoresTheFirstBounds;
+
+    [Test]
+    procedure Test_MaximizeForm_RestoredTwice_KeepsTheNewPlace;
+
+    [Test]
+    procedure Test_MaximizeForm_RestoresBorderAndStyle;
+
+    [Test]
+    procedure Test_MaximizeForm_RestoreWithoutMaximize_ChangesNothing;
   end;
 
 
@@ -264,6 +276,82 @@ begin
   FINALLY
     FreeAndNil(NewForm);
   END;
+end;
+
+
+procedure TTestWindow.Test_MaximizeForm_MaximizedTwice_RestoresTheFirstBounds;
+CONST
+  Bounds: TRect = (Left: 100; Top: 100; Right: 500; Bottom: 400);
+begin
+  FTestForm.BoundsRect:= Bounds;
+
+  MaximizeForm(FTestForm, TRUE);
+  MaximizeForm(FTestForm, TRUE);
+  MaximizeForm(FTestForm, FALSE);
+
+  AssertBounds(Bounds, FTestForm.BoundsRect, 'The bounds from before the first maximize');
+end;
+
+
+{ The form is restored, then the user moves it. A second restore must not bring back the old place. The next maximize stores the new place. }
+procedure TTestWindow.Test_MaximizeForm_RestoredTwice_KeepsTheNewPlace;
+CONST
+  BoundsOld: TRect = (Left: 100; Top: 100; Right: 500; Bottom: 400);
+  BoundsNew: TRect = (Left: 250; Top: 180; Right: 650; Bottom: 520);
+begin
+  FTestForm.BoundsRect:= BoundsOld;
+  MaximizeForm(FTestForm, TRUE);
+  MaximizeForm(FTestForm, FALSE);
+  FTestForm.BoundsRect:= BoundsNew;
+
+  MaximizeForm(FTestForm, FALSE);
+  AssertBounds(BoundsNew, FTestForm.BoundsRect, 'After the second restore');
+
+  MaximizeForm(FTestForm, TRUE);
+  MaximizeForm(FTestForm, FALSE);
+  AssertBounds(BoundsNew, FTestForm.BoundsRect, 'After a new maximize and restore');
+end;
+
+
+procedure TTestWindow.Test_MaximizeForm_RestoresBorderAndStyle;
+begin
+  { A dialog that stays on top. Maximized twice, because the second call sees a form without border }
+  FTestForm.BorderStyle:= bsDialog;
+  FTestForm.FormStyle  := fsStayOnTop;
+  MaximizeForm(FTestForm, TRUE);
+  MaximizeForm(FTestForm, TRUE);
+  Assert.IsTrue(FTestForm.BorderStyle = bsNone, 'Maximized: no border');
+  MaximizeForm(FTestForm, FALSE);
+  Assert.IsTrue(FTestForm.BorderStyle = bsDialog,    'The border of the dialog comes back');
+  Assert.IsTrue(FTestForm.FormStyle   = fsStayOnTop, 'The style of the dialog comes back');
+
+  { An ordinary window with scroll bars. A form without border loses AutoScroll }
+  FTestForm.FormStyle  := fsNormal;
+  FTestForm.BorderStyle:= bsSizeable;
+  FTestForm.AutoScroll := TRUE;
+  MaximizeForm(FTestForm, TRUE);
+  Assert.IsTrue(FTestForm.FormStyle = fsStayOnTop, 'Maximized: on top');
+  MaximizeForm(FTestForm, FALSE);
+  Assert.IsTrue(FTestForm.BorderStyle = bsSizeable, 'The border of the window comes back');
+  Assert.IsTrue(FTestForm.FormStyle   = fsNormal,   'The style of the window comes back');
+  Assert.IsTrue(FTestForm.AutoScroll,               'AutoScroll comes back');
+end;
+
+
+procedure TTestWindow.Test_MaximizeForm_RestoreWithoutMaximize_ChangesNothing;
+begin
+  FTestForm.BorderStyle:= bsDialog;
+  FTestForm.FormStyle  := fsStayOnTop;
+  FTestForm.AutoScroll := TRUE;
+  FTestForm.SetBounds(70, 80, 310, 220);
+  MaximizeForm(FTestForm, FALSE);
+  Assert.IsTrue(FTestForm.BorderStyle = bsDialog,    'Border');
+  Assert.IsTrue(FTestForm.FormStyle   = fsStayOnTop, 'Style');
+  Assert.IsTrue(FTestForm.AutoScroll,                'AutoScroll');
+  Assert.AreEqual(70,  FTestForm.Left,   'Left');
+  Assert.AreEqual(80,  FTestForm.Top,    'Top');
+  Assert.AreEqual(310, FTestForm.Width,  'Width');
+  Assert.AreEqual(220, FTestForm.Height, 'Height');
 end;
 
 

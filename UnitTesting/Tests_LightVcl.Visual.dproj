@@ -124,7 +124,7 @@
         <DCC_N>false</DCC_N>
         <DCC_S>false</DCC_S>
         <SanitizedProjectName>Tests_LightVcl_Visual</SanitizedProjectName>
-        <DCC_DcuOutput>$(Platform)_$(Config)</DCC_DcuOutput>
+        <DCC_DcuOutput>$(Platform)_$(Config)\Tests_LightVcl.Visual</DCC_DcuOutput>
         <DCC_Namespace>Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;System;Xml;Data;Datasnap;Web;Soap;$(DCC_Namespace)</DCC_Namespace>
         <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
         <DCC_Define>TESTINSIGHT_;$(DCC_Define)</DCC_Define>
@@ -187,6 +187,7 @@
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Util.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.AppData.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.AppDataForm.pas"/>
+        <DCCReference Include="Test.LightVcl.Visual.LogForm.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.ActivityIndicator.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.RichLog.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.RichLog.pas"/>
@@ -220,6 +221,7 @@
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.RadioButton.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.RadioButton.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.Edit.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Visual.LabelEdit.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.Edit.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.ListBox.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.ListBox.pas"/>
@@ -230,6 +232,8 @@
         <DCCReference Include="Test.LightVcl.Visual.SvgSpeedButton.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.TrackBar.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.TrackBar.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Visual.Splitter.pas"/>
+        <DCCReference Include="Test.LightVcl.Visual.Splitter.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

@@ -38,6 +38,10 @@ type
     [TestCase('200 percent', '192')]
     procedure TestHiDpi_AutoWidthFitsGlyphAndText(PPI: Integer);
 
+    { T169: with a bigger font the height stayed, so g and p lost their last pixels }
+    [Test]
+    procedure TestFontChange_WithAutoSize_HeightFitsText;
+
     { Live skin change: T146 - after TStyleManager.SetStyle the auto width kept the glyph of the old style, so the end of the caption was cut }
     [Test]
     procedure TestLiveSkinChange_AutoWidthFollowsSkin;
@@ -48,6 +52,10 @@ type
     { Custom skin: T147 - under a skin the radio button is painted with the CHECKBOX glyph, so the auto width must leave room for that glyph }
     [Test]
     procedure TestCustomSkin_AutoWidthFitsCheckboxGlyph;
+
+    { T150: a control with its own StyleName was measured with the global style, so the end of the caption was cut }
+    [Test]
+    procedure TestOwnStyleName_AutoWidthFollowsOwnStyle;
   end;
 
 implementation
@@ -210,6 +218,32 @@ begin
 end;
 
 
+{ The text height is measured on a canvas of our own }
+procedure TTestLightRadioButton.TestFontChange_WithAutoSize_HeightFitsText;
+var
+  Radio: TRadioButton;
+  BMP: TBitmap;
+  OldHeight, Need: Integer;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FTestForm.Font.Name:= 'Segoe UI';
+  FTestForm.Font.Size:= 9;
+  Radio:= newAutoSizeRadio('Wrap long paragraphs');
+  OldHeight:= Radio.Height;
+
+  FTestForm.Font.Size:= 12;    { The control takes the font of the form }
+  BMP:= TBitmap.Create;
+  try
+    BMP.Canvas.Font:= Radio.Font;
+    Need:= BMP.Canvas.TextHeight('gp');
+  finally
+    FreeAndNil(BMP);
+  end;
+  Assert.IsTrue(Need > OldHeight, 'Precondition: the new font does not fit the old height');
+  Assert.IsTrue(Radio.Height >= Need, 'The height is ' + IntToStr(Radio.Height) + ' px, the text needs ' + IntToStr(Need) + ' px');
+end;
+
+
 { Live skin change }
 
 { T146. The form is hidden, so TStyleManager.SetStyle SENDS it the style message (Vcl.Themes.pas:6139) and the
@@ -311,6 +345,34 @@ begin
 
   Assert.IsTrue(Radio.Width >= Need,
      'Under a skin the width is ' + IntToStr(Radio.Width) + ' px, but checkbox glyph ' + IntToStr(CheckSize.cx) + ' + 3 + text ' + IntToStr(TextW) + ' + 1 = ' + IntToStr(Need) + ' px');
+end;
+
+
+{ T150. The same check as in Test.LightVcl.Visual.CheckBox.pas }
+procedure TTestLightRadioButton.TestOwnStyleName_AutoWidthFollowsOwnStyle;
+CONST
+  Caption = 'Do it';
+var
+  Radio: TRadioButton;
+  SkinWidth, SystemWidth: Integer;
+begin
+  activateSystemStyle;
+  FTestForm:= TUnownedForm.CreateNew(NIL);
+  FTestForm.HandleNeeded;
+  Radio:= newAutoSizeRadio(Caption);
+  SystemWidth:= Radio.Width;
+
+  activateTestSkin;
+  SkinWidth:= Radio.Width;
+  Assert.IsTrue(SystemWidth < SkinWidth, 'Precondition: the glyph of the skin must be wider than the one of Windows, or this test proves nothing');
+
+  Radio.HandleNeeded;      { Why: the same test in Test.LightVcl.Visual.CheckBox.pas }
+  Radio.StyleName:= TStyleManager.SystemStyleName;
+  Assert.AreEqual(TStyleManager.SystemStyleName, StyleServices(Radio).Name, 'Precondition: the control is painted with its own style');
+  Assert.AreEqual(SystemWidth, Radio.Width, 'The auto width must follow the glyph of the own style');
+
+  Radio.StyleName:= '';
+  Assert.AreEqual(SkinWidth, Radio.Width,'Without its own style the control has the width of the global style again');
 end;
 
 

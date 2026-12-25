@@ -22,6 +22,8 @@ type
   TTestBkgColorEditor = class
   private
     FParams: RBkgColorParams;
+    FAppError: string;                 { The exception that Application got, see TestDestroy_HostFreedFirst_NoError }
+    procedure appException(Sender: TObject; E: Exception);
   public
     [Setup]
     procedure Setup;
@@ -62,6 +64,18 @@ type
 
     [Test]
     procedure TestReset_ResetsAllFields;
+
+    [Test]
+    procedure TestObjectFromGUI_TypedValueIsLimited;
+
+    [Test]
+    procedure TestRoundTrip_UserColor;
+
+    [Test]
+    procedure TestGuiFromObject_SecondRecord_KeepsTriangles;
+
+    [Test]
+    procedure TestDestroy_HostFreedFirst_NoError;
   end;
 
 implementation
@@ -89,6 +103,7 @@ var
 begin
   Application.CreateForm(TfrmBorderEditor, Form);
   try
+    Form.radImageAverage.Checked:= True;    { The editor allows the solid shape only without 'Dominant border color' (SettingsChanged) }
     Form.radShapeSolid.Checked:= True;
     Form.radShapeRect.Checked:= False;
     Form.radShapeTraing.Checked:= False;
@@ -215,7 +230,7 @@ begin
   { Set up original params with non-default values }
   OrigParams.FillType       := ftFade;
   OrigParams.EffectShape    := esTriangles;
-  OrigParams.EffectColor    := ecUserColor;
+  OrigParams.EffectColor    := ecAutoDetBorder;    { The editor allows triangles only with this one (SettingsChanged) }
   OrigParams.Color          := clRed;
   OrigParams.FadeSpeed      := 300;
   OrigParams.EdgeSmear      := 5;
@@ -273,6 +288,114 @@ begin
     Form.Free;
   end;
 end;
+
+{ A typed text, before the box loses the focus }
+procedure TTestBkgColorEditor.TestObjectFromGUI_TypedValueIsLimited;
+var
+  Form: TfrmBorderEditor;
+begin
+  Application.CreateForm(TfrmBorderEditor, Form);
+  try
+    Form.BkgClrParams:= @FParams;
+    Form.GuiFromObject;
+    Form.spnEdgeSmear.Text       := '999';
+    Form.spnNeighborDistance.Text:= '-5';
+    Form.ObjectFromGUI;
+
+    Assert.AreEqual(100, Integer(FParams.EdgeSmear), 'MaxValue of spnEdgeSmear');
+    Assert.AreEqual(0, FParams.NeighborDist, 'MinValue of spnNeighborDistance');
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+procedure TTestBkgColorEditor.TestRoundTrip_UserColor;
+var
+  Form: TfrmBorderEditor;
+  ResultParams: RBkgColorParams;
+begin
+  FParams.EffectColor:= ecUserColor;
+  FParams.EffectShape:= esOneColor;
+  FParams.Color      := clRed;
+
+  Application.CreateForm(TfrmBorderEditor, Form);
+  try
+    Form.BkgClrParams:= @FParams;
+    Form.GuiFromObject;
+
+    ResultParams.Reset;
+    Form.BkgClrParams:= @ResultParams;
+    Form.ObjectFromGUI;
+
+    Assert.AreEqual(ecUserColor, ResultParams.EffectColor, 'EffectColor');
+    Assert.AreEqual(esOneColor,  ResultParams.EffectShape, 'EffectShape');
+    Assert.AreEqual(Integer(clRed), Integer(ResultParams.Color), 'Color');
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+{ The form shows one record, then another one: the shape of the second must not be changed by the color mode of the first }
+procedure TTestBkgColorEditor.TestGuiFromObject_SecondRecord_KeepsTriangles;
+var
+  Form: TfrmBorderEditor;
+  Second: RBkgColorParams;
+begin
+  Application.CreateForm(TfrmBorderEditor, Form);
+  try
+    Form.BkgClrParams:= @FParams;      { Defaults: average color, solid }
+    Form.GuiFromObject;
+    Assert.AreEqual(esOneColor, Form.GetEffectShape, 'First record');
+
+    Second.Reset;
+    Second.EffectColor:= ecAutoDetBorder;
+    Second.EffectShape:= esTriangles;
+    Form.BkgClrParams:= @Second;
+    Form.GuiFromObject;
+
+    Assert.AreEqual(ecAutoDetBorder, Form.GetEffectColor, 'Second record, color');
+    Assert.AreEqual(esTriangles, Form.GetEffectShape, 'Second record, shape');
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+procedure TTestBkgColorEditor.appException(Sender: TObject; E: Exception);
+begin
+  FAppError:= E.ClassName+ ': '+ E.Message;
+end;
+
+
+{ CreateParented moves Container into the host. A host that is freed first frees Container too.
+  TCustomForm.DoDestroy sends an exception of OnDestroy to Application.HandleException, so it is caught here through Application.OnException. }
+procedure TTestBkgColorEditor.TestDestroy_HostFreedFirst_NoError;
+var
+  Host: TForm;
+  Editor: TfrmBorderEditor;
+  OldHandler: TExceptionEvent;
+begin
+  FAppError:= '';
+  Editor:= NIL;
+  OldHandler:= Application.OnException;
+  Application.OnException:= appException;
+  Host:= TForm.CreateNew(NIL);         { Never shown }
+  try
+    Editor:= TfrmBorderEditor.CreateParented(Host, @FParams);
+    Assert.IsTrue(Editor.Container.Parent = Host, 'Container must be in the host');
+
+    FreeAndNil(Host);
+    FreeAndNil(Editor);
+    Assert.AreEqual('', FAppError, 'The editor raised in OnDestroy');
+  finally
+    FreeAndNil(Editor);
+    FreeAndNil(Host);
+    Application.OnException:= OldHandler;
+  end;
+end;
+
 
 initialization
   TDUnitX.RegisterTestFixture(TTestBkgColorEditor);

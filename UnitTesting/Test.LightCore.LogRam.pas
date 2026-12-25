@@ -1401,7 +1401,7 @@ begin
 
     Assert.AreEqual(10, Page.Total, 'Total counts only the filtered lines');
     Assert.AreEqual(7,  Page.TopRow);
-    Assert.AreEqual(3,  Length(Page.Rows));
+    Assert.AreEqual(3,  Integer(Length(Page.Rows)));
     Assert.AreEqual('I8',  Page.Rows[0].Msg);
     Assert.AreEqual('I10', Page.Rows[2].Msg);
   finally
@@ -1490,7 +1490,7 @@ begin
   Page.DroppedSeen:= -1;
   SetLength(Page.Rows, 5);
   FLog.Lines.ReadPage(Page);
-  Assert.AreEqual(2, Length(Page.Rows), 'Rows must be cut to the lines filled');
+  Assert.AreEqual(2, Integer(Length(Page.Rows)), 'Rows must be cut to the lines filled');
 
   Dropped:= FLog.Lines.DropOldest(2);
   FreeAndNil(Dropped);                 { The lines are disposed }

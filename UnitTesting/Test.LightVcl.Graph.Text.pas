@@ -53,6 +53,9 @@ type
     [Test]
     procedure TestDrawTextCentered_EmptyText;
 
+    [Test]
+    procedure TestDrawTextCentered_DrawsAmpersand;
+
     { CenterTextX (Bitmap overload) Tests }
     [Test]
     procedure TestCenterTextX_Bitmap_BasicCall;
@@ -322,6 +325,24 @@ begin
     begin
       DrawTextCentered(FCanvas, '', R);
     end);
+end;
+
+
+{ The text is only the '&'. Without DT_NOPREFIX Windows eats it and nothing is painted }
+procedure TTestGraphText.TestDrawTextCentered_DrawsAmpersand;
+var
+  x, y, Painted: Integer;
+begin
+  FCanvas.Font.Color:= clBlack;
+  FCanvas.Font.Size:= 20;
+  DrawTextCentered(FCanvas, '&', Rect(0, 0, FBitmap.Width, FBitmap.Height));
+
+  Painted:= 0;
+  for y:= 0 to FBitmap.Height-1 do
+    for x:= 0 to FBitmap.Width-1 do
+      if FCanvas.Pixels[x, y] <> clWhite
+      then Inc(Painted);
+  Assert.IsTrue(Painted > 20, 'The & must be painted. Pixels painted: ' + IntToStr(Painted));
 end;
 
 

@@ -38,7 +38,10 @@ type
     procedure AssertPixelIsRed (X, Y: Integer; CONST Msg: string);
     procedure AssertPixelIsBlue(X, Y: Integer; CONST Msg: string);
     function  numberedColor(X, Y: Integer): TColor;
-    procedure checkQuarterTurns(Degs: Single; QuarterTurns: Integer);
+    procedure checkQuarterTurns(Degs: Single; QuarterTurns: Integer; Format: TPixelFormat= pf24bit; Tolerance: Integer= 3);
+  private
+    FChanges: Integer;       { How many times bitmapChanged was called }
+    procedure bitmapChanged(Sender: TObject);
   public
     [Setup]
     procedure Setup;
@@ -69,6 +72,65 @@ type
     [TestCase('-270', '-270,1')]
     [TestCase('450',  '450,1')]
     procedure TestRotateGDI_QuarterTurn_MapsEveryPixel(Degs, QuarterTurns: Integer);
+
+    [Test]
+    procedure TestRotateGDI_QuarterTurn_EveryFormat;
+
+    { The pixel bytes, in every format, also when the bitmap is larger than one tile of the routine. Width, height }
+    [Test]
+    [TestCase('Several tiles', '150,70')]
+    [TestCase('One row',       '9,1')]
+    [TestCase('One column',    '1,9')]
+    [TestCase('One pixel',     '1,1')]
+    [TestCase('Square',        '65,65')]
+    procedure TestRotate_QuarterTurn_KeepsEveryByte(W, H: Integer);
+
+    { Width, height, degrees, number of clockwise quarter turns. 12000 x 9000 = the photo of a 108 megapixel phone }
+    [Test]
+    [TestCase('27 MP 90',   '6000,4500,90,1')]
+    [TestCase('108 MP 90',  '12000,9000,90,1')]
+    [TestCase('108 MP 180', '12000,9000,180,2')]
+    [TestCase('108 MP 270', '12000,9000,270,3')]
+    procedure TestRotate_LargePhoto_IsExact(W, H, Degs, QuarterTurns: Integer);
+
+    { A turn that fills the whole bitmap leaves no empty corner, so nothing may become transparent. With GR32 defined, RotateBitmap has another algorithm for the other angles }
+    [Test]
+    [TestCase('90',  '90')]
+    [TestCase('180', '180')]
+    [TestCase('270', '270')]
+    [TestCase('-90', '-90')]
+    [TestCase('360', '360')]
+    procedure TestRotateBitmap_QuarterTurn_StaysOpaque(Degs: Integer);
+
+    [Test]
+    procedure TestRotateBitmap_QuarterTurn_KeepsTransparentSettings;
+
+    [Test]
+    procedure TestRotate_SharedPicture_LeavesTheOtherBitmap;
+
+    [Test]
+    procedure TestRotate_QuarterTurn_KeepsAlphaFormat;
+
+    [Test]
+    procedure TestRotateGDI_VeryLargePhoto_IsRotatedOrRaises;
+
+    [Test]
+    procedure TestRotateGDI_180_FiresOnChange;
+
+    [Test]
+    procedure TestRotateGDI_GrayBitmap_KeepsAllGrays;
+
+    { The number is the value of the EXIF tag Orientation }
+    [Test]
+    [TestCase('1 normal',                    '1')]
+    [TestCase('2 mirrored',                  '2')]
+    [TestCase('3 half turn',                 '3')]
+    [TestCase('4 upside down mirrored',      '4')]
+    [TestCase('5 mirrored and quarter turn', '5')]
+    [TestCase('6 quarter turn',              '6')]
+    [TestCase('7 mirrored and quarter turn', '7')]
+    [TestCase('8 quarter turn',              '8')]
+    procedure TestRotateExif_MapsEveryPixel(Orientation: Integer);
 
     [Test]
     procedure TestRotateGDI_Minus90_IsCounterClockwise;
@@ -203,7 +265,8 @@ type
 implementation
 
 uses
-  LightVcl.Graph.FX.Rotate, LightCore.StreamBuff,
+  System.Classes, Winapi.PsAPI, CCR.Exif,
+  LightVcl.Graph.FX.Rotate, LightVcl.Graph.UtilGray, LightCore.StreamBuff,
   Test.RunFolder;
 
 CONST
@@ -351,12 +414,12 @@ end;
 { Rotates a 7x5 bitmap in which every pixel has its own colour, then checks where each pixel went.
   QuarterTurns = the number of CLOCKWISE quarter turns that Degs equals:
     1: source (x,y) goes to (H-1-y, x)      2: to (W-1-x, H-1-y)      3: to (y, W-1-x)
-  An image that lands one pixel off, or a row that is cut, fails here; the band tests above do not see it. }
-procedure TTestGraphRotate.checkQuarterTurns(Degs: Single; QuarterTurns: Integer);
+  An image that lands one pixel off, or a row that is cut, fails here; the band tests above do not see it.
+  Tolerance is per colour channel: GDI+ interpolates, and Sin/Cos of a quarter turn are not exactly 0 and 1 }
+procedure TTestGraphRotate.checkQuarterTurns(Degs: Single; QuarterTurns: Integer; Format: TPixelFormat= pf24bit; Tolerance: Integer= 3);
 CONST
   W = 7;
   H = 5;
-  Tolerance = 3;   { per colour channel: GDI+ interpolates, and Sin/Cos of a quarter turn are not exactly 0 and 1 }
 VAR
   BMP: TBitmap;
   x, y, tx, ty: Integer;
@@ -365,13 +428,14 @@ VAR
 begin
   BMP:= TBitmap.Create;
   TRY
-    BMP.PixelFormat:= pf24bit;
+    BMP.PixelFormat:= Format;
     BMP.SetSize(W, H);
     for y:= 0 to H-1 do
       for x:= 0 to W-1 do
         BMP.Canvas.Pixels[x, y]:= numberedColor(x, y);
 
     RotateBitmapGDI(BMP, Degs, TRUE, clBlack);
+    Assert.AreEqual(Ord(Format), Ord(BMP.PixelFormat), 'The pixel format must stay');
 
     if Odd(QuarterTurns) then
       begin
@@ -410,6 +474,436 @@ end;
 procedure TTestGraphRotate.TestRotateGDI_QuarterTurn_MapsEveryPixel(Degs, QuarterTurns: Integer);
 begin
   checkQuarterTurns(Degs, QuarterTurns);
+end;
+
+
+{ 15 and 16 bit bitmaps have only 32 steps of 8 per colour, and GDI+ rounds to a neighbour step (measured: 214 for 200). The colours of two neighbour pixels differ by 30 or 40 }
+procedure TTestGraphRotate.TestRotateGDI_QuarterTurn_EveryFormat;
+VAR
+  Format: TPixelFormat;
+  QuarterTurns: Integer;
+begin
+  for Format:= pf15bit to pf32bit do
+    for QuarterTurns:= 1 to 3 do
+      checkQuarterTurns(90* QuarterTurns, QuarterTurns, Format, 16);
+end;
+
+
+{ The source pixel that a clockwise turn puts at tx,ty of the turned bitmap. W and H are the size before the turn }
+procedure sourceOf(tx, ty, W, H, QuarterTurns: Integer; OUT x, y: Integer);
+begin
+  case QuarterTurns of
+    1: begin x:= ty;      y:= H-1-tx;  end;
+    2: begin x:= W-1-tx;  y:= H-1-ty;  end;
+  else
+       begin x:= W-1-ty;  y:= tx;      end;
+  end;
+end;
+
+
+{ Byte number i of the pixel x,y in the test pictures below. A pixel that lands one place off has other bytes }
+function patternByte(x, y, i: Integer): Byte;
+begin
+  case i of
+    0: Result:= x AND 255;
+    1: Result:= y AND 255;
+    2: Result:= ((x SHR 8)* 3 + (y SHR 8)* 7) AND 255;
+  else
+       Result:= (x* 5 + y* 11) AND 255;     { The alpha byte of a pf32bit bitmap }
+  end;
+end;
+
+
+procedure fillPattern(BMP: TBitmap; BytesPerPixel: Integer);
+VAR
+  x, y, i: Integer;
+  Line: PByte;
+begin
+  for y:= 0 to BMP.Height-1 do
+    begin
+      Line:= BMP.ScanLine[y];
+      for x:= 0 to BMP.Width-1 do
+        for i:= 0 to BytesPerPixel-1 do
+          begin
+            Line^:= patternByte(x, y, i);
+            Inc(Line);
+          end;
+    end;
+end;
+
+
+{ The number of bytes that are not where the turn must put them. Looks at each row, and there at each StepX-th pixel }
+function countWrongBytes(BMP: TBitmap; BytesPerPixel, W, H, QuarterTurns, StepX: Integer): Integer;
+VAR
+  tx, ty, x, y, i: Integer;
+  Line: PByte;
+begin
+  Result:= 0;
+  for ty:= 0 to BMP.Height-1 do
+    begin
+      Line:= BMP.ScanLine[ty];
+      tx:= 0;
+      while tx < BMP.Width do
+        begin
+          sourceOf(tx, ty, W, H, QuarterTurns, x, y);
+          for i:= 0 to BytesPerPixel-1 do
+            if Line[tx* BytesPerPixel + i] <> patternByte(x, y, i)
+            then Inc(Result);
+          Inc(tx, StepX);
+        end;
+    end;
+end;
+
+
+procedure TTestGraphRotate.TestRotate_QuarterTurn_KeepsEveryByte(W, H: Integer);
+CONST
+  BytesPerPixel: array[pf15bit..pf32bit] of Integer= (2, 2, 3, 4);
+VAR
+  BMP: TBitmap;
+  Format: TPixelFormat;
+  QuarterTurns, NewW, NewH: Integer;
+  Where: string;
+begin
+  for Format:= pf15bit to pf32bit do
+    for QuarterTurns:= 1 to 3 do
+      begin
+        BMP:= TBitmap.Create;
+        TRY
+          BMP.PixelFormat:= Format;
+          BMP.SetSize(W, H);
+          fillPattern(BMP, BytesPerPixel[Format]);
+
+          RotateBitmap(BMP, 90* QuarterTurns);
+
+          Where:= 'Format '+ IntToStr(Ord(Format))+ ', '+ IntToStr(90* QuarterTurns)+ ' degrees: ';
+          NewW:= W;
+          NewH:= H;
+          if Odd(QuarterTurns) then
+            begin
+              NewW:= H;
+              NewH:= W;
+            end;
+          Assert.AreEqual(Ord(Format), Ord(BMP.PixelFormat), Where+ 'the pixel format must stay');
+          Assert.AreEqual(NewW, BMP.Width,  Where+ 'width');
+          Assert.AreEqual(NewH, BMP.Height, Where+ 'height');
+          Assert.AreEqual(0, countWrongBytes(BMP, BytesPerPixel[Format], W, H, QuarterTurns, 1), Where+ 'wrong bytes');
+        FINALLY
+          FreeAndNil(BMP);
+        END;
+      end;
+end;
+
+
+procedure logMemory(CONST When: string);
+{$IFNDEF TESTINSIGHT}      { The TestInsight runner has no console }
+VAR Counters: TProcessMemoryCounters;
+begin
+  FillChar(Counters, SizeOf(Counters), 0);
+  Counters.cb:= SizeOf(Counters);
+  if NOT GetProcessMemoryInfo(GetCurrentProcess, @Counters, SizeOf(Counters)) then RaiseLastOSError;
+  System.Writeln(When, IntToStr(Counters.PagefileUsage DIV 1048576), ' MB now, ', IntToStr(Counters.PeakPagefileUsage DIV 1048576), ' MB at the peak');
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
+
+
+{ Must work in a 32-bit program. The peak in the log belongs to the whole process: run one test case alone to read it }
+procedure TTestGraphRotate.TestRotate_LargePhoto_IsExact(W, H, Degs, QuarterTurns: Integer);
+VAR
+  BMP: TBitmap;
+begin
+  BMP:= TBitmap.Create;
+  TRY
+    logMemory('Memory without the photo: ');
+    BMP.PixelFormat:= pf24bit;
+    BMP.SetSize(W, H);
+    fillPattern(BMP, 3);
+    logMemory('Memory with the photo: ');
+
+    RotateBitmap(BMP, Degs);
+
+    logMemory('Memory after the rotation: ');
+    if Odd(QuarterTurns) then
+      begin
+        Assert.AreEqual(H, BMP.Width,  'Width');
+        Assert.AreEqual(W, BMP.Height, 'Height');
+      end
+    else
+      begin
+        Assert.AreEqual(W, BMP.Width,  'Width');
+        Assert.AreEqual(H, BMP.Height, 'Height');
+      end;
+    Assert.AreEqual(0, countWrongBytes(BMP, 3, W, H, QuarterTurns, 5), 'Wrong bytes');
+  FINALLY
+    FreeAndNil(BMP);
+  END;
+end;
+
+
+{ White corners, and a white block in the middle: a transparent picture loses all of them when it is drawn on another color }
+procedure TTestGraphRotate.TestRotateBitmap_QuarterTurn_StaysOpaque(Degs: Integer);
+VAR Screen: TBitmap;
+begin
+  FillBitmapWithColor(FBitmap, clBlue);
+  FBitmap.Canvas.Brush.Color:= clWhite;
+  FBitmap.Canvas.FillRect(Rect(0,   0,  20,  20));
+  FBitmap.Canvas.FillRect(Rect(80,  0,  100, 20));
+  FBitmap.Canvas.FillRect(Rect(0,   60, 20,  80));
+  FBitmap.Canvas.FillRect(Rect(80,  60, 100, 80));
+  FBitmap.Canvas.FillRect(Rect(40,  30, 60,  50));
+
+  RotateBitmap(FBitmap, Degs);
+
+  Assert.IsFalse(FBitmap.Transparent, 'The photo was opaque, so the turned photo must be opaque');
+  Screen:= TBitmap.Create;
+  TRY
+    Screen.PixelFormat:= pf24bit;
+    Screen.SetSize(FBitmap.Width, FBitmap.Height);
+    FillBitmapWithColor(Screen, clRed);
+    Screen.Canvas.Draw(0, 0, FBitmap);
+    Assert.AreEqual(Integer(clWhite), Integer(Screen.Canvas.Pixels[5, 5]), 'The corner, drawn on red');
+    Assert.AreEqual(Integer(clWhite), Integer(Screen.Canvas.Pixels[Screen.Width DIV 2, Screen.Height DIV 2]), 'The middle, drawn on red');
+  FINALLY
+    FreeAndNil(Screen);
+  END;
+end;
+
+
+procedure TTestGraphRotate.TestRotateBitmap_QuarterTurn_KeepsTransparentSettings;
+VAR QuarterTurns: Integer;
+begin
+  FBitmap.TransparentColor:= clFuchsia;
+  FBitmap.Transparent:= TRUE;
+  for QuarterTurns:= 1 to 3 do
+    begin
+      RotateBitmap(FBitmap, 90* QuarterTurns);
+      Assert.IsTrue(FBitmap.Transparent, 'Transparent');
+      Assert.AreEqual(Ord(tmFixed), Ord(FBitmap.TransparentMode), 'TransparentMode');
+      Assert.AreEqual(Integer(clFuchsia), Integer(FBitmap.TransparentColor AND $FFFFFF), 'TransparentColor');   { TBitmap.GetTransparentColor adds $02000000 }
+    end;
+end;
+
+
+{ TBitmap.AlphaFormat rewrites the pixels when it changes, so the turn must keep both the property and the bytes }
+procedure TTestGraphRotate.TestRotate_QuarterTurn_KeepsAlphaFormat;
+VAR
+  BMP: TBitmap;
+  QuarterTurns: Integer;
+begin
+  for QuarterTurns:= 1 to 3 do
+    begin
+      BMP:= TBitmap.Create;
+      TRY
+        BMP.PixelFormat:= pf32bit;
+        BMP.SetSize(30, 20);
+        BMP.AlphaFormat:= afPremultiplied;
+        fillPattern(BMP, 4);
+        RotateBitmap(BMP, 90* QuarterTurns);
+        Assert.AreEqual(Ord(afPremultiplied), Ord(BMP.AlphaFormat), 'AlphaFormat');
+        Assert.AreEqual(0, countWrongBytes(BMP, 4, 30, 20, QuarterTurns, 1), 'Wrong bytes');
+      FINALLY
+        FreeAndNil(BMP);
+      END;
+    end;
+end;
+
+
+{ After Assign, two TBitmap objects share one picture until one of them changes it }
+procedure TTestGraphRotate.TestRotate_SharedPicture_LeavesTheOtherBitmap;
+VAR
+  Copy: TBitmap;
+  QuarterTurns: Integer;
+begin
+  for QuarterTurns:= 1 to 3 do
+    begin
+      PrepareMarkedBitmap;
+      Copy:= TBitmap.Create;
+      TRY
+        Copy.Assign(FBitmap);
+        RotateBitmap(Copy, 90* QuarterTurns);
+        Assert.AreEqual(100, FBitmap.Width, 'The other bitmap keeps its width');
+        AssertPixelIsRed (50, 5,  'The other bitmap keeps its red band on top');
+        AssertPixelIsBlue(5,  40, 'The other bitmap keeps its blue band on the left');
+      FINALLY
+        FreeAndNil(Copy);
+      END;
+    end;
+end;
+
+
+{ GDI+ makes the turns that leave empty corners. A 32-bit program can have too little memory for a photo of a 108 megapixel phone, and GDI+ then draws nothing and only returns a status.
+  An empty picture without an error is the worst answer: a program that saves the rotated photo over the original file loses the photo.
+  Whether the memory is enough depends on the PC, so both good answers are accepted: the rotated picture, or an exception. }
+procedure TTestGraphRotate.TestRotateGDI_VeryLargePhoto_IsRotatedOrRaises;
+CONST
+  W = 12000;
+  H = 9000;
+VAR
+  BMP: TBitmap;
+  y: Integer;
+  Error: string;
+begin
+  Error:= '';
+  BMP:= TBitmap.Create;
+  TRY
+    BMP.PixelFormat:= pf24bit;
+    TRY
+      BMP.SetSize(W, H);
+    EXCEPT
+      on E: EOutOfResources do
+       begin
+        Assert.Pass('Not tested: no memory for the photo itself - '+ E.Message);
+        EXIT;
+       end;
+    END;
+    for y:= 0 to H-1 do
+      FillChar(BMP.ScanLine[y]^, W*3, 100);
+
+    TRY
+      RotateBitmapGDI(BMP, 90, FALSE, clWhite);   { FALSE = the bitmap keeps its size, so GDI+ does this turn and the VCL allocates nothing }
+    EXCEPT
+      on E: EOutOfResources do Error:= 'RotateBitmapGDI, TBitmap: '+ E.Message;   { The VCL found no memory for the rotated bitmap, before GDI+ was asked to draw }
+      on E: Exception       do Error:= E.Message;
+    END;
+
+    if Error = ''
+    then Assert.AreEqual(100, Integer(PByte(BMP.ScanLine[BMP.Height DIV 2])[3* (BMP.Width DIV 2)]), 'The middle of the picture must be gray 100. 255 = GDI+ drew nothing and nobody was told')
+    else
+      Assert.Contains(Error, 'RotateBitmapGDI', 'The exception must come from the check of the GDI+ status');
+  FINALLY
+    FreeAndNil(BMP);
+  END;
+end;
+
+
+procedure TTestGraphRotate.bitmapChanged(Sender: TObject);
+begin
+  Inc(FChanges);
+end;
+
+
+{ A half turn keeps the size, so the change of the size cannot fire OnChange here. A TImage repaints only when OnChange fires }
+procedure TTestGraphRotate.TestRotateGDI_180_FiresOnChange;
+VAR BMP: TBitmap;
+begin
+  BMP:= TBitmap.Create;
+  TRY
+    BMP.PixelFormat:= pf24bit;
+    BMP.SetSize(6, 4);
+    BMP.OnChange:= bitmapChanged;
+    FChanges:= 0;
+    RotateBitmapGDI(BMP, 180);
+    Assert.IsTrue(FChanges > 0, 'The rotation must fire OnChange');
+  FINALLY
+    FreeAndNil(BMP);
+  END;
+end;
+
+
+{ A gray JPEG gives a pf8bit bitmap with 256 grays. Column x has the gray level x }
+procedure TTestGraphRotate.TestRotateGDI_GrayBitmap_KeepsAllGrays;
+VAR
+  BMP: TBitmap;
+  x, y, Expected, Actual: Integer;
+  Line: PByte;
+begin
+  BMP:= TBitmap.Create;
+  TRY
+    BMP.PixelFormat:= pf8bit;
+    BMP.SetSize(256, 2);
+    SetBitmapGrayPalette(BMP);
+    for y:= 0 to 1 do
+     begin
+      Line:= BMP.ScanLine[y];
+      for x:= 0 to 255 do
+       begin
+        Line^:= x;
+        Inc(Line);
+       end;
+     end;
+    Assert.AreEqual(100, Integer(GetRValue(ColorToRGB(BMP.Canvas.Pixels[100, 0]))), 'Precondition: column 100 is gray 100');
+
+    RotateBitmapGDI(BMP, 180);
+
+    for x:= 0 to 255 do
+     begin
+      Expected:= 255- x;
+      Actual  := GetRValue(ColorToRGB(BMP.Canvas.Pixels[x, 0]));
+      Assert.IsTrue(Abs(Expected- Actual) <= 1, 'Column '+ IntToStr(x)+ ' must be gray '+ IntToStr(Expected)+ ', found '+ IntToStr(Actual));
+     end;
+  FINALLY
+    FreeAndNil(BMP);
+  END;
+end;
+
+
+{ Where the pixel x,y of the stored picture must appear. The EXIF tag says on which visual side the first row and the first column belong, for example:
+  5 = the first row is the left side and the first column is the top, so x,y goes to y,x.
+  All eight: https://learn.microsoft.com/en-us/windows/win32/gdiplus/-gdiplus-constant-property-item-descriptions (PropertyTagOrientation) }
+procedure TTestGraphRotate.TestRotateExif_MapsEveryPixel(Orientation: Integer);
+CONST
+  W = 7;
+  H = 5;
+  Tolerance = 3;
+VAR
+  BMP: TBitmap;
+  Exif: TExifData;
+  x, y, tx, ty: Integer;
+  Expected, Actual: Cardinal;
+begin
+  Exif:= NIL;
+  BMP:= TBitmap.Create;
+  TRY
+    BMP.PixelFormat:= pf24bit;
+    BMP.SetSize(W, H);
+    for y:= 0 to H-1 do
+      for x:= 0 to W-1 do
+        BMP.Canvas.Pixels[x, y]:= numberedColor(x, y);
+
+    Exif:= TExifData.Create;
+    Exif.Orientation:= TExifOrientation(Orientation);
+    Assert.AreEqual(Orientation, Integer(Exif.Orientation), 'Precondition: the orientation is set');
+
+    RotateExif(BMP, Exif);
+
+    if Orientation >= 5 then
+      begin
+        Assert.AreEqual(H, BMP.Width,  'Width');
+        Assert.AreEqual(W, BMP.Height, 'Height');
+      end
+    else
+      begin
+        Assert.AreEqual(W, BMP.Width,  'Width');
+        Assert.AreEqual(H, BMP.Height, 'Height');
+      end;
+
+    for y:= 0 to H-1 do
+      for x:= 0 to W-1 do
+        begin
+          case Orientation of
+            2: begin tx:= W-1-x;  ty:= y;      end;
+            3: begin tx:= W-1-x;  ty:= H-1-y;  end;
+            4: begin tx:= x;      ty:= H-1-y;  end;
+            5: begin tx:= y;      ty:= x;      end;
+            6: begin tx:= H-1-y;  ty:= x;      end;
+            7: begin tx:= H-1-y;  ty:= W-1-x;  end;
+            8: begin tx:= y;      ty:= W-1-x;  end;
+           else
+               begin tx:= x;      ty:= y;      end;
+          end;
+          Expected:= ColorToRGB(numberedColor(x, y));
+          Actual  := ColorToRGB(BMP.Canvas.Pixels[tx, ty]);
+          Assert.IsTrue((Abs(GetRValue(Expected) - GetRValue(Actual)) <= Tolerance)
+                    AND (Abs(GetGValue(Expected) - GetGValue(Actual)) <= Tolerance)
+                    AND (Abs(GetBValue(Expected) - GetBValue(Actual)) <= Tolerance),
+                    'Stored pixel '+ IntToStr(x)+ ','+ IntToStr(y)+ ' must be at '+ IntToStr(tx)+ ','+ IntToStr(ty));
+        end;
+  FINALLY
+    FreeAndNil(Exif);
+    FreeAndNil(BMP);
+  END;
 end;
 
 

@@ -46,6 +46,9 @@ type
     [Test]
     procedure Test_ExtractIconFromFile_ValidExe;
 
+    [Test]
+    procedure Test_ExtractIconFromFile_TextFile_ReturnsZero;
+
     { Installer tests }
     [Test]
     procedure Test_InstallINF_EmptyPath;
@@ -135,6 +138,16 @@ begin
     https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-extracticonw }
   Assert.IsTrue(IconHandle > 1, 'Should extract an icon from ' + Probe);
   DestroyIcon(IconHandle);
+end;
+
+
+{ The Microsoft page above says that ExtractIcon returns 1 for a file that is not an executable, a DLL or an icon file. Windows 11 returns 0, so there this test passes also without the check for 1 in ExtractIconFromFile }
+procedure TTestShell.Test_ExtractIconFromFile_TextFile_ReturnsZero;
+VAR TextFile: string;
+begin
+  TextFile:= TPath.Combine(FTestDir, 'note.txt');
+  TFile.WriteAllText(TextFile, 'This is a text file');
+  Assert.IsTrue(ExtractIconFromFile(TextFile) = 0, 'A text file holds no icon, so the result must be 0');
 end;
 
 

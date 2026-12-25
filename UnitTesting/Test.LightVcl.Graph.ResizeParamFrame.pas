@@ -64,6 +64,9 @@ type
     [Test]
     procedure TestObjectFromGUI_NumericValues;
 
+    [Test]
+    procedure TestObjectFromGUI_TypedValueIsLimited;
+
     { GUIFromObject Tests }
     [Test]
     procedure TestGUIFromObject_NilParams;
@@ -296,6 +299,24 @@ begin
   Assert.AreEqual(1024, Params.ForcedWidth, 'ForcedWidth should be 1024');
   Assert.AreEqual(768, Params.ForcedHeight, 'ForcedHeight should be 768');
   Assert.AreEqual(Single(2.5), Params.CustomZoom, 'CustomZoom should be 2.5');
+end;
+
+
+{ A typed text, before the box loses the focus }
+procedure TTestResizeParamFrame.TestObjectFromGUI_TypedValueIsLimited;
+var
+  Frame: TResizeParameters;
+  Params: RResizeParams;
+begin
+  Frame:= TResizeParameters(FFrame);
+
+  Frame.spnZoomMax.Text:= '999';
+  Frame.ObjectFromGUI(@Params);
+  Assert.AreEqual(95, Params.MaxZoomVal, 'MaxValue of spnZoomMax');
+
+  Frame.spnZoomMax.Text:= '-9';
+  Frame.ObjectFromGUI(@Params);
+  Assert.AreEqual(0, Params.MaxZoomVal, 'MinValue of spnZoomMax');
 end;
 
 

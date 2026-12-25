@@ -1359,8 +1359,8 @@ end;
 
 procedure TTestLightCore.TestGenerateUniqueString_Length;
 begin
-  Assert.AreEqual(32, Length(GenerateUniqueString));
-  Assert.AreEqual(16, Length(GenerateUniqueString(16)));
+  Assert.AreEqual(32, Integer(Length(GenerateUniqueString)));
+  Assert.AreEqual(16, Integer(Length(GenerateUniqueString(16))));
 end;
 
 procedure TTestLightCore.TestGenerateRandString;
@@ -1378,7 +1378,7 @@ var
   i: Integer;
 begin
   s:= GenerateRandStringLet(10);
-  Assert.AreEqual(10, Length(s));
+  Assert.AreEqual(10, Integer(Length(s)));
   // Check all chars are alphanumeric
   for i:= 1 to Length(s) do
     Assert.IsTrue(CharInSet(s[i], ['a'..'z', 'A'..'Z', '0'..'9']));
@@ -1389,7 +1389,7 @@ var
   s: string;
 begin
   s:= GenerateRandomWord(8, FALSE);
-  Assert.AreEqual(8, Length(s));
+  Assert.AreEqual(8, Integer(Length(s)));
 end;
 
 

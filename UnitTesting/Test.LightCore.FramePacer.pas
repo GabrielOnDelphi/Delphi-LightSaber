@@ -93,7 +93,7 @@ begin
   Assert.IsTrue(Length(TrueTimes) >= 2, 'Frames after the stall: ' + IntToStr(Length(TrueTimes)));
   Assert.AreEqual(500, TrueTimes[0], 'The first frame comes at once');
   Assert.AreEqual(534, TrueTimes[1], 'The second frame comes one period later (500 + 33.3 rounded up to the next 1 ms call)');
-  Assert.AreEqual(3, Length(TrueTimes), 'No burst: 500, 534, 567');
+  Assert.AreEqual(3, Integer(Length(TrueTimes)), 'No burst: 500, 534, 567');
 end;
 
 

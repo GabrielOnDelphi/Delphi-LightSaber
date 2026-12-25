@@ -75,6 +75,37 @@ type
     procedure TestFailedSave_ModalForm_RetriedByNextClose;
   end;
 
+  { A form that is only hidden on close can be shown and closed again. Each close saves it; FormPreRelease runs once }
+  [TestFixture]
+  TTestLightFormReopened = class
+  private
+    FWasInitializing: Boolean;
+  public
+    [Setup]
+    procedure Setup;
+
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure TestSecondClose_SavesTheNewPosition_PreReleaseRunsOnce;
+
+    [Test]
+    procedure TestReopenedForm_ProgramEnds_SavedOnceMore;
+
+    [Test]
+    procedure TestReopenedForm_Destroyed_SavesTheNewPosition;
+
+    [Test]
+    procedure TestClosedForm_NotReopened_NotSavedAgain;
+
+    [Test]
+    procedure TestSecondClose_AutoStateNone_NotSaved;
+
+    [Test]
+    procedure TestSecondClose_SaveFails_RetriedOnlyByTheNextClose;
+  end;
+
 implementation
 
 uses
@@ -99,6 +130,35 @@ type
     RaiseInPreRelease: Boolean;      { TRUE: FormPreRelease counts the call, then raises }
     procedure FormPreRelease; override;
   end;
+
+
+  { Records what SaveForm would write, and writes nothing }
+  TSaveCountForm = class(TPreReleaseTestForm)
+  public
+    RaiseInSave: Boolean;
+    procedure SaveForm; override;
+    procedure Reopen;
+  end;
+
+VAR
+  SaveCount: Integer;       { Not fields of the form: one test reads them after the form is freed }
+  SavedLeft: Integer;
+
+
+procedure TSaveCountForm.SaveForm;
+begin
+  Inc(SaveCount);
+  if RaiseInSave
+  then RAISE ETestSaveFailed.Create('TSaveCountForm: SaveForm failed on purpose');
+  SavedLeft:= Left;
+end;
+
+
+{ What Show does, without a window on screen }
+procedure TSaveCountForm.Reopen;
+begin
+  DoShow;
+end;
 
 
 procedure TPreReleaseTestForm.FormPreRelease;
@@ -255,6 +315,136 @@ begin
 end;
 
 
+{ TTestLightFormReopened }
+
+procedure TTestLightFormReopened.Setup;
+begin
+  Assert.IsNotNull(AppData, 'Precondition: the test runner created AppData');
+  FWasInitializing:= TAppDataCore.Initializing;
+  TAppDataCoreAccess.FInitializing:= FALSE;
+  SaveCount:= 0;
+  SavedLeft:= -1;
+end;
+
+
+procedure TTestLightFormReopened.TearDown;
+begin
+  TAppDataCoreAccess.FInitializing:= FWasInitializing;
+end;
+
+
+procedure TTestLightFormReopened.TestSecondClose_SavesTheNewPosition_PreReleaseRunsOnce;
+VAR Form: TSaveCountForm;
+begin
+  Form:= TSaveCountForm.Create(NIL, asPosOnly);
+  TRY
+    Form.Left:= 120;
+    Form.Close;
+    Assert.AreEqual(120, SavedLeft, 'First close');
+    Form.Reopen;
+    Form.Left:= 240;
+    Form.Close;
+    Assert.AreEqual(2, SaveCount, 'Each close saves the form');
+    Assert.AreEqual(240, SavedLeft, 'Second close');
+    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+  FINALLY
+    FreeAndNil(Form);
+  END;
+end;
+
+
+{ TAppData.Destroy calls saveBeforeExit for every form }
+procedure TTestLightFormReopened.TestReopenedForm_ProgramEnds_SavedOnceMore;
+VAR Form: TSaveCountForm;
+begin
+  Form:= TSaveCountForm.Create(NIL, asPosOnly);
+  TRY
+    Form.Close;
+    Form.Reopen;
+    Form.saveBeforeExit;
+    Assert.AreEqual(2, SaveCount, 'The open form is saved when the program ends');
+    Form.saveBeforeExit;
+    Assert.AreEqual(2, SaveCount, 'Told twice: saved once');
+    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+  FINALLY
+    FreeAndNil(Form);
+  END;
+end;
+
+
+procedure TTestLightFormReopened.TestReopenedForm_Destroyed_SavesTheNewPosition;
+VAR Form: TSaveCountForm;
+begin
+  Form:= TSaveCountForm.Create(NIL, asPosOnly);
+  TRY
+    Form.Close;
+    Form.Reopen;
+    Form.Left:= 240;
+  FINALLY
+    FreeAndNil(Form);
+  END;
+  Assert.AreEqual(2, SaveCount);
+  Assert.AreEqual(240, SavedLeft);
+end;
+
+
+procedure TTestLightFormReopened.TestClosedForm_NotReopened_NotSavedAgain;
+VAR Form: TSaveCountForm;
+begin
+  Form:= TSaveCountForm.Create(NIL, asPosOnly);
+  TRY
+    Form.Close;
+    Form.saveBeforeExit;
+    Assert.AreEqual(1, SaveCount, 'Nobody opened the form again, so there is nothing new to save');
+  FINALLY
+    FreeAndNil(Form);
+  END;
+  Assert.AreEqual(1, SaveCount, 'The destructor saves nothing new either');
+end;
+
+
+procedure TTestLightFormReopened.TestSecondClose_AutoStateNone_NotSaved;
+VAR Form: TSaveCountForm;
+begin
+  Form:= TSaveCountForm.Create(NIL, asNone);
+  TRY
+    Form.Close;
+    Form.Reopen;
+    Form.Close;
+    Assert.AreEqual(0, SaveCount, 'A form with AutoState asNone is never saved');
+  FINALLY
+    FreeAndNil(Form);
+  END;
+end;
+
+
+procedure TTestLightFormReopened.TestSecondClose_SaveFails_RetriedOnlyByTheNextClose;
+VAR Form: TSaveCountForm;
+begin
+  Form:= TSaveCountForm.Create(NIL, asPosOnly);
+  TRY
+    Form.Close;
+    Form.Reopen;
+    Form.RaiseInSave:= TRUE;
+    Assert.WillRaise(
+      procedure
+      begin
+        Form.Close;
+      end, ETestSaveFailed, 'The failed save reaches the caller of Close');
+    Form.saveBeforeExit;
+    Assert.AreEqual(2, SaveCount, 'Only a close of the user tries a failed save again');
+
+    Form.RaiseInSave:= FALSE;
+    Form.Close;
+    Assert.AreEqual(3, SaveCount, 'The next close tries again');
+    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+  FINALLY
+    Form.RaiseInSave:= FALSE;
+    FreeAndNil(Form);
+  END;
+end;
+
+
 { TTestLightFormFailedSave }
 
 procedure TTestLightFormFailedSave.Setup;
@@ -370,5 +560,6 @@ end;
 initialization
   TDUnitX.RegisterTestFixture(TTestLightForm);
   TDUnitX.RegisterTestFixture(TTestLightFormFailedSave);
+  TDUnitX.RegisterTestFixture(TTestLightFormReopened);
 
 end.

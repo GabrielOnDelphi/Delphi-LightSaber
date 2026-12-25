@@ -274,7 +274,7 @@ begin
   Lines:= Report.Split([#13#10]);
 
   { A header line and 8 value lines; every value line separates its label from the value with ': ' and a tab }
-  Assert.AreEqual(9, Length(Lines), 'Lines of the app report');
+  Assert.AreEqual(9, Integer(Length(Lines)), 'Lines of the app report');
   for var i:= 1 to High(Lines) do
     Assert.IsTrue(Pos(': ' + #9, Lines[i]) > 0, 'No tab after the label in line: ' + Lines[i]);
 

@@ -175,7 +175,7 @@ begin
     SB.AddChar('Y');
     SB.AddChar('Z');
     { AsText should return exactly the characters added }
-    Assert.AreEqual(3, Length(SB.AsText));
+    Assert.AreEqual(3, Integer(Length(SB.AsText)));
     Assert.AreEqual('XYZ', SB.AsText);
   finally
     FreeAndNil(SB);
@@ -213,7 +213,7 @@ begin
       SB.AddChar('X');
 
     Result:= SB.AsText;
-    Assert.AreEqual(100, Length(Result));
+    Assert.AreEqual(100, Integer(Length(Result)));
     Assert.AreEqual(StringOfChar('X', 100), Result);
   finally
     FreeAndNil(SB);
@@ -311,7 +311,7 @@ begin
   SB:= TCStringBuilder.Create;
   try
     Assert.AreEqual('', SB.AsText);
-    Assert.AreEqual(0, Length(SB.AsText));
+    Assert.AreEqual(0, Integer(Length(SB.AsText)));
   finally
     FreeAndNil(SB);
   end;
@@ -328,7 +328,7 @@ begin
     SB.AddChar(#32);   { Space }
     SB.AddChar(#127);  { DEL }
 
-    Assert.AreEqual(4, Length(SB.AsText));
+    Assert.AreEqual(4, Integer(Length(SB.AsText)));
   finally
     FreeAndNil(SB);
   end;
@@ -347,7 +347,7 @@ begin
     SB.AddChar(Char($00FC));  { ü - Latin Small Letter U with Diaeresis }
     Expected:= Char($00E9) + Char($00F1) + Char($00FC);
     Assert.AreEqual(Expected, SB.AsText);
-    Assert.AreEqual(3, Length(SB.AsText));
+    Assert.AreEqual(3, Integer(Length(SB.AsText)));
   finally
     FreeAndNil(SB);
   end;
@@ -381,7 +381,7 @@ begin
     SB.AddEnter;
     SB.AddEnter;
     ResultText:= SB.AsText;
-    Assert.AreEqual(6, Length(ResultText), 'Three enters = 6 chars (CR+LF each)');
+    Assert.AreEqual(6, Integer(Length(ResultText)), 'Three enters = 6 chars (CR+LF each)');
     Assert.AreEqual(#13#10#13#10#13#10, ResultText);
   finally
     FreeAndNil(SB);
@@ -450,7 +450,7 @@ begin
       SB.AddChar(Char(Ord('A') + (i mod 26)));
 
     ResultText:= SB.AsText;
-    Assert.AreEqual(50, Length(ResultText));
+    Assert.AreEqual(50, Integer(Length(ResultText)));
   finally
     FreeAndNil(SB);
   end;
@@ -468,7 +468,7 @@ begin
     for i:= 1 to 10 do
       SB.AddChar('X');
 
-    Assert.AreEqual(10, Length(SB.AsText));
+    Assert.AreEqual(10, Integer(Length(SB.AsText)));
     Assert.AreEqual(StringOfChar('X', 10), SB.AsText);
   finally
     FreeAndNil(SB);
@@ -487,7 +487,7 @@ begin
     for i:= 1 to 11 do
       SB.AddChar('Y');
 
-    Assert.AreEqual(11, Length(SB.AsText));
+    Assert.AreEqual(11, Integer(Length(SB.AsText)));
     Assert.AreEqual(StringOfChar('Y', 11), SB.AsText);
   finally
     FreeAndNil(SB);
@@ -532,7 +532,7 @@ begin
     SB.AddChar(Char($4E2D));  { CJK character for "middle" }
     Expected:= Char($03B1) + Char($0414) + Char($4E2D);
     Assert.AreEqual(Expected, SB.AsText);
-    Assert.AreEqual(3, Length(SB.AsText));
+    Assert.AreEqual(3, Integer(Length(SB.AsText)));
   finally
     FreeAndNil(SB);
   end;
@@ -553,7 +553,7 @@ begin
       SB.AddChar(Char(Ord('A') + (i mod 26)));
 
     ResultText:= SB.AsText;
-    Assert.AreEqual(LargeSize, Length(ResultText));
+    Assert.AreEqual(LargeSize, Integer(Length(ResultText)));
     { Verify first and last characters }
     Assert.AreEqual('B', ResultText[1]);  { (1 mod 26) + 'A' = 'B' }
   finally
@@ -577,7 +577,7 @@ begin
     SB.AddChar('Y');
 
     ResultText:= SB.AsText;
-    Assert.AreEqual(12, Length(ResultText));  { 9 + 2 + 1 }
+    Assert.AreEqual(12, Integer(Length(ResultText)));  { 9 + 2 + 1 }
     Assert.AreEqual('XXXXXXXXX'#13#10'Y', ResultText);
   finally
     FreeAndNil(SB);

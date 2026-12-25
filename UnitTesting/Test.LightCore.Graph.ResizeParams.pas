@@ -117,6 +117,28 @@ type
     [Test]
     procedure TestComputeOutputSize_roAutoDetect_ProducesValidOutput;
 
+    [Test]
+    procedure TestComputeOutputSize_roAutoDetect_MaxZoom0_NeverEnlarges;
+
+    [Test]
+    procedure TestComputeOutputSize_roAutoDetect_MaxZoom0_LargeImageStillShrinks;
+
+    [Test]
+    procedure TestComputeOutputSize_roAutoDetect_MaxZoom0_NotUsed_Enlarges;
+
+    [Test]
+    procedure TestComputeOutputSize_roAutoDetect_MaxZoom50_EnlargesHalf;
+
+    { A line of pixels: the short side must not be rounded to 0 }
+    [Test]
+    procedure TestComputeOutputSize_OnePixelHigh_KeepsOnePixel;
+
+    [Test]
+    procedure TestComputeOutputSize_OnePixelWide_KeepsOnePixel;
+
+    [Test]
+    procedure TestComputeOutputSize_SmallZoom_KeepsOnePixel;
+
     { TResizeOp Enum Tests }
     [Test]
     procedure TestTResizeOp_EnumValues;
@@ -199,7 +221,7 @@ begin
   END;
 
   Bytes:= TFile.ReadAllBytes(FileName);
-  Assert.AreEqual(RecordSize, Length(Bytes), 'Size of the saved record');
+  Assert.AreEqual(RecordSize, Integer(Length(Bytes)), 'Size of the saved record');
   Assert.AreEqual(ExpectedByte, Bytes[0], 'Persisted byte of the resize mode ' + IntToStr(Ord(Op)));
 
   Poison(ReadBack);
@@ -674,6 +696,62 @@ begin
 end;
 
 
+{ MaxZoomVal 0 = never enlarge. The viewport is the default one, 1920x1200 }
+procedure TTestResizeParams.TestComputeOutputSize_roAutoDetect_MaxZoom0_NeverEnlarges;
+
+  procedure keepsItsSize(W, H: Integer; CONST Msg: string);
+  VAR Params: RResizeParams;
+  begin
+    Params.Reset;
+    Params.MaxZoomVal:= 0;
+    Params.ComputeOutputSize(W, H);
+    Assert.AreEqual(W, Params.OutW, Msg+ ': width');
+    Assert.AreEqual(H, Params.OutH, Msg+ ': height');
+  end;
+
+begin
+  keepsItsSize( 800,  600, 'Small image');
+  keepsItsSize( 600,  800, 'Small portrait image');
+  keepsItsSize(1920, 1150, 'As wide as the viewport, lower');
+  keepsItsSize(1930, 1190, 'Wider and lower than the viewport');
+  keepsItsSize(2100, 1201, 'Larger than the viewport: Fit plus the 10% of FitTolerance would give 2112x1208');
+end;
+
+
+procedure TTestResizeParams.TestComputeOutputSize_roAutoDetect_MaxZoom0_LargeImageStillShrinks;
+VAR Params: RResizeParams;
+begin
+  Params.Reset;
+  Params.MaxZoomVal:= 0;
+  Params.ComputeOutputSize(3840, 2400);
+  Assert.AreEqual(1920, Params.OutW, 'Width = 3840 / 2');
+  Assert.AreEqual(1200, Params.OutH, 'Height = 2400 / 2');
+end;
+
+
+procedure TTestResizeParams.TestComputeOutputSize_roAutoDetect_MaxZoom0_NotUsed_Enlarges;
+VAR Params: RResizeParams;
+begin
+  Params.Reset;
+  Params.MaxZoomVal:= 0;
+  Params.MaxZoomUse:= FALSE;
+  Params.ComputeOutputSize(800, 600);
+  Assert.AreEqual(1600, Params.OutW, 'Width = 800 * 2. Fill (1920x1440) would cut 20%, so Fit');
+  Assert.AreEqual(1200, Params.OutH, 'Height = 600 * 2');
+end;
+
+
+procedure TTestResizeParams.TestComputeOutputSize_roAutoDetect_MaxZoom50_EnlargesHalf;
+VAR Params: RResizeParams;
+begin
+  Params.Reset;
+  Params.MaxZoomVal:= 50;
+  Params.ComputeOutputSize(800, 600);
+  Assert.AreEqual(1200, Params.OutW, 'Width = 800 * 1.5');
+  Assert.AreEqual( 900, Params.OutH, 'Height = 600 * 1.5');
+end;
+
+
 { TResizeOp Enum Tests }
 
 procedure TTestResizeParams.TestTResizeOp_EnumValues;
@@ -790,6 +868,61 @@ begin
   ReadBack.MaxZoomVal:= 50;
   readParamsFile(FileName, ReadBack);
   Assert.AreEqual(-99, ReadBack.MaxZoomVal, 'MaxZoomVal -99 must load');
+end;
+
+
+{ 5000 x 1 is no panorama for IsPanoramic (up to 6000 wide), so it is resized with the default parameters too }
+procedure TTestResizeParams.TestComputeOutputSize_OnePixelHigh_KeepsOnePixel;
+VAR Params: RResizeParams;
+begin
+  Params.Reset;
+  Params.MaxWidth := 1920;
+  Params.MaxHeight:= 1080;
+  Params.ComputeOutputSize(5000, 1);
+  Assert.IsTrue(Params.OutW > 0, 'roAutoDetect, width');
+  Assert.AreEqual(1, Params.OutH, 'roAutoDetect, height');
+
+  Params.ResizeOpp:= roFit;
+  Params.ComputeOutputSize(5000, 1);
+  Assert.AreEqual(1920, Params.OutW, 'roFit, width');
+  Assert.AreEqual(1,    Params.OutH, 'roFit, height');
+
+  Params.ResizeOpp  := roForceWidth;
+  Params.ForcedWidth:= 800;
+  Params.ComputeOutputSize(5000, 1);
+  Assert.AreEqual(800, Params.OutW, 'roForceWidth, width');
+  Assert.AreEqual(1,   Params.OutH, 'roForceWidth, height');
+end;
+
+
+procedure TTestResizeParams.TestComputeOutputSize_OnePixelWide_KeepsOnePixel;
+VAR Params: RResizeParams;
+begin
+  Params.Reset;
+  Params.MaxWidth := 1920;
+  Params.MaxHeight:= 1080;
+  Params.ResizeOpp:= roFit;
+  Params.ComputeOutputSize(1, 5000);
+  Assert.AreEqual(1,    Params.OutW, 'roFit, width');
+  Assert.AreEqual(1080, Params.OutH, 'roFit, height');
+
+  Params.ResizeOpp   := roForceHeight;
+  Params.ForcedHeight:= 600;
+  Params.ComputeOutputSize(1, 5000);
+  Assert.AreEqual(1,   Params.OutW, 'roForceHeight, width');
+  Assert.AreEqual(600, Params.OutH, 'roForceHeight, height');
+end;
+
+
+procedure TTestResizeParams.TestComputeOutputSize_SmallZoom_KeepsOnePixel;
+VAR Params: RResizeParams;
+begin
+  Params.Reset;
+  Params.ResizeOpp := roCustom;
+  Params.CustomZoom:= 0.1;
+  Params.ComputeOutputSize(2, 3);
+  Assert.AreEqual(1, Params.OutW);
+  Assert.AreEqual(1, Params.OutH);
 end;
 
 

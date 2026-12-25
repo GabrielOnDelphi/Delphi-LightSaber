@@ -128,9 +128,15 @@ type
     [Test]
     procedure TestWeekNumber_MidYear;
 
+    [Test]
+    procedure TestWeekNumber_Year1;
+
     { Calendar Date Operations }
     [Test]
     procedure TestSetCalendarDate;
+
+    [Test]
+    procedure TestSetCalendarDate_TimeIsNotStored;
 
     [Test]
     procedure TestSetMonth_Valid;
@@ -622,7 +628,41 @@ begin
   end;
 end;
 
+{ Year 1 is the smallest year that the Year property accepts. The week calculation must not ask for a date in year 0: EncodeDate raises for it }
+procedure TTestCalendarCanvas.TestWeekNumber_Year1;
+var
+  Calendar: TCalendarCanvas;
+begin
+  Calendar:= TCalendarCanvas.Create(FBitmap.Canvas);
+  try
+    Calendar.WkStartMonday:= True;
+    Calendar.CalendarDate:= EncodeDate(1, 6, 15);
+    { ISO 8601: Jan 1 of year 1 is a Monday, so week 1 starts on it. Jun 15 is day 166, and 165 div 7 + 1 = 24 }
+    Assert.AreEqual(24, Calendar.WeekNumber, 'Jun 15 of year 1 is in week 24');
+  finally
+    FreeAndNil(Calendar);
+  end;
+end;
+
 { Calendar Date Operations }
+
+procedure TTestCalendarCanvas.TestSetCalendarDate_TimeIsNotStored;
+var
+  Calendar: TCalendarCanvas;
+begin
+  Calendar:= TCalendarCanvas.Create(FBitmap.Canvas);
+  try
+    Calendar.CalendarDate:= EncodeDate(2024, 3, 15) + EncodeTime(18, 0, 0, 0);
+    Assert.AreEqual('2024-03-15 00:00:00', DateStr(Calendar.CalendarDate), 'CalendarDate holds only the date');
+
+    { Before 1899-12-30 a TDateTime is negative: the time must be cut without moving to another day }
+    Calendar.CalendarDate:= EncodeDate(1850, 3, 15) - EncodeTime(18, 0, 0, 0);
+    Assert.AreEqual('1850-03-15 00:00:00', DateStr(Calendar.CalendarDate), 'CalendarDate holds only the date, also before 1899');
+    Assert.AreEqual(15, Calendar.Day);
+  finally
+    FreeAndNil(Calendar);
+  end;
+end;
 
 procedure TTestCalendarCanvas.TestSetCalendarDate;
 var

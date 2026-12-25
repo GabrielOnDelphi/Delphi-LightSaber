@@ -70,6 +70,8 @@ type
     { Font Tests }
     [Test]
     procedure TestFont_AppliesToExistingForms;
+    [Test]
+    procedure TestFont_KeepsNoReferenceToTheGivenFont;
 
     { Hint Tests }
     [Test]
@@ -129,6 +131,14 @@ type
     procedure TestUninstallEntry_OptedOut_RemovesWithoutUninstaller;
     [Test]
     procedure TestUninstallEntry_DefaultIsOptedIn;
+
+    { The batch text of SelfDelete }
+    [Test]
+    procedure TestSelfDeleteBatch_ProtectedFolder_DeletesOnlyTheExe;
+    [Test]
+    procedure TestSelfDeleteBatch_OwnTempFolder_DeletesTheFolder;
+    [Test]
+    procedure TestSelfDeleteBatch_FolderNotAsked;
 
     { RaiseIfStillInitializing Tests }
     [Test]
@@ -342,6 +352,40 @@ begin
     Assert.AreEqual(MainFont.Size, Form.Font.Size, 'An existing form must get the AppData font');
   finally
     FreeAndNil(Form);
+  end;
+end;
+
+
+{ The caller may free its font right after the assignment: a settings window does it when it closes.
+  So AppData.Font must never be the object that the caller gave, and a font that the main form gets directly must be visible in AppData.Font too. }
+procedure TTestAppDataVcl.TestFont_KeepsNoReferenceToTheGivenFont;
+var
+  Given, Original: TFont;
+begin
+  Assert.IsNotNull(Application.MainForm, 'The test runner must create a main form');
+  AppData.Font:= Application.MainForm.Font;   { A first assignment, if no other test made one }
+
+  Original:= TFont.Create;
+  Given:= TFont.Create;
+  try
+    Original.Assign(Application.MainForm.Font);
+    Given.Assign(Original);
+    Given.Name:= 'Georgia';
+    Given.Size:= Original.Size + 3;
+
+    AppData.Font:= Given;
+    Assert.AreNotSame(TObject(Given), TObject(AppData.Font), 'AppData.Font must not be the object of the caller');
+    FreeAndNil(Given);
+
+    Assert.AreEqual('Georgia', AppData.Font.Name, 'The name of the chosen font');
+    Assert.AreEqual(Original.Size + 3, AppData.Font.Size, 'The size of the chosen font');
+
+    Application.MainForm.Font.Size:= Original.Size + 5;
+    Assert.AreEqual(Original.Size + 5, AppData.Font.Size, 'AppData.Font must follow the font of the main form');
+  finally
+    AppData.Font:= Original;
+    FreeAndNil(Given);
+    FreeAndNil(Original);
   end;
 end;
 
@@ -621,6 +665,45 @@ begin
     begin
       TAppData.RaiseIfStillInitializing;
     end, Exception, 'With AppData back, the guard must raise again');
+end;
+
+
+{ These tests only read the text of the batch file. No test may call SelfDelete: it deletes the running EXE and ends the program }
+procedure TTestAppDataVcl.TestSelfDeleteBatch_ProtectedFolder_DeletesOnlyTheExe;
+CONST
+  Protected: array[0..2] of string = ('C:\Windows\', 'C:\', 'C:\Projects\');
+var
+  Folder, Batch, Refusal: string;
+begin
+  for Folder in Protected do
+   begin
+    Batch:= TAppData.SelfDeleteBatch(Folder, TRUE, Refusal);
+    Assert.IsTrue(Pos('rd /s', Batch) = 0,     Folder + ': the folder must not be deleted');
+    Assert.IsTrue(Pos('del "%~1"', Batch) > 0, Folder + ': the EXE is still deleted');
+    Assert.AreNotEqual('', Refusal,            Folder + ': the reason goes into the log');
+   end;
+end;
+
+
+{ The folder in which an uninstaller runs: a folder of its own inside the Temp folder }
+procedure TTestAppDataVcl.TestSelfDeleteBatch_OwnTempFolder_DeletesTheFolder;
+var
+  Batch, Refusal: string;
+begin
+  Batch:= TAppData.SelfDeleteBatch(IncludeTrailingPathDelimiter(TPath.GetTempPath) + 'My program\', TRUE, Refusal);
+  Assert.IsTrue(Pos('rd /s /q "%~2"', Batch) > 0, 'The folder is deleted');
+  Assert.IsTrue(Pos('del "%~1"', Batch) > 0, 'The EXE is deleted');
+  Assert.AreEqual('', Refusal);
+end;
+
+
+procedure TTestAppDataVcl.TestSelfDeleteBatch_FolderNotAsked;
+var
+  Batch, Refusal: string;
+begin
+  Batch:= TAppData.SelfDeleteBatch('C:\Windows\', FALSE, Refusal);
+  Assert.IsTrue(Pos('rd /s', Batch) = 0);
+  Assert.AreEqual('', Refusal, 'Nobody asked to delete the folder, so nothing is refused');
 end;
 
 

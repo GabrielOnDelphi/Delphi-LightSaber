@@ -61,6 +61,9 @@ type
 
     [Test]
     procedure TestResizeBitmapGDI_NonUniformScale;
+
+    [Test]
+    procedure TestResizeBitmapGDI_EdgesKeepColor;
   end;
 
 implementation
@@ -226,6 +229,21 @@ begin
 
   Assert.AreEqual(400, FDest.Width, 'Width should be 400');
   Assert.AreEqual(100, FDest.Height, 'Height should be 100');
+end;
+
+
+{ A white picture must stay white up to the last pixel, both enlarged and shrunk }
+procedure TTestResizeWinGDI.TestResizeBitmapGDI_EdgesKeepColor;
+begin
+  ResizeBitmapGDI(FSource, FDest, 400, 200);
+  Assert.AreEqual(Integer(clWhite), Integer(FDest.Canvas.Pixels[0,   0]),   'Enlarged, corner top left');
+  Assert.AreEqual(Integer(clWhite), Integer(FDest.Canvas.Pixels[0,   100]), 'Enlarged, left edge');
+  Assert.AreEqual(Integer(clWhite), Integer(FDest.Canvas.Pixels[200, 199]), 'Enlarged, bottom edge');
+  Assert.AreEqual(Integer(clWhite), Integer(FDest.Canvas.Pixels[399, 199]), 'Enlarged, corner bottom right');
+
+  ResizeBitmapGDI(FSource, FDest, 100, 50);
+  Assert.AreEqual(Integer(clWhite), Integer(FDest.Canvas.Pixels[0,  0]),  'Shrunk, corner top left');
+  Assert.AreEqual(Integer(clWhite), Integer(FDest.Canvas.Pixels[99, 49]), 'Shrunk, corner bottom right');
 end;
 
 

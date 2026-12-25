@@ -28,13 +28,23 @@ TYPE
 
     [Test]
     procedure TestLoadTranslation_TranslatesCaption1AndCaption2;
+
+    { TCubicLabelEdit descends from TCustomLabeledEdit, not from TLabeledEdit }
+    [Test]
+    procedure TestLoadTranslation_TranslatesTheLabelOfACubicLabelEdit;
+
+    { T127: a form that has no section in the language file stayed untranslated without a word }
+    [Test]
+    procedure TestLoadTranslation_NoSection_LogsOneLine;
+    [Test]
+    procedure TestLoadTranslation_SectionPresent_LogsNothing;
   end;
 
 
 IMPLEMENTATION
 
 USES
-  LightVcl.Visual.AppData, LightVcl.Common.Translate, LightVcl.Visual.SpinEdit;
+  LightVcl.Visual.AppData, LightVcl.Common.Translate, LightVcl.Visual.SpinEdit, LightVcl.Visual.LabelEdit;
 
 CONST
   FormName = 'frmTranslSpinTest';
@@ -108,6 +118,115 @@ begin
     Translator.CurLanguage:= OldLanguage;
     FreeAndNil(Translator);
   END;
+end;
+
+
+procedure TTestTranslatorSpinEditSplit.TestLoadTranslation_TranslatesTheLabelOfACubicLabelEdit;
+VAR
+  LangFile, OldLanguage: string;
+  Ini: TMemIniFile;
+  Translator: TTranslator;
+  Form: TForm;
+  Edit: TCubicLabelEdit;
+begin
+  LangFile:= FFolder + 'TestLang.ini';
+  Ini:= TMemIniFile.Create(LangFile, TEncoding.UTF8);
+  TRY
+    Ini.WriteString(FormName, 'edtTest.SubLabel.Caption', 'Text anzeigen');
+    Ini.UpdateFile;
+  FINALLY
+    FreeAndNil(Ini);
+  END;
+
+  Translator:= TTranslator.Create(AppData);
+  OldLanguage:= Translator.CurLanguage;   { Restored before the free: the destructor saves it as Last_Language }
+  TRY
+    Form:= TForm.CreateNew(NIL);
+    TRY
+      Form.Name:= FormName;
+      Edit:= TCubicLabelEdit.Create(Form);
+      Edit.Name  := 'edtTest';
+      Edit.Parent:= Form;
+      Edit.EditLabel.Caption:= 'Show text';
+
+      Translator.CurLanguage:= LangFile;
+      Translator.LoadTranslation(Form);
+      Assert.AreEqual('Text anzeigen', Edit.EditLabel.Caption);
+    FINALLY
+      FreeAndNil(Form);
+    END;
+  FINALLY
+    Translator.CurLanguage:= OldLanguage;
+    FreeAndNil(Translator);
+  END;
+end;
+
+
+{ How many times Text stands in the log of the program }
+function CountInLog(CONST Text: string): Integer;
+VAR
+  Log: string;
+  Position: Integer;
+begin
+  Result:= 0;
+  Log:= AppData.RamLog.GetAsText;
+  Position:= Pos(Text, Log);
+  while Position > 0 do
+    begin
+      Inc(Result);
+      Position:= Pos(Text, Log, Position + Length(Text));
+    end;
+end;
+
+
+{ Writes a language file whose only section is SectionName, then translates the form NameOfForm three times:
+  once by a live switch of the language and twice alone, as AppData.CreateForm does.
+  Returns the number of log lines that name the form. The name is unique, so lines of other tests do not count. }
+function LinesLoggedFor(CONST LangFile, SectionName, NameOfForm: string): Integer;
+VAR
+  OldLanguage: string;
+  Ini: TMemIniFile;
+  Translator: TTranslator;
+  Form: TForm;
+begin
+  Ini:= TMemIniFile.Create(LangFile, TEncoding.UTF8);
+  TRY
+    Ini.WriteString(SectionName, 'btnOK.Caption', 'Gut');
+    Ini.UpdateFile;
+  FINALLY
+    FreeAndNil(Ini);
+  END;
+
+  Translator:= TTranslator.Create(AppData);
+  OldLanguage:= Translator.CurLanguage;   { Restored before the free: the destructor saves it as Last_Language }
+  TRY
+    Form:= TForm.CreateNew(NIL);
+    TRY
+      Form.Name:= NameOfForm;
+      Translator.CurLanguage:= LangFile;
+      Translator.LoadTranslation(Form);
+      Translator.LoadTranslation(Form);
+      Result:= CountInLog('[' + NameOfForm + ']');
+    FINALLY
+      FreeAndNil(Form);
+    END;
+  FINALLY
+    Translator.CurLanguage:= OldLanguage;
+    FreeAndNil(Translator);
+  END;
+end;
+
+
+procedure TTestTranslatorSpinEditSplit.TestLoadTranslation_NoSection_LogsOneLine;
+begin
+  Assert.AreEqual(1, LinesLoggedFor(FFolder + 'TestLang.ini', 'MainForm', 'frmNoSectionT127'), 'One log line for the form, however often it is translated');
+  Assert.IsTrue(CountInLog('TestLang.ini') > 0, 'The line must name the language file');
+end;
+
+
+procedure TTestTranslatorSpinEditSplit.TestLoadTranslation_SectionPresent_LogsNothing;
+begin
+  Assert.AreEqual(0, LinesLoggedFor(FFolder + 'TestLang.ini', 'frmHasSectionT127', 'frmHasSectionT127'));
 end;
 
 

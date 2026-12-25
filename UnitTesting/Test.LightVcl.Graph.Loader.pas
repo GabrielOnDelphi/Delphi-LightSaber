@@ -179,6 +179,46 @@ type
 
     [Test]
     procedure TestExtractThumbnailJpg_ResultHasNoCanvasDC;
+    [Test]
+    procedure TestExtractThumbnailJpg_ExifRotatedPhoto_KeepsTheWidth;
+
+    { The number is the value of the EXIF tag Orientation: 3 = half turn, 6 and 8 = quarter turns }
+    [Test]
+    [TestCase('6', '6')]
+    [TestCase('8', '8')]
+    [TestCase('3', '3')]
+    procedure TestLoadGraph_108MegapixelPhoto_IsRotated(Orientation: Integer);
+
+    { The number is the value of the EXIF tag Orientation. 5 to 8 swap width and height }
+    [Test]
+    [TestCase('5', '5')]
+    [TestCase('6', '6')]
+    [TestCase('7', '7')]
+    [TestCase('8', '8')]
+    procedure TestExtractThumbnailJpg_ExifRotatedPhoto_KeepsTheDetails(Orientation: Integer);
+
+    [Test]
+    procedure TestExtractThumbnail_VeryWideBmp;
+
+    [Test]
+    procedure TestExtractThumbnail_VeryWideJpg;
+
+    [Test]
+    procedure TestExtractThumbnail_WideJpg_KeepsTheWidth;
+
+    { Damaged RainDrop and WB1 files }
+    [Test]
+    procedure TestLoadGraph_CutRainDropFile_ReturnsNil;
+
+    [Test]
+    procedure TestLoadGraph_NotARainDropFile_LogsWarning;
+
+    [Test]
+    procedure TestLoadWB1_WrongSignature_LogsWarning;
+
+    { Canvas DC of LoadPNG }
+    [Test]
+    procedure TestLoadPNG_LeavesNoCanvasDC;
 
     { LoadICO / LoadEMF Tests }
     [Test]
@@ -222,6 +262,7 @@ uses
   CCR.Exif,
   LightCore.Graphics,
   LightVcl.Graph.Loader,
+  LightVcl.Graph.RainShelter,
   LightCore.AppData, LightCore.LogRam, LightCore.LogTypes,
   Test.RunFolder;
 
@@ -1179,6 +1220,158 @@ begin
 end;
 
 
+{ A camera saves a portrait photo as a landscape picture plus an EXIF orientation. The thumbnail must have the asked width after the rotation. }
+procedure TTestGraphLoader.TestExtractThumbnailJpg_ExifRotatedPhoto_KeepsTheWidth;
+var
+  Bmp: TBitmap;
+  Jpg: TJpegImageEx;
+  ResX, ResY: Integer;
+begin
+  FTempJpgFile:= TPath.Combine(FTempDir, 'testExif400x300.jpg');
+  Bmp:= TBitmap.Create;
+  TRY
+    Bmp.PixelFormat:= pf24bit;
+    Bmp.SetSize(400, 300);
+    Bmp.Canvas.Brush.Color:= clGreen;
+    Bmp.Canvas.FillRect(Rect(0, 0, 400, 300));
+    Jpg:= TJpegImageEx.Create;
+    TRY
+      Jpg.Assign(Bmp);
+      Jpg.ExifData.Orientation:= toRightTop;      { Rotate by 90 degrees to show it }
+      Jpg.SaveToFile(FTempJpgFile);
+    FINALLY
+      FreeAndNil(Jpg);
+    END;
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+
+  Bmp:= ExtractThumbnailJpg(FTempJpgFile, 90, -1, ResX, ResY);
+  TRY
+    Assert.IsNotNull(Bmp, 'ExtractThumbnailJpg should return a bitmap');
+    Assert.AreEqual(90,  Bmp.Width,  'Thumbnail width');
+    Assert.AreEqual(120, Bmp.Height, 'Thumbnail height');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ The photo of a 108 megapixel phone, held upright: a 12000x9000 picture plus an EXIF orientation. It must load in a 32-bit program.
+  The stored picture is blue with a red band of 1000 rows on top }
+procedure TTestGraphLoader.TestLoadGraph_108MegapixelPhoto_IsRotated(Orientation: Integer);
+const
+  W = 12000;
+  H = 9000;
+var
+  Bmp: TBitmap;
+  Jpg: TJpegImageEx;
+  RedX, RedY, x, y: Integer;
+begin
+  FTempJpgFile:= TPath.Combine(FTempDir, 'test108MP.jpg');
+  Jpg:= TJpegImageEx.Create;
+  TRY
+    Bmp:= TBitmap.Create;
+    TRY
+      Bmp.PixelFormat:= pf24bit;
+      Bmp.SetSize(W, H);
+      Bmp.Canvas.Brush.Color:= clBlue;
+      Bmp.Canvas.FillRect(Rect(0, 0, W, H));
+      Bmp.Canvas.Brush.Color:= clRed;
+      Bmp.Canvas.FillRect(Rect(0, 0, W, 1000));
+      Jpg.Assign(Bmp);
+      Jpg.Compress;
+    FINALLY
+      FreeAndNil(Bmp);
+    END;
+    Jpg.ExifData.Orientation:= TExifOrientation(Orientation);
+    Jpg.SaveToFile(FTempJpgFile);
+  FINALLY
+    FreeAndNil(Jpg);
+  END;
+
+  Bmp:= LoadGraph(FTempJpgFile);
+  TRY
+    Assert.IsNotNull(Bmp, 'LoadGraph gives NIL when the photo cannot be rotated');
+    x:= Bmp.Width  DIV 2;
+    y:= Bmp.Height DIV 2;
+    RedX:= x;
+    RedY:= y;
+    case Orientation of
+      3: RedY:= Bmp.Height - 500;    { half turn: the band is at the bottom }
+      6: RedX:= Bmp.Width  - 500;    { quarter turn clockwise: on the right }
+      8: RedX:= 500;                 { quarter turn counterclockwise: on the left }
+    end;
+    if Orientation = 3
+    then Assert.AreEqual(W, Bmp.Width, 'Width after a half turn')
+    else Assert.AreEqual(H, Bmp.Width, 'Width after a quarter turn');
+    Assert.IsTrue(GetRValue(ColorToRGB(Bmp.Canvas.Pixels[RedX, RedY])) > 200, 'The red band is not where the turn puts it');
+    Assert.IsTrue(GetBValue(ColorToRGB(Bmp.Canvas.Pixels[x, y])) > 200, 'The middle must be blue');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ The JPEG decoder can shrink the photo while it decodes. The scale must come from the side that becomes the width of the thumbnail.
+  The photo is 1600x200 with stripes of 4 black and 4 white columns. The thumbnail is 190 wide and comes from the 200 side, so the decoder must not shrink.
+  Computed from the 1600 side, the scale is 1:8: the decoder makes one pixel of each 8 columns, and the stripes become an even gray. }
+procedure TTestGraphLoader.TestExtractThumbnailJpg_ExifRotatedPhoto_KeepsTheDetails(Orientation: Integer);
+const
+  W = 1600;
+  H = 200;
+var
+  Bmp: TBitmap;
+  Jpg: TJpegImageEx;
+  ResX, ResY, x, y, Gray, Darkest, Brightest: Integer;
+begin
+  FTempJpgFile:= TPath.Combine(FTempDir, 'testExifStripes.jpg');
+  Bmp:= TBitmap.Create;
+  TRY
+    Bmp.PixelFormat:= pf24bit;
+    Bmp.SetSize(W, H);
+    for x:= 0 to W-1 do
+     begin
+      if (x DIV 4) MOD 2 = 0
+      then Bmp.Canvas.Brush.Color:= clBlack
+      else Bmp.Canvas.Brush.Color:= clWhite;
+      Bmp.Canvas.FillRect(Rect(x, 0, x+1, H));
+     end;
+    Jpg:= TJpegImageEx.Create;
+    TRY
+      Jpg.Assign(Bmp);
+      Jpg.ExifData.Orientation:= TExifOrientation(Orientation);
+      Jpg.SaveToFile(FTempJpgFile);
+    FINALLY
+      FreeAndNil(Jpg);
+    END;
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+
+  Bmp:= ExtractThumbnailJpg(FTempJpgFile, 190, -1, ResX, ResY);
+  TRY
+    Assert.IsNotNull(Bmp, 'ExtractThumbnailJpg should return a bitmap');
+    Assert.AreEqual(190,  Bmp.Width,  'Thumbnail width');
+    Assert.AreEqual(1520, Bmp.Height, 'Thumbnail height');
+    Assert.IsFalse(Bmp.Canvas.HandleAllocated, 'The thumbnail must not carry a canvas DC');   { Before Pixels, which makes one }
+
+    { The stripes are horizontal now: one column in the middle crosses them }
+    Darkest:= 255;
+    Brightest:= 0;
+    for y:= 700 to 800 do
+     begin
+      Gray:= GetGValue(ColorToRGB(Bmp.Canvas.Pixels[95, y]));
+      if Gray < Darkest   then Darkest:= Gray;
+      if Gray > Brightest then Brightest:= Gray;
+     end;
+    Assert.IsTrue(Brightest- Darkest > 150, 'The stripes must be visible: darkest '+ IntToStr(Darkest)+ ', brightest '+ IntToStr(Brightest));
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
 { The thumbnail is freed on the BioniX thumbnail worker, so it must come back with no canvas DC. }
 procedure TTestGraphLoader.TestExtractThumbnailJpg_ResultHasNoCanvasDC;
 var
@@ -1192,6 +1385,232 @@ begin
     Assert.IsNotNull(Bmp, 'ExtractThumbnailJpg should return a bitmap');
     Assert.AreEqual(40, Bmp.Width, 'Thumbnail width');
     Assert.IsFalse(Bmp.Canvas.HandleAllocated, 'The thumbnail must not carry a canvas DC');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ Writes a green JPEG or BMP (by the extension) of the given size }
+procedure WriteGreenPicture(const FileName: string; W, H: Integer);
+var
+  Bmp: TBitmap;
+  Jpg: TJPEGImage;
+begin
+  Bmp:= TBitmap.Create;
+  TRY
+    Bmp.PixelFormat:= pf24bit;
+    Bmp.SetSize(W, H);
+    Bmp.Canvas.Brush.Color:= clGreen;
+    Bmp.Canvas.FillRect(Rect(0, 0, W, H));
+    if SameText(ExtractFileExt(FileName), '.bmp')
+    then Bmp.SaveToFile(FileName)
+    else
+     begin
+      Jpg:= TJPEGImage.Create;
+      TRY
+        Jpg.Assign(Bmp);
+        Jpg.SaveToFile(FileName);
+      FINALLY
+        FreeAndNil(Jpg);
+      END;
+     end;
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ 2000x5 at width 128: the height is 5 * 128 / 2000 = 0.32. The thumbnail must be 1 pixel high, not refused }
+procedure TTestGraphLoader.TestExtractThumbnail_VeryWideBmp;
+var
+  Bmp: TBitmap;
+  WideFile: string;
+  ResX, ResY: Integer;
+  FrameCount: Cardinal;
+begin
+  WideFile:= TPath.Combine(FTempDir, 'wide.bmp');
+  WriteGreenPicture(WideFile, 2000, 5);
+
+  Bmp:= ExtractThumbnail(WideFile, 128, ResX, ResY, FrameCount);
+  TRY
+    Assert.IsNotNull(Bmp, 'A very wide picture is a valid picture');
+    Assert.AreEqual(128, Bmp.Width,  'Thumbnail width');
+    Assert.AreEqual(1,   Bmp.Height, 'Thumbnail height');
+    Assert.AreEqual(2000, ResX, 'ResolutionX must be the original width');
+    Assert.AreEqual(5,    ResY, 'ResolutionY must be the original height');
+    Assert.AreEqual(Cardinal(1), FrameCount, 'FrameCount of a static picture');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ 4000x5 at width 128: the JPEG decoder shrinks it to 500x1 first, and 1 * 128 / 500 = 0.26 }
+procedure TTestGraphLoader.TestExtractThumbnail_VeryWideJpg;
+var
+  Bmp: TBitmap;
+  WideFile: string;
+  ResX, ResY: Integer;
+  FrameCount: Cardinal;
+begin
+  WideFile:= TPath.Combine(FTempDir, 'wide.jpg');
+  WriteGreenPicture(WideFile, 4000, 5);
+
+  Bmp:= ExtractThumbnail(WideFile, 128, ResX, ResY, FrameCount);
+  TRY
+    Assert.IsNotNull(Bmp, 'A very wide picture is a valid picture');
+    Assert.AreEqual(128, Bmp.Width,  'Thumbnail width');
+    Assert.AreEqual(1,   Bmp.Height, 'Thumbnail height');
+    Assert.AreEqual(4000, ResX, 'ResolutionX must be the original width');
+    Assert.AreEqual(5,    ResY, 'ResolutionY must be the original height');
+    Assert.AreEqual(Cardinal(1), FrameCount, 'FrameCount of a static picture');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ 4000x104 at width 400: decoded as 500x13, so the height is 10.4. Fitting the picture into a 400x10 box would make it only 385 wide }
+procedure TTestGraphLoader.TestExtractThumbnail_WideJpg_KeepsTheWidth;
+var
+  Bmp: TBitmap;
+  WideFile: string;
+begin
+  WideFile:= TPath.Combine(FTempDir, 'panorama.jpg');
+  WriteGreenPicture(WideFile, 4000, 104);
+
+  Bmp:= ExtractThumbnail(WideFile, 400);
+  TRY
+    Assert.IsNotNull(Bmp, 'ExtractThumbnail should return a bitmap');
+    Assert.AreEqual(400, Bmp.Width,  'The thumbnail must have the asked width');
+    Assert.AreEqual(10,  Bmp.Height, 'Thumbnail height');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ TRainShelter raises on a cut file. LoadGraph must log it and return NIL, as for every other damaged picture }
+procedure TTestGraphLoader.TestLoadGraph_CutRainDropFile_ReturnsNil;
+var
+  Shelter: TRainShelter;
+  Mask, Bmp: TBitmap;
+  RainFile: string;
+  Bytes: TBytes;
+begin
+  RainFile:= TPath.Combine(FTempDir, 'test' + RainDrop);
+  Shelter:= TRainShelter.Create;
+  Mask:= TBitmap.Create;
+  TRY
+    Mask.PixelFormat:= pf24bit;
+    Mask.SetSize(40, 30);
+    Mask.Canvas.Brush.Color:= clWhite;
+    Mask.Canvas.FillRect(Rect(0, 0, 40, 30));
+    Shelter.OrigImage:= TBitmap.Create;            { Shelter owns it }
+    Shelter.OrigImage.Assign(Mask);
+    Shelter.Params.Reset;
+    Shelter.SaveToFile(RainFile, Mask);
+  FINALLY
+    FreeAndNil(Mask);
+    FreeAndNil(Shelter);
+  END;
+
+  Bmp:= LoadGraph(RainFile);
+  TRY
+    Assert.IsNotNull(Bmp, 'Precondition: the whole file loads');
+    Assert.AreEqual(40, Bmp.Width, 'Precondition: the whole file loads');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+
+  { The file ends with one byte per pixel (40 x 30 = 1200). Cut inside that block }
+  Bytes:= TFile.ReadAllBytes(RainFile);
+  SetLength(Bytes, Length(Bytes) - 100);
+  TFile.WriteAllBytes(RainFile, Bytes);
+  Assert.WillRaise(procedure begin TRainShelter.LoadBitmap(RainFile).Free; end, EReadError, 'Precondition: TRainShelter raises on the cut file');
+
+  Bmp:= LoadGraph(RainFile);
+  TRY
+    Assert.IsNull(Bmp, 'A cut RainDrop file');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+end;
+
+
+{ Here TRainShelter does not raise: it finds no RainDrop header and returns NIL without a log line }
+procedure TTestGraphLoader.TestLoadGraph_NotARainDropFile_LogsWarning;
+var
+  Bmp: TBitmap;
+  RainFile: string;
+  WarnsBefore, ErrorsBefore: Integer;
+begin
+  Assert.IsNotNull(AppDataCore, 'Precondition: the runner created AppDataCore');
+  RainFile:= TPath.Combine(FTempDir, 'garbage' + RainDrop);
+  TFile.WriteAllText(RainFile, 'This text is not a RainDrop file. It is longer than the header of the old format.');
+
+  WarnsBefore := AppDataCore.RamLog.Count(TRUE, lvWarnings);   { Warnings and errors }
+  ErrorsBefore:= AppDataCore.RamLog.Count(TRUE, lvErrors);
+  Bmp:= LoadGraph(RainFile);
+  TRY
+    Assert.IsNull(Bmp, 'Text in a .RainDrop file');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+  Assert.AreEqual(WarnsBefore+ 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'The refused file must leave one warning in the log');
+  Assert.AreEqual(ErrorsBefore, AppDataCore.RamLog.Count(TRUE, lvErrors), 'A file that is not an image must not log an error');
+end;
+
+
+procedure TTestGraphLoader.TestLoadWB1_WrongSignature_LogsWarning;
+var
+  Bmp: TBitmap;
+  WB1File: string;
+  WarnsBefore, ErrorsBefore: Integer;
+begin
+  Assert.IsNotNull(AppDataCore, 'Precondition: the runner created AppDataCore');
+  WB1File:= TPath.Combine(FTempDir, 'garbage.wb1');
+  TFile.WriteAllText(WB1File, 'This text is not a WebShots picture. It is longer than the signature of 8 bytes.');
+
+  WarnsBefore := AppDataCore.RamLog.Count(TRUE, lvWarnings);   { Warnings and errors }
+  ErrorsBefore:= AppDataCore.RamLog.Count(TRUE, lvErrors);
+  Bmp:= LoadWB1(WB1File);
+  TRY
+    Assert.IsNull(Bmp, 'Text in a .wb1 file');
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+  Assert.AreEqual(WarnsBefore+ 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'The refused file must leave one warning in the log');
+  Assert.AreEqual(ErrorsBefore, AppDataCore.RamLog.Count(TRUE, lvErrors), 'A file that is not an image must not log an error');
+end;
+
+
+{ LoadPNG can run on a worker thread, so its bitmap must come back with no canvas DC (why: LightVcl.Graph.Bitmap.ReleaseCanvasDC) }
+procedure TTestGraphLoader.TestLoadPNG_LeavesNoCanvasDC;
+var
+  Png: TPngImage;
+  Plain, Bmp: TBitmap;
+begin
+  CreateTempPngFile;
+
+  Png:= TPngImage.Create;
+  Plain:= TBitmap.Create;
+  TRY
+    Png.LoadFromFile(FTempPngFile);
+    Plain.Assign(Png);
+    Assert.IsTrue(Plain.Canvas.HandleAllocated, 'Precondition: a plain TBitmap.Assign of a PNG leaves the canvas DC behind. If it does not, this test proves nothing');
+  FINALLY
+    FreeAndNil(Plain);
+    FreeAndNil(Png);
+  END;
+
+  Bmp:= LoadPNG(FTempPngFile);
+  TRY
+    Assert.IsNotNull(Bmp, 'LoadPNG should return a bitmap');
+    Assert.IsFalse(Bmp.Canvas.HandleAllocated, 'The bitmap of LoadPNG must not carry a canvas DC');
+    Assert.AreEqual(0, Bmp.Canvas.LockCount, 'LoadPNG must give the canvas lock back');
+    AssertPixel(Bmp, 10, 10, clYellow, 0, 'Releasing the DC must lose no pixel');
   FINALLY
     FreeAndNil(Bmp);
   END;

@@ -303,10 +303,21 @@ CONST
 VAR
   WndClass: TWndClass;
   Wnd: HWND;
+  RealSaver: BOOL;
 begin
   if FindWindow(SaverClass, NIL) <> 0 then
     begin
       Assert.Pass('A real screen saver is running - the fake one cannot be told apart');
+      EXIT;
+    end;
+
+  { Any other running screen saver. The reference asks Windows directly:
+    https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow (SPI_GETSCREENSAVERRUNNING) }
+  RealSaver:= FALSE;
+  Assert.IsTrue(SystemParametersInfo(SPI_GETSCREENSAVERRUNNING, 0, @RealSaver, 0), 'SPI_GETSCREENSAVERRUNNING failed');
+  if RealSaver then
+    begin
+      Assert.IsTrue(IsScreenSaverOn, 'A real screen saver is running');
       EXIT;
     end;
 

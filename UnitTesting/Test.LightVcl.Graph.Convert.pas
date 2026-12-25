@@ -78,6 +78,9 @@ type
     [Test]
     procedure TestJpeg2Bmp_Pf24Bit;
 
+    [Test]
+    procedure TestJpeg2Bmp_GrayscaleJpeg_Is24Bit;
+
     { Graph2Jpg Tests }
     [Test]
     procedure TestGraph2Jpg_BasicCall;
@@ -610,6 +613,42 @@ begin
     Bmp:= Jpeg2Bmp(Jpg);
     TRY
       Assert.AreEqual(pf24bit, Bmp.PixelFormat, 'Should be 24-bit');
+    FINALLY
+      FreeAndNil(Bmp);
+    END;
+  FINALLY
+    FreeAndNil(Jpg);
+  END;
+end;
+
+
+{ TBitmap.Assign takes over the pixel format of the decoded JPEG, which is 8 bit for a grayscale one }
+procedure TTestGraphConvert.TestJpeg2Bmp_GrayscaleJpeg_Is24Bit;
+var
+  Jpg: TJpegImage;
+  Plain, Bmp: TBitmap;
+begin
+  PaintQuadrants(FBitmap);
+  Jpg:= CreateDecodedJpeg(FBitmap, 90);
+  TRY
+    Jpg.Grayscale:= TRUE;
+
+    Plain:= TBitmap.Create;
+    TRY
+      Plain.Assign(Jpg);
+      Assert.AreEqual(pf8bit, Plain.PixelFormat, 'Precondition: a grayscale JPEG is decoded to 8 bit');
+    FINALLY
+      FreeAndNil(Plain);
+    END;
+
+    Bmp:= Jpeg2Bmp(Jpg);
+    TRY
+      Assert.AreEqual(pf24bit, Bmp.PixelFormat, 'Jpeg2Bmp promises a 24-bit bitmap for every JPEG');
+      Assert.AreEqual(100, Bmp.Width,  'Width');
+      Assert.AreEqual(80,  Bmp.Height, 'Height');
+      { Luminance of red = 0.299 * 255 = 76, of white = 255 (JFIF) }
+      AssertPixelNear(Bmp, 25, 20, TColor($4C4C4C), JpegTolerance, 'The red quadrant as gray');
+      AssertPixelNear(Bmp, 75, 60, clWhite,         JpegTolerance, 'The white quadrant');
     FINALLY
       FreeAndNil(Bmp);
     END;

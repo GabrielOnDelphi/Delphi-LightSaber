@@ -2,7 +2,7 @@
 
 {=============================================================================================================
    Unit tests for LightVcl.Visual.Edit.pas
-   Tests TLightEdit custom edit control functionality.
+   Tests TLightEdit custom edit control functionality, and the colors of TCubicLabelEdit (LightVcl.Visual.LabelEdit.pas).
 
    Includes TestInsight support: define TESTINSIGHT in project options.
 =============================================================================================================}
@@ -15,7 +15,9 @@ uses
   System.Classes,
   Vcl.Forms,
   Vcl.Graphics,
+  Vcl.Controls,
   LightVcl.Visual.Edit,
+  LightVcl.Visual.LabelEdit,
   LightCore.Colors;
 
 type
@@ -101,6 +103,22 @@ type
 
     [Test]
     procedure TestUpdateBkgColor_DirCheckTakesPrecedenceIfBothEnabled;
+
+    [Test]
+    procedure TestCheckSwitchedOff_RemovesRed;
+
+    { Under a VCL style }
+    [Test]
+    procedure TestRed_TakesClientAndFontFromTheStyle;
+
+    [Test]
+    procedure TestRed_KeepsWhatTheProgrammerSwitchedOff;
+
+    [Test]
+    procedure TestLabelEdit_GreenAndRed_TakeClientAndFontFromTheStyle;
+
+    [Test]
+    procedure TestLabelEdit_DfmWithValidBeforeStyleElements;
   end;
 
 implementation
@@ -432,6 +450,99 @@ begin
   // the color should be clRedFade (because DirectoryExists will be false)
   Assert.AreEqual(Integer(clRedFade), Integer(FEdit.Color),
     'When both checks enabled, CheckDirExistence runs last and takes precedence');
+end;
+
+
+{ The red belongs to the check: without a check the control must not stay red }
+procedure TTesTLightEdit.TestCheckSwitchedOff_RemovesRed;
+begin
+  FEdit.Text:= 'C:\This\Path\Does\Not\Exist\12345';
+
+  FEdit.CheckFileExistence:= TRUE;
+  Assert.AreEqual(Integer(clRedFade), Integer(FEdit.Color), 'Precondition: a missing file paints the control red');
+  FEdit.CheckFileExistence:= FALSE;
+  Assert.AreEqual(Integer(clWindow), Integer(FEdit.Color), 'File check switched off: the red must go');
+
+  FEdit.CheckDirExistence:= TRUE;
+  Assert.AreEqual(Integer(clRedFade), Integer(FEdit.Color), 'Precondition: a missing folder paints the control red');
+  FEdit.CheckDirExistence:= FALSE;
+  Assert.AreEqual(Integer(clWindow), Integer(FEdit.Color), 'Folder check switched off: the red must go');
+
+  { One check goes off, the other one still finds nothing: the control stays red }
+  FEdit.CheckFileExistence:= TRUE;
+  FEdit.CheckDirExistence:= TRUE;
+  FEdit.CheckFileExistence:= FALSE;
+  Assert.AreEqual(Integer(clRedFade), Integer(FEdit.Color), 'The folder check is still active and the folder is missing');
+end;
+
+
+{ With seClient in StyleElements a VCL style paints the edit in its own color, and the user does not see the red }
+procedure TTesTLightEdit.TestRed_TakesClientAndFontFromTheStyle;
+begin
+  FEdit.CheckFileExistence:= TRUE;
+  FEdit.Text:= 'C:\This\Path\Does\Not\Exist\12345';
+  Assert.IsTrue(FEdit.StyleElements = [seBorder], 'Red: the edit paints its own background and text');
+  FEdit.Text:= 'C:\This\Path\Does\Not\Exist\123456';
+  FEdit.Text:= '';
+  Assert.IsTrue(FEdit.StyleElements = [seFont, seClient, seBorder], 'Not red: the style paints the edit again');
+end;
+
+
+procedure TTesTLightEdit.TestRed_KeepsWhatTheProgrammerSwitchedOff;
+begin
+  FEdit.StyleElements:= [seClient, seBorder];
+  FEdit.CheckFileExistence:= TRUE;
+  FEdit.Text:= 'C:\This\Path\Does\Not\Exist\12345';
+  Assert.IsTrue(FEdit.StyleElements = [seBorder], 'Red');
+  FEdit.Text:= '';
+  Assert.IsTrue(FEdit.StyleElements = [seClient, seBorder], 'seFont was off before the red, so it stays off');
+end;
+
+
+procedure TTesTLightEdit.TestLabelEdit_GreenAndRed_TakeClientAndFontFromTheStyle;
+var
+  Edit: TCubicLabelEdit;
+begin
+  Edit:= TCubicLabelEdit.Create(FForm);
+  Edit.Parent:= FForm;
+
+  Edit.Valid:= vaValid;
+  Assert.AreEqual(Integer(clGreenFade), Integer(Edit.Color));
+  Assert.IsTrue(Edit.StyleElements = [seBorder], 'Green');
+
+  Edit.Valid:= vaInvalid;
+  Assert.AreEqual(Integer(clRedFade), Integer(Edit.Color));
+  Assert.IsTrue(Edit.StyleElements = [seBorder], 'Red');
+
+  Edit.Valid:= vaNone;
+  Assert.AreEqual(Integer(clWindow), Integer(Edit.Color));
+  Assert.IsTrue(Edit.StyleElements = [seFont, seClient, seBorder], 'Normal: the style paints the edit again');
+end;
+
+
+{ The DFM can set StyleElements after Valid }
+procedure TTesTLightEdit.TestLabelEdit_DfmWithValidBeforeStyleElements;
+var
+  Edit: TCubicLabelEdit;
+  Bin: TMemoryStream;
+  Txt: TStringStream;
+begin
+  Bin:= TMemoryStream.Create;
+  Txt:= TStringStream.Create('object edt: TCubicLabelEdit'#13#10'  Valid = vaInvalid'#13#10'  StyleElements = [seClient, seBorder]'#13#10'end'#13#10);
+  try
+    ObjectTextToBinary(Txt, Bin);
+    Bin.Position:= 0;
+    Edit:= TCubicLabelEdit.Create(FForm);
+    Edit.Parent:= FForm;
+    Bin.ReadComponent(Edit);
+    Assert.AreEqual(Integer(clRedFade), Integer(Edit.Color));
+    Assert.IsTrue(Edit.StyleElements = [seBorder], 'Red after loading');
+    Edit.Valid:= vaNone;
+    Assert.IsTrue(Edit.StyleElements = [seClient, seBorder], 'Normal: back to what the DFM holds');
+  finally
+    FreeAndNil(Txt);
+    FreeAndNil(Bin);
+  end;
 end;
 
 

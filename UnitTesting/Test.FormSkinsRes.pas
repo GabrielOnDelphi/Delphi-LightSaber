@@ -29,7 +29,9 @@ type
   [TestFixture]
   TTestFormSkinsRes = class
   private
+    FDefaultStyleCalls: Integer;
     procedure RestoreWindowsStyle;
+    procedure DefaultStyleChosen(Sender: TObject);
   public
     [Setup]    procedure Setup;
     [TearDown] procedure TearDown;
@@ -50,6 +52,7 @@ type
     [Test] procedure Selector_ListsExactlyTheStylesLinkedInTheExe;
     [Test] procedure Selector_PreselectsTheActiveStyle;
     [Test] procedure Selector_ClickRecordsTheChoiceAndReEnablesTheList;
+    [Test] procedure Selector_ClickOnTheDefaultThemeFiresOnDefaultStyle;
     [Test] procedure Selector_ClosingSetsCaFree;
   end;
 
@@ -235,6 +238,45 @@ begin
 
     Assert.AreEqual(TStyleManager.SystemStyleName, TStyleManager.ActiveStyle.Name, 'This unit applies the style LIVE - the active style must follow the click');
     Assert.IsTrue(Form.lBox.Enabled, 'The list must stay enabled after a click');
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+procedure TTestFormSkinsRes.DefaultStyleChosen(Sender: TObject);
+begin
+  Inc(FDefaultStyleCalls);
+end;
+
+
+{ The list names the default theme 'Windows' (TStyleManager.SystemStyleName), never DefWinTheme }
+procedure TTestFormSkinsRes.Selector_ClickOnTheDefaultThemeFiresOnDefaultStyle;
+var
+  Form: TfrmSkinRes;
+  Done: Boolean;
+begin
+  FDefaultStyleCalls:= 0;
+  Form:= TfrmSkinRes.Create(NIL);
+  try
+    Form.OnDefaultStyle:= DefaultStyleChosen;
+
+    { Another style. Its idle handler does not run: the second click replaces the scheduled name }
+    Form.lBox.ItemIndex:= Form.lBox.Items.Add('Not the default style');
+    Form.lBoxClick(Form);
+    Assert.AreEqual(0, FDefaultStyleCalls, 'OnDefaultStyle must not fire for another style');
+
+    Form.lBox.ItemIndex:= Form.lBox.Items.IndexOf(TStyleManager.SystemStyleName);
+    Assert.IsTrue(Form.lBox.ItemIndex >= 0, 'Precondition: the system style must be in the list');
+
+    Form.lBoxClick(Form);
+
+    { The click leaves an idle handler. Run it, so it does not stay for the next test }
+    Assert.IsTrue(Assigned(Application.OnIdle), 'Precondition: the click schedules the style');
+    Done:= TRUE;
+    Application.OnIdle(Application, Done);
+
+    Assert.AreEqual(1, FDefaultStyleCalls, 'OnDefaultStyle must fire once when the user picks the default Windows theme');
   finally
     FreeAndNil(Form);
   end;

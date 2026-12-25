@@ -26,6 +26,7 @@ uses
   {$ELSE}
   DUnitX.Loggers.Console,
   DUnitX.Loggers.Xml.NUnit,
+  DUnitX.CommandLine.Options,
   {$ENDIF }
   DUnitX.TestFramework,
   {$IFDEF DEBUG}
@@ -39,12 +40,14 @@ uses
   Test.LightCore.Internet in 'Test.LightCore.Internet.pas',
   Test.LightCore.Internet.CommonWebDown in 'Test.LightCore.Internet.CommonWebDown.pas',
   Test.LightCore.Internet.Email in 'Test.LightCore.Internet.Email.pas',
+  Test.LightCore.Internet.Ftp in 'Test.LightCore.Internet.Ftp.pas',
   Test.LightCore.StreamFile in 'Test.LightCore.StreamFile.pas',
   Test.LightCore.StreamMem in 'Test.LightCore.StreamMem.pas',
   Test.LightCore.Binary in 'Test.LightCore.Binary.pas',
   Test.LightCore.Math in 'Test.LightCore.Math.pas',
   Test.LightCore.Time in 'Test.LightCore.Time.pas',
   Test.LightCore.HTML in 'Test.LightCore.HTML.pas',
+  Test.LightCore.Internet.HTMLImg in 'Test.LightCore.Internet.HTMLImg.pas',
   Test.LightCore.Types in 'Test.LightCore.Types.pas',
   Test.LightCore.TextFile in 'Test.LightCore.TextFile.pas',
   Test.LightCore.StrBuilder in 'Test.LightCore.StrBuilder.pas',
@@ -56,6 +59,7 @@ uses
   Test.LightCore.INIFile in 'Test.LightCore.INIFile.pas',
   Test.LightCore.INIFileMem in 'Test.LightCore.INIFileMem.pas',
   Test.LightCore.INIFileQuick in 'Test.LightCore.INIFileQuick.pas',
+  Test.LightCore.Json in 'Test.LightCore.Json.pas',
   Test.LightCore.MRU in 'Test.LightCore.MRU.pas',
   Test.LightCore.IO in 'Test.LightCore.IO.pas',
   Test.LightCore.IO.DeleteGuard in 'Test.LightCore.IO.DeleteGuard.pas',
@@ -95,6 +99,7 @@ uses
   Test.LightCore.MutexSingleInstance in 'Test.LightCore.MutexSingleInstance.pas',
   Test.LightCore.CpuUsageProcess in 'Test.LightCore.CpuUsageProcess.pas',
   Test.LightCore.ProcessCpuMonitor in 'Test.LightCore.ProcessCpuMonitor.pas',
+  Test.LightCore.ProcessDiskMonitor in 'Test.LightCore.ProcessDiskMonitor.pas',
   Test.LightCore.ExeVersion in 'Test.LightCore.ExeVersion.pas',
   Test.LightCore.Sound in 'Test.LightCore.Sound.pas',
   Test.LightCore.Win.Sound in 'Test.LightCore.Win.Sound.pas',
@@ -127,10 +132,12 @@ uses
   LightCore.Internet in '..\LightCore.Internet.pas',
   LightCore.Internet.CommonWebDown in '..\LightCore.Internet.CommonWebDown.pas',
   LightCore.Internet.Email in '..\LightCore.Internet.Email.pas',
+  LightCore.Internet.Ftp in '..\LightCore.Internet.Ftp.pas',
   LightCore.StreamFile in '..\LightCore.StreamFile.pas',
   LightCore.Binary in '..\LightCore.Binary.pas',
   LightCore.IO in '..\LightCore.IO.pas',
   LightCore.HTML in '..\LightCore.HTML.pas',
+  LightCore.Internet.HTMLImg in '..\LightCore.Internet.HTMLImg.pas',
   LightCore.Download in '..\LightCore.Download.pas',
   LightCore.Download.Thread in '..\LightCore.Download.Thread.pas',
   {$IFDEF MSWINDOWS}
@@ -148,6 +155,7 @@ uses
   LightCore.INIFile in '..\LightCore.INIFile.pas',
   LightCore.INIFileMem in '..\LightCore.INIFileMem.pas',
   LightCore.INIFileQuick in '..\LightCore.INIFileQuick.pas',
+  LightCore.Json in '..\LightCore.Json.pas',
   LightCore.MRU in '..\LightCore.MRU.pas',
   LightCore.EncodeMime in '..\LightCore.EncodeMime.pas',
   LightCore.LogTypes in '..\LightCore.LogTypes.pas',
@@ -195,6 +203,7 @@ uses
   LightCore.MutexSingleInstance in '..\LightCore.MutexSingleInstance.pas',
   LightCore.CpuUsageProcess in '..\LightCore.CpuUsageProcess.pas',
   LightCore.ProcessCpuMonitor in '..\LightCore.ProcessCpuMonitor.pas',
+  LightCore.ProcessDiskMonitor in '..\LightCore.ProcessDiskMonitor.pas',
   LightCore.ExeVersion in '..\LightCore.ExeVersion.pas',
   LightCore.Sound in '..\LightCore.Sound.pas',
   {$IFDEF MSWINDOWS}
@@ -233,6 +242,10 @@ begin
 
   { Initialize AppDataCore - required by TLightStream and other units that use logging }
   AppDataCore:= TAppDataCore.Create('LightCoreTests');
+  {$IFNDEF TESTINSIGHT}
+  if TAppDataCore.Unattended
+  then System.Writeln('Unattended: set by the command line');   { The only proof that TAppDataCore.Create reads the real command line: the unit tests pass their own parameters }
+  {$ENDIF}
   TAppDataCore.Unattended:= TRUE;  { Nobody is at the keyboard: MesajGeneric returns 0 at once instead
                                      of putting a modal box on screen, and ShowModal/Show are bypassed.
                                      Without it one library routine that reports a failure with a box
@@ -243,6 +256,12 @@ begin
     TestInsight.DUnitX.RunRegisteredTests;
 {$ELSE}
     try
+      { DUnitX refuses an option it does not know. This one is read by TAppDataCore.Create, so here it does nothing }
+      TOptionsRegistry.RegisterOption<Boolean>(SwitchUnattended.Substring(2), '', 'Show no LightSaber message box (always on in this program)',
+        procedure(Value: Boolean)
+        begin
+        end).HasValue:= FALSE;
+
       // Check command line options
       TDUnitX.CheckCommandLine;
 

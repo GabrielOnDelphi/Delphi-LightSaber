@@ -87,6 +87,10 @@ type
 
     [Test]
     procedure TestKeyPress_OtherKeyDoesNotClose;
+
+    { CreateFormModal Tests }
+    [Test]
+    procedure TestCreateFormModal_LeavesNoFormBehind;
   end;
 
 implementation
@@ -100,6 +104,32 @@ var
   TestForm: TfrmAboutApp;
   TestParentPanel: TPanel;
   TestParentForm: TForm;
+
+
+{ Closing a modal form only hides it, and Application owns the form, so CreateFormModal must free it.
+  Unattended skips ShowModal, so no window appears. }
+procedure TTestFormAbout.TestCreateFormModal_LeavesNoFormBehind;
+
+  function CountAboutForms: Integer;
+  begin
+    Result:= 0;
+    for VAR i:= 0 to Screen.FormCount- 1 do
+      if Screen.Forms[i] is TfrmAboutApp
+      then Inc(Result);
+  end;
+
+VAR
+  FormsBefore: Integer;
+begin
+  Assert.IsTrue(TAppDataCore.Unattended, 'Precondition: ShowModal must be skipped, it would block the run');
+  FormsBefore:= CountAboutForms();
+
+  TfrmAboutApp.CreateFormModal(TRUE, TRUE);
+  Assert.AreEqual(FormsBefore, CountAboutForms(), 'The first About box is still in memory');
+
+  TfrmAboutApp.CreateFormModal(TRUE, TRUE, 'Lite edition', NIL);
+  Assert.AreEqual(FormsBefore, CountAboutForms(), 'The About box with license data is still in memory');
+end;
 
 
 procedure TTestFormAbout.Setup;

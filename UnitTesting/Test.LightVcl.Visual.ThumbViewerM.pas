@@ -41,6 +41,12 @@ type
 
     [Test]
     procedure TestAddPicture_InvalidThumbSize_Raises;
+
+    [Test]
+    procedure TestClear_SelectedFileIsEmpty;
+
+    [Test]
+    procedure TestCreate_TwoViewersWithTheSameOwner;
   end;
 
 implementation
@@ -137,6 +143,37 @@ begin
     Exception,
     'AddPicture must raise when ThumbWidth is 0');
   Assert.AreEqual(0, FThumbs.ThumbList.Count, 'Nothing may be added when the size is invalid');
+end;
+
+
+{ Clear frees the records. The selected cell must not lead to a freed record. }
+procedure TTestCubicThumbs.TestClear_SelectedFileIsEmpty;
+var
+  FileName: string;
+begin
+  FileName:= CreateBmpFile('selected.bmp', 40, 30, pf24bit);
+  FThumbs.AddPicture(FileName);
+  Assert.AreEqual(FileName, FThumbs.SelectedFile, 'Precondition: the first cell is selected');
+
+  FThumbs.Clear;
+
+  Assert.IsTrue(FThumbs.GetSelectedPhumb = NIL, 'The selected cell still leads to a freed record');
+  Assert.AreEqual('', FThumbs.SelectedFile);
+end;
+
+
+{ TComponent.ValidateRename raises EComponentError when two components of one owner get the same name }
+procedure TTestCubicThumbs.TestCreate_TwoViewersWithTheSameOwner;
+var
+  Second: TCubicThumbs;
+begin
+  Second:= TCubicThumbs.Create(FForm);
+  TRY
+    Assert.AreEqual('CubicThumbs', FThumbs.Name, 'The first viewer has the default name');
+    Assert.AreNotEqual(FThumbs.Name, Second.Name);
+  FINALLY
+    FreeAndNil(Second);
+  END;
 end;
 
 

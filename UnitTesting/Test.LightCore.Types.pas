@@ -90,7 +90,7 @@ begin
   Arr.Add(20);
   Arr.Add(30);
 
-  Assert.AreEqual(3, Length(Arr));
+  Assert.AreEqual(3, Integer(Length(Arr)));
   Assert.AreEqual(10, Arr[0]);
   Assert.AreEqual(20, Arr[1]);
   Assert.AreEqual(30, Arr[2]);
@@ -127,7 +127,7 @@ begin
   Arr.Add(2.5);
   Arr.Add(3.5);
 
-  Assert.AreEqual(3, Length(Arr));
+  Assert.AreEqual(3, Integer(Length(Arr)));
   Assert.AreEqual(Double(1.5), Arr[0]);
   Assert.AreEqual(Double(2.5), Arr[1]);
   Assert.AreEqual(Double(3.5), Arr[2]);

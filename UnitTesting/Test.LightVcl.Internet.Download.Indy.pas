@@ -27,6 +27,7 @@ type
   private
     FTempDir: string;
     function GetTempFile(const Extension: string = '.tmp'): string;
+    function countFiles: Integer;      { The files in FTempDir, subfolders not counted }
   public
     [Setup]
     procedure Setup;
@@ -71,16 +72,175 @@ type
 
     [Test]
     procedure TestDownloadThread_InvalidURL_ReturnsFalse;
+
+    [Test]
+    procedure TestDownloadFile_InvalidURL_KeepsOldFile;
+
+    [Test]
+    procedure TestDownloadThread2_InvalidURL_KeepsOldFile;
+
+    { Downloads from a local server }
+    [Test]
+    procedure TestDownloadFile_ReplacesOldFile;
+
+    [Test]
+    procedure TestDownloadFile_ExistingAntiFreeze;
+
+    [Test]
+    procedure TestDownloadFile_IncompleteBody_KeepsOldFile;
+
+    [Test]
+    procedure TestDownloadThread_IncompleteBody_KeepsOldFile;
+
+    [Test]
+    procedure TestDownloadThread2_IncompleteBody_KeepsOldFile;
+
+    [Test]
+    procedure TestDownloadFile_RedirectLoop_ReturnsFalse;
+
+    [Test]
+    procedure TestDownloadFile_KeepsPartFileOfUser;
+
+    [Test]
+    procedure TestDownloadFile_RelativePath_CurrentFolderChanges;
+
+    [Test]
+    procedure TestDownloadFile_MissingFolder_ReturnsFalse;
   end;
 
 implementation
 
 uses
+  System.SyncObjs,
+  System.Net.Socket,
+  vcl.IdAntiFreeze,
   LightVcl.Internet.Download.Indy,
   Test.RunFolder;
 
 CONST
   RunPrefix = 'TestVclDownloadIndy';
+
+
+TYPE
+  { An HTTP server on 127.0.0.1, on a free port, that sends the same bytes to every request and then closes the connection.
+    TLocalHttpServer of Test.LightCore.Download does the same, but that unit registers its own fixture, and two of its tests need the AppDataCore object, which Tests_LightVcl.Internet.dpr does not create. }
+  TAnswerServer = class
+  strict private
+    FListener: TSocket;
+    FThread: TThread;
+    FAnswer: TBytes;
+    procedure serve;
+    procedure answerClient(Client: TSocket);
+  public
+    BeforeAnswer: TProc;                       { Runs in the server thread, after the request arrived. Set it before the first request }
+    constructor Create(CONST Answer: string);  { The whole answer: status line, headers, empty line, body. ASCII only }
+    destructor Destroy; override;
+    function  Url: string;
+    procedure Stop;                            { Raises if the server thread died on an exception }
+  end;
+
+
+constructor TAnswerServer.Create(CONST Answer: string);
+begin
+  inherited Create;
+  FAnswer:= TEncoding.ASCII.GetBytes(Answer);
+
+  FListener:= TSocket.Create(TSocketType.TCP);
+  FListener.Listen('127.0.0.1', '', 0);        { Port 0 = the OS picks a free port }
+
+  FThread:= TThread.CreateAnonymousThread(serve);
+  FThread.FreeOnTerminate:= FALSE;
+  FThread.Start;
+end;
+
+
+destructor TAnswerServer.Destroy;
+begin
+  if FThread <> NIL then
+    begin
+      FThread.Terminate;
+      FThread.WaitFor;
+      FreeAndNil(FThread);
+    end;
+
+  { A listening TSocket counts as Connected, so TSocket.Destroy would call shutdown() on it, which raises WSAENOTCONN. ForceClosed skips shutdown(). }
+  if FListener <> NIL then
+    begin
+      FListener.Close(TRUE);
+      FreeAndNil(FListener);
+    end;
+  inherited;
+end;
+
+
+function TAnswerServer.Url: string;
+begin
+  Result:= 'http://127.0.0.1:' + IntToStr(FListener.LocalPort) + '/file.bin';
+end;
+
+
+{ Runs in the server thread }
+procedure TAnswerServer.serve;
+VAR
+  Client: TSocket;
+begin
+  while NOT TThread.CheckTerminated do
+    begin
+      Client:= FListener.Accept(50);           { NIL after 50 ms without a connection }
+      if Client <> NIL then
+        TRY
+          answerClient(Client);
+        FINALLY
+          FreeAndNil(Client);
+        END;
+    end;
+end;
+
+
+{ Reads the request head (up to the empty line), sends the answer, closes the connection }
+procedure TAnswerServer.answerClient(Client: TSocket);
+VAR
+  Buffer: TBytes;
+  Count: Integer;
+  Head: string;
+begin
+  SetLength(Buffer, 4096);
+  Head:= '';
+  REPEAT
+    if TSocket.Select(TFDSet.Create(Client), NIL, NIL, 5000 * 1000) <> TWaitResult.wrSignaled   { Microseconds }
+    then raise ESocketError.Create('TAnswerServer: no request within 5 s. Received so far: ' + Head);
+    { The explicit [] matters: without it the call binds to the "var Bytes: array of Byte; Offset; Count" overload, which reads nothing }
+    Count:= Client.Receive(Buffer[0], Length(Buffer), []);
+    if Count > 0
+    then Head:= Head + TEncoding.ASCII.GetString(Buffer, 0, Count);
+  UNTIL (Count <= 0) OR (Pos(#13#10#13#10, Head) > 0);
+
+  if Assigned(BeforeAnswer)
+  then BeforeAnswer();
+
+  Client.Send(FAnswer);
+  { ForceClosed: skip shutdown(), which raises WSAENOTCONN when the client has already closed its side. closesocket still sends the pending data. }
+  Client.Close(TRUE);
+end;
+
+
+procedure TAnswerServer.Stop;
+VAR
+  ErrorText: string;
+begin
+  if FThread = NIL then EXIT;
+
+  FThread.Terminate;
+  FThread.WaitFor;
+  ErrorText:= '';
+  if FThread.FatalException <> NIL
+  then ErrorText:= FThread.FatalException.ClassName + ': ' + Exception(FThread.FatalException).Message;
+  FreeAndNil(FThread);
+
+  if ErrorText <> ''
+  then raise Exception.Create('TAnswerServer: the server thread failed. ' + ErrorText);
+end;
+
 
 
 { FTempDir is <temp>\TestVclDownloadIndy_<GUID>\ (Test.RunFolder), deleted in TearDown }
@@ -291,6 +451,277 @@ begin
   Assert.AreEqual(1, Pos('Socket Error #', ErrorMsg), 'ErrorMsg must carry the socket error of the failed connect. Got: ' + ErrorMsg);
   Assert.AreEqual(' (-1)', Copy(ErrorMsg, Length(ErrorMsg) - 4, 5), 'No HTTP response arrived, so the response code in ErrorMsg is -1. Got: ' + ErrorMsg);
   Assert.IsFalse(FileExists(TempFile), 'DownloadThread saves the file only after a successful Get');
+end;
+
+
+{ Downloads from a local server (TAnswerServer) }
+CONST
+  OldContent = 'content of the older file';
+  NewContent = 'content of the new file 0123456789';
+
+  { Announces 1000 bytes, sends 7, then the server closes the connection }
+  IncompleteAnswer = 'HTTP/1.1 200 OK'#13#10'Content-Type: application/octet-stream'#13#10'Content-Length: 1000'#13#10'Connection: close'#13#10#13#10'partial';
+
+  { Redirects to itself, for ever }
+  RedirectAnswer = 'HTTP/1.1 302 Found'#13#10'Location: /file.bin'#13#10'Content-Length: 0'#13#10'Connection: close'#13#10#13#10;
+
+
+{ A complete answer with NewContent as the body }
+function goodAnswer: string;
+begin
+  Result:= 'HTTP/1.1 200 OK'#13#10'Content-Type: application/octet-stream'#13#10'Content-Length: ' + IntToStr(Length(NewContent)) + #13#10'Connection: close'#13#10#13#10 + NewContent;
+end;
+
+
+function TTestDownloadIndy.countFiles: Integer;
+begin
+  Result:= Integer(Length(TDirectory.GetFiles(FTempDir)));
+end;
+
+
+{ No byte arrives, so FALSE is the easy part: the test is about the older file, which must not be emptied before the download succeeded }
+procedure TTestDownloadIndy.TestDownloadFile_InvalidURL_KeepsOldFile;
+var
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.bin');
+  TFile.WriteAllText(DestFile, OldContent);
+
+  Success:= DownloadFile(UnreachableURL, '', DestFile, ErrorMsg);
+
+  Assert.IsFalse(Success, 'Nothing listens at the URL');
+  Assert.AreEqual(OldContent, TFile.ReadAllText(DestFile), 'A failed download must not touch the older file');
+  Assert.AreEqual(1, countFiles, 'A failed download must leave no partial file');
+end;
+
+
+procedure TTestDownloadIndy.TestDownloadThread2_InvalidURL_KeepsOldFile;
+var
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.bin');
+  TFile.WriteAllText(DestFile, OldContent);
+
+  Success:= DownloadThread2(UnreachableURL, DestFile, ErrorMsg);
+
+  Assert.IsFalse(Success, 'Nothing listens at the URL');
+  Assert.AreEqual(OldContent, TFile.ReadAllText(DestFile), 'A failed download must not touch the older file');
+  Assert.AreEqual(1, countFiles, 'A failed download must leave no partial file');
+end;
+
+
+procedure TTestDownloadIndy.TestDownloadFile_ReplacesOldFile;
+var
+  Server: TAnswerServer;
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.txt');
+  TFile.WriteAllText(DestFile, OldContent);
+
+  Server:= TAnswerServer.Create(goodAnswer);
+  TRY
+    Success:= DownloadFile(Server.Url, '', DestFile, ErrorMsg);
+    Server.Stop;
+  FINALLY
+    FreeAndNil(Server);
+  END;
+
+  Assert.IsTrue(Success, 'The download must succeed. ErrorMsg: ' + ErrorMsg);
+  Assert.AreEqual('', ErrorMsg);
+  Assert.AreEqual(NewContent, TFile.ReadAllText(DestFile), 'The new file must replace the older one');
+  Assert.AreEqual(1, countFiles, 'The temporary file must be gone');
+end;
+
+
+{ An application may have only one TIdAntiFreeze. DownloadFile must work in an application that already has one on a form }
+procedure TTestDownloadIndy.TestDownloadFile_ExistingAntiFreeze;
+var
+  AntiFreeze: TIdAntiFreeze;
+  Server: TAnswerServer;
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.txt');
+  Server:= NIL;
+  AntiFreeze:= TIdAntiFreeze.Create(NIL);
+  TRY
+    Server:= TAnswerServer.Create(goodAnswer);
+    Success:= DownloadFile(Server.Url, '', DestFile, ErrorMsg);
+    Server.Stop;
+  FINALLY
+    FreeAndNil(Server);
+    FreeAndNil(AntiFreeze);
+  END;
+
+  Assert.IsTrue(Success, 'The download must succeed. ErrorMsg: ' + ErrorMsg);
+  Assert.AreEqual(NewContent, TFile.ReadAllText(DestFile));
+end;
+
+
+procedure TTestDownloadIndy.TestDownloadFile_IncompleteBody_KeepsOldFile;
+var
+  Server: TAnswerServer;
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.bin');
+  TFile.WriteAllText(DestFile, OldContent);
+
+  Server:= TAnswerServer.Create(IncompleteAnswer);
+  TRY
+    Success:= DownloadFile(Server.Url, '', DestFile, ErrorMsg);
+    Server.Stop;
+  FINALLY
+    FreeAndNil(Server);
+  END;
+
+  Assert.IsFalse(Success, 'Only 7 of 1000 bytes arrived');
+  Assert.AreEqual('Download incomplete: 7 of 1000 bytes received (200)', ErrorMsg);
+  Assert.AreEqual(OldContent, TFile.ReadAllText(DestFile), 'A failed download must not touch the older file');
+  Assert.AreEqual(1, countFiles, 'A failed download must leave no partial file');
+end;
+
+
+procedure TTestDownloadIndy.TestDownloadThread_IncompleteBody_KeepsOldFile;
+var
+  Server: TAnswerServer;
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.bin');
+  TFile.WriteAllText(DestFile, OldContent);
+
+  Server:= TAnswerServer.Create(IncompleteAnswer);
+  TRY
+    Success:= DownloadThread(Server.Url, DestFile, ErrorMsg);
+    Server.Stop;
+  FINALLY
+    FreeAndNil(Server);
+  END;
+
+  Assert.IsFalse(Success, 'Only 7 of 1000 bytes arrived');
+  Assert.AreEqual('Download incomplete: 7 of 1000 bytes received (200)', ErrorMsg);
+  Assert.AreEqual(OldContent, TFile.ReadAllText(DestFile), 'A failed download must not touch the older file');
+end;
+
+
+procedure TTestDownloadIndy.TestDownloadThread2_IncompleteBody_KeepsOldFile;
+var
+  Server: TAnswerServer;
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.bin');
+  TFile.WriteAllText(DestFile, OldContent);
+
+  Server:= TAnswerServer.Create(IncompleteAnswer);
+  TRY
+    Success:= DownloadThread2(Server.Url, DestFile, ErrorMsg);
+    Server.Stop;
+  FINALLY
+    FreeAndNil(Server);
+  END;
+
+  Assert.IsFalse(Success, 'Only 7 of 1000 bytes arrived');
+  Assert.AreEqual('Download incomplete: 7 of 1000 bytes received (200)', ErrorMsg);
+  Assert.AreEqual(OldContent, TFile.ReadAllText(DestFile), 'A failed download must not touch the older file');
+  Assert.AreEqual(1, countFiles, 'A failed download must leave no partial file');
+end;
+
+
+{ Indy gives up after RedirectMaximum redirects and returns from Get without an exception }
+procedure TTestDownloadIndy.TestDownloadFile_RedirectLoop_ReturnsFalse;
+var
+  Server: TAnswerServer;
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.bin');
+
+  Server:= TAnswerServer.Create(RedirectAnswer);
+  TRY
+    Success:= DownloadFile(Server.Url, '', DestFile, ErrorMsg);
+    Server.Stop;
+  FINALLY
+    FreeAndNil(Server);
+  END;
+
+  Assert.IsFalse(Success, 'The file never arrived');
+  Assert.AreEqual(' (302)', Copy(ErrorMsg, Length(ErrorMsg) - 5, 6), 'Got: ' + ErrorMsg);
+  Assert.AreEqual(0, countFiles, 'No file may be written');
+end;
+
+
+{ <DestFile>.part can be the unfinished download of another program }
+procedure TTestDownloadIndy.TestDownloadFile_KeepsPartFileOfUser;
+var
+  Server: TAnswerServer;
+  ErrorMsg, DestFile: string;
+  Success: Boolean;
+begin
+  DestFile:= GetTempFile('.bin');
+  TFile.WriteAllText(DestFile + '.part', OldContent);
+
+  Server:= TAnswerServer.Create(goodAnswer);
+  TRY
+    Success:= DownloadFile(Server.Url, '', DestFile, ErrorMsg);
+    Server.Stop;
+  FINALLY
+    FreeAndNil(Server);
+  END;
+
+  Assert.IsTrue(Success, 'The download must succeed. ErrorMsg: ' + ErrorMsg);
+  Assert.AreEqual(NewContent, TFile.ReadAllText(DestFile));
+  Assert.IsTrue(FileExists(DestFile + '.part'), 'The .part file of the user must stay');
+  Assert.AreEqual(OldContent, TFile.ReadAllText(DestFile + '.part'), 'The .part file of the user must keep its content');
+end;
+
+
+{ The current folder changes while the download runs, as a file dialog can do.
+  The file must land in the folder that was current when DownloadFile was called. }
+procedure TTestDownloadIndy.TestDownloadFile_RelativePath_CurrentFolderChanges;
+var
+  Server: TAnswerServer;
+  ErrorMsg, StartFolder, OtherFolder: string;
+  Success: Boolean;
+begin
+  StartFolder:= GetCurrentDir;
+  OtherFolder:= TPath.Combine(FTempDir, 'Other');
+  Assert.IsTrue(CreateDir(OtherFolder), 'Precondition: the second folder exists');
+
+  Server:= TAnswerServer.Create(goodAnswer);
+  TRY
+    Server.BeforeAnswer:= procedure
+      begin
+        SetCurrentDir(OtherFolder);
+      end;
+    Assert.IsTrue(SetCurrentDir(FTempDir), 'Precondition: the current folder is the run folder');
+    Success:= DownloadFile(Server.Url, '', 'relative.bin', ErrorMsg);
+    Server.Stop;
+  FINALLY
+    SetCurrentDir(StartFolder);        { Before TearDown: Windows cannot delete the current folder }
+    FreeAndNil(Server);
+  END;
+
+  Assert.IsTrue(Success, 'The download must succeed. ErrorMsg: ' + ErrorMsg);
+  Assert.AreEqual(NewContent, TFile.ReadAllText(TPath.Combine(FTempDir, 'relative.bin')));
+  Assert.AreEqual(1, countFiles, 'The temporary file must be gone');
+end;
+
+
+{ DownloadFile promises FALSE and a text in ErrorMsg, not an exception }
+procedure TTestDownloadIndy.TestDownloadFile_MissingFolder_ReturnsFalse;
+var
+  ErrorMsg: string;
+  Success: Boolean;
+begin
+  Success:= DownloadFile(UnreachableURL, '', TPath.Combine(FTempDir, 'NoSuchFolder\file.bin'), ErrorMsg);
+
+  Assert.IsFalse(Success, 'The file cannot be created');
+  Assert.AreEqual(1, Pos('Failed to create file: ', ErrorMsg), 'Got: ' + ErrorMsg);
 end;
 
 

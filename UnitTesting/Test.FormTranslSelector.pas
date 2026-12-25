@@ -130,6 +130,19 @@ type
     [Test]
     procedure TestPopulateLanguageFiles_ClearsListBox;
 
+    [Test]
+    procedure TestPopulate_MissingFolder_EmptyListNoException;
+
+    { Layout Tests }
+    [Test]
+    [TestCase('Calibri 15' , 'Calibri,15')]
+    [TestCase('Roboto 15'  , 'Roboto,15')]
+    [TestCase('Segoe UI 12', 'Segoe UI,12')]
+    [TestCase('Segoe UI 15', 'Segoe UI,15')]
+    [TestCase('Tahoma 15'  , 'Tahoma,15')]
+    [TestCase('Verdana 15' , 'Verdana,15')]
+    procedure TestLayout_ButtonCaptionsFitAtMinimumWidth(CONST FontName: string; FontHeight: Integer);
+
     { Selection Tests }
     [Test]
     procedure TestApplyLanguage_AddsIniExtension;
@@ -139,17 +152,54 @@ implementation
 
 uses
   Winapi.Windows,
+  Vcl.Graphics,
   LightCore.AppData,
   LightCore.IO,
+  LightCore.LogRam,
   LightCore.TextFile,
   LightVcl.Visual.AppData,
   LightVcl.Common.Translate,
+  Test.RunFolder,
   FormTranslSelector;
 
 
 CONST
   TestLangA = 'ZzTestLangA';
   TestLangB = 'ZzTestLangB';
+  RunPrefix = 'TestFormTranslSelector';
+
+
+TYPE
+  { Opens the protected routine that lists the files of any folder }
+  TTranslSelectorProbe = class(TfrmTranslSelector)
+  public
+    function Populate(CONST Folder: string): Boolean;
+  end;
+
+  { Counts the pop-up requests of AppData.RamLog. Registered last, so it is the newest observer: the one PopUpWindow calls, and no real log window opens }
+  TSelectorPopUpCounter = class(TInterfacedObject, ILogObserver)
+  public
+    PopUps: Integer;
+    procedure Populate;
+    procedure PopUpWindow;
+  end;
+
+
+function TTranslSelectorProbe.Populate(CONST Folder: string): Boolean;
+begin
+  Result:= populateFrom(Folder);
+end;
+
+
+procedure TSelectorPopUpCounter.Populate;
+begin
+end;
+
+
+procedure TSelectorPopUpCounter.PopUpWindow;
+begin
+  Inc(PopUps);
+end;
 
 
 { Writes <Lang folder>\<LangName>.ini holding only the translator credits. An existing file is left alone. }
@@ -741,6 +791,94 @@ begin
     AppData.Translator.CurLanguage:= OldLanguage;
     AppData.Translator.Authors:= OldAuthors;
   END;
+end;
+
+
+{ A program that ships no language files has no Lang folder. The window must then open with an empty list.
+  The log line must not open the log window: FormActivate comes here each time the selector gets the focus. }
+procedure TTestFormTranslSelector.TestPopulate_MissingFolder_EmptyListNoException;
+var
+  Form: TTranslSelectorProbe;
+  Counter: TSelectorPopUpCounter;
+  CounterRef: ILogObserver;
+  OldShow, Found: Boolean;
+  Folder: string;
+begin
+  Form:= TTranslSelectorProbe.Create(NIL);
+  FTestForm:= Form;
+  Assert.IsTrue(Form.ListBox.Items.Count > 0, 'Precondition: the list holds the files of the Lang folder');
+
+  Folder:= NewRunFolder(RunPrefix);
+  TRY
+    Counter:= TSelectorPopUpCounter.Create;
+    CounterRef:= Counter;
+    OldShow:= AppData.ShowLogOnError;
+    AppData.RamLog.RegisterLogObserver(CounterRef);
+    TRY
+      AppData.ShowLogOnError:= TRUE;
+      Found:= Form.Populate(Folder + 'Missing\');
+    FINALLY
+      AppData.RamLog.UnregisterLogObserver(CounterRef);
+      AppData.ShowLogOnError:= OldShow;
+    END;
+  FINALLY
+    DeleteRunFolder(Folder, RunPrefix);
+  END;
+
+  Assert.IsFalse(Found, 'A missing folder holds no language file');
+  Assert.AreEqual(0, Form.ListBox.Items.Count, 'The old names must be gone from the list');
+  Assert.AreEqual(0, Counter.PopUps, 'The log window must stay closed');
+end;
+
+
+{ TAppData gives every window the font of the main form, so the captions must fit in more fonts than the one in the .dfm.
+  The window is made as narrow as it allows. It is never shown: the window handles exist, and that is all the layout needs.
+  A missing font is replaced by Windows, so every case still measures a real text. }
+procedure TTestFormTranslSelector.TestLayout_ButtonCaptionsFitAtMinimumWidth(CONST FontName: string; FontHeight: Integer);
+CONST
+  ButtonBorders = 6;   { Pixels at 100 %: a themed push button of 121 x 28 has a text area of 115 x 22 }
+var
+  Form: TfrmTranslSelector;
+  Bmp: TBitmap;
+
+  procedure checkCaption(Button: TButton);
+  begin
+    Bmp.Canvas.Font.Assign(Button.Font);
+    Assert.IsTrue(Bmp.Canvas.TextWidth(Button.Caption) + MulDiv(ButtonBorders, Form.CurrentPPI, 96) <= Button.Width,
+      Button.Name + ': the caption needs ' + IntToStr(Bmp.Canvas.TextWidth(Button.Caption)) + ' pixels, the button is ' + IntToStr(Button.Width) + ' wide');
+  end;
+
+begin
+  Form:= TfrmTranslSelector.Create(NIL);
+  FTestForm:= Form;
+  Form.btnTranslate.Visible:= TRUE;   { Hidden on the first run }
+  Form.btnRefresh.Visible:= TRUE;
+  Form.Font.Name:= FontName;
+  Form.Font.Height:= -MulDiv(FontHeight, Form.CurrentPPI, 96);
+
+  Form.btnTranslate.HandleNeeded;
+  Form.btnRefresh.HandleNeeded;
+  Form.btnApplyLang.HandleNeeded;
+  Form.Width:= 10;
+  Form.Realign;
+  Form.grpChoose.Realign;
+  Form.Panel2.Realign;
+
+  Assert.AreEqual(FontName, Form.btnTranslate.Font.Name, 'Precondition: the button uses the font of the window');
+
+  Bmp:= TBitmap.Create;
+  TRY
+    checkCaption(Form.btnTranslate);
+    checkCaption(Form.btnRefresh);
+    checkCaption(Form.btnApplyLang);
+  FINALLY
+    FreeAndNil(Bmp);
+  END;
+
+  Assert.IsTrue(Form.btnTranslate.Left >= 0, 'btnTranslate starts inside the panel');
+  Assert.IsTrue(Form.btnTranslate.BoundsRect.Right <= Form.btnRefresh.Left, 'btnTranslate must not overlap btnRefresh');
+  Assert.IsTrue(Form.btnRefresh.BoundsRect.Right <= Form.btnApplyLang.Left, 'btnRefresh must not overlap btnApplyLang');
+  Assert.IsTrue(Form.btnApplyLang.BoundsRect.Right <= Form.Panel2.ClientWidth, 'btnApplyLang ends inside the panel');
 end;
 
 

@@ -77,9 +77,15 @@ type
     [Test]
     procedure TestDriveFreeSpaceF;
 
+    [Test]
+    procedure TestDriveFreeSpaceF_NoDriveLetter;
+
     { Parameter Validation Tests }
     [Test]
     procedure TestSetCompressionAtr_EmptyFileName_ShouldRaise;
+
+    [Test]
+    procedure TestSetCompressionAtr_CompressesAndDecompresses;
   end;
 {$ENDIF}
 
@@ -330,6 +336,16 @@ begin
 end;
 
 
+{ Every one of these paths has no drive letter as its first character }
+procedure TTestVclCommonIO.TestDriveFreeSpaceF_NoDriveLetter;
+begin
+  Assert.IsTrue(DriveFreeSpaceF('\\?\C:\Windows\System32') > 0, 'A path in the long form');
+  if DirectoryExists('\\localhost\C$\Windows')      { needs an account that may use the administrative share }
+  then Assert.IsTrue(DriveFreeSpaceF('\\localhost\C$\Windows') > 0, 'A network path');
+  Assert.AreEqual(Int64(0), DriveFreeSpaceF('\\localhost\ZZ-NoSuchShare\Folder'), 'A share that does not exist');
+end;
+
+
 { Parameter Validation Tests }
 
 procedure TTestVclCommonIO.TestSetCompressionAtr_EmptyFileName_ShouldRaise;
@@ -340,6 +356,17 @@ begin
       SetCompressionAtr('');
     end,
     Exception);
+end;
+
+
+{ The temp folder must be on an NTFS volume, the only file system this test was written for }
+procedure TTestVclCommonIO.TestSetCompressionAtr_CompressesAndDecompresses;
+begin
+  SetCompressionAtr(FTestFile, 1);
+  Assert.IsTrue((Winapi.Windows.GetFileAttributes(PChar(FTestFile)) AND FILE_ATTRIBUTE_COMPRESSED) <> 0, 'Format 1 must compress the file');
+
+  SetCompressionAtr(FTestFile, 0);
+  Assert.IsTrue((Winapi.Windows.GetFileAttributes(PChar(FTestFile)) AND FILE_ATTRIBUTE_COMPRESSED) = 0, 'Format 0 must remove the compression');
 end;
 
 

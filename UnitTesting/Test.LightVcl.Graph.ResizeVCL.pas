@@ -113,6 +113,12 @@ type
 
     [Test]
     procedure TestCanvasStretch_Proportional_StretchDown;
+
+    [Test]
+    procedure TestCanvasStretch_Proportional_VeryWide_IsOnePixelHigh;
+
+    [Test]
+    procedure TestCanvasStretch_KeepsPixelFormat;
   end;
 
 implementation
@@ -535,6 +541,26 @@ begin
 
   Assert.AreEqual(50, FSourceBMP.Width, 'Width should be 50');
   Assert.AreEqual(25, FSourceBMP.Height, 'Height should be 25 (proportional)');
+end;
+
+
+procedure TTestResizeVCL.TestCanvasStretch_Proportional_VeryWide_IsOnePixelHigh;
+begin
+  FSourceBMP.SetSize(1000, 2);
+  CanvasStretch(FSourceBMP, 100);    { 0.2 pixels high }
+
+  Assert.AreEqual(100, FSourceBMP.Width, 'Width should be 100');
+  Assert.AreEqual(1, FSourceBMP.Height, 'Height must not round to 0');
+end;
+
+
+procedure TTestResizeVCL.TestCanvasStretch_KeepsPixelFormat;
+begin
+  FSourceBMP.PixelFormat:= pf24bit;
+  CanvasStretch(FSourceBMP, 40, 30);
+
+  Assert.IsTrue(FSourceBMP.PixelFormat = pf24bit, 'A 24 bit bitmap must stay 24 bit');
+  Assert.AreEqual(Integer(clRed), Integer(FSourceBMP.Canvas.Pixels[20, 15]), 'The picture must be kept');
 end;
 
 

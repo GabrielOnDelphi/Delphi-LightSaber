@@ -12,7 +12,8 @@ interface
 uses
   DUnitX.TestFramework,
   System.SysUtils,
-  LightVcl.Common.CpuMonitor;
+  LightVcl.Common.CpuMonitor,
+  FormPower;
 
 type
   [TestFixture]
@@ -53,6 +54,13 @@ type
     { Reset }
     [Test]
     procedure TestReset;
+
+    { Text of the battery label. No window is created: it is a class function }
+    [Test]
+    [TestCase('Unknown', '-1,No battery detected.')]
+    [TestCase('Full'   , '100,Battery left: 100%')]
+    [TestCase('Empty'  , '0,Battery left: 0%')]
+    procedure TestBatteryCaption(Percent: Integer; CONST Expected: string);
   end;
 
 implementation
@@ -144,7 +152,7 @@ end;
 procedure TTestPowerSettings.TestDefaultValues;
 begin
   Assert.AreEqual(TRUE, FSettings.CheckBatteries, 'Default CheckBatteries should be True');
-  Assert.AreEqual(TRUE, FSettings.NotifyPowerChange, 'Default NotifyPowerChange should be True');
+  Assert.AreEqual(FALSE, FSettings.NotifyPowerChange, 'Default NotifyPowerChange should be False');
   Assert.AreEqual(80, FSettings.HighCpuThreshold, 'Default HighCpuThreshold should be 80');
   Assert.AreEqual(0, FSettings.LastCpuUsage, 'Default LastCpuUsage should be 0');
 end;
@@ -161,6 +169,12 @@ begin
 
   Assert.AreEqual(80, FSettings.HighCpuThreshold, 'HighCpuThreshold should be 80 after Reset');
   Assert.AreEqual(TRUE, FSettings.CheckBatteries, 'CheckBatteries should be True after Reset');
+end;
+
+
+procedure TTestPowerSettings.TestBatteryCaption(Percent: Integer; CONST Expected: string);
+begin
+  Assert.AreEqual(Expected, Trim(TfrmPower.BatteryCaption(Percent)));
 end;
 
 

@@ -22,7 +22,9 @@ type
   TTestGraphBitmap = class
   private
     FBitmap: TBitmap;
+    FChangeCount: Integer;
     procedure FillBitmapWithColor(BMP: TBitmap; Color: TColor);
+    procedure CountChange(Sender: TObject);
   public
     [Setup]
     procedure Setup;
@@ -230,6 +232,21 @@ type
 
     [Test]
     procedure TestCenterBitmap_SourceLarger;
+
+    [Test]
+    procedure TestCenterBitmap_FiresOnChange;
+
+    [Test]
+    procedure TestCenterBitmap_EmptySourceChangesNothing;
+
+    [Test]
+    procedure TestPredictBitmapRamSize_FewBitsPerPixel;
+
+    [Test]
+    procedure TestPredictBitmapRamSize_Over4GB;
+
+    [Test]
+    procedure TestCreateBitmap_InvalidPixelFormatRaises;
 
     { Thread safety: no TBitmapCanvas DC may be left for the main thread's FreeMemoryContexts }
     [Test]
@@ -1486,6 +1503,81 @@ begin
   FINALLY
     FreeAndNil(Font);
   END;
+end;
+
+
+procedure TTestGraphBitmap.CountChange(Sender: TObject);
+begin
+  Inc(FChangeCount);
+end;
+
+
+{ A TImage repaints when its bitmap fires OnChange. The same-size path always did (Assign), the other path did not }
+procedure TTestGraphBitmap.TestCenterBitmap_FiresOnChange;
+VAR Source, Dest: TBitmap;
+begin
+  Source:= CreateBitmap(10, 10);
+  Dest  := CreateBitmap(30, 30);
+  TRY
+    FChangeCount:= 0;
+    Dest.OnChange:= CountChange;
+    CenterBitmap(Source, Dest);
+    Assert.IsTrue(FChangeCount > 0, 'CenterBitmap must fire Dest.OnChange');
+  FINALLY
+    FreeAndNil(Source);
+    FreeAndNil(Dest);
+  END;
+end;
+
+
+{ An empty bitmap has no GDI handle: the old code raised EOSError }
+procedure TTestGraphBitmap.TestCenterBitmap_EmptySourceChangesNothing;
+VAR Empty, Dest: TBitmap;
+begin
+  Empty:= TBitmap.Create;
+  Dest := CreateBitmap(30, 30);
+  TRY
+    FillScanLines24(Dest, 255, 0, 0);
+    CenterBitmap(Empty, Dest);
+    Assert.IsTrue(PixelIsRed24(Dest, 15, 15), 'Dest keeps its color');
+    CenterBitmap(Dest, Empty);
+    Assert.AreEqual(0, Empty.Width, 'CenterBitmap must not resize Dest');
+  FINALLY
+    FreeAndNil(Empty);
+    FreeAndNil(Dest);
+  END;
+end;
+
+
+procedure TTestGraphBitmap.TestPredictBitmapRamSize_FewBitsPerPixel;
+begin
+  FBitmap.PixelFormat:= pf1bit;
+  Assert.AreEqual(Cardinal(5000),  PredictBitmapRamSize(FBitmap, 200, 200), 'pf1bit: 200 * 200 / 8');
+  FBitmap.PixelFormat:= pf4bit;
+  Assert.AreEqual(Cardinal(20000), PredictBitmapRamSize(FBitmap, 200, 200), 'pf4bit: 200 * 200 / 2');
+  FBitmap.PixelFormat:= pf15bit;
+  Assert.AreEqual(Cardinal(80000), PredictBitmapRamSize(FBitmap, 200, 200), 'pf15bit: 200 * 200 * 2');
+end;
+
+
+{ 40000 * 40000 * 3 = 4800000000 does not fit in a Cardinal. The old answer was the low 32 bits: 505032704 (0.5 GB) }
+procedure TTestGraphBitmap.TestPredictBitmapRamSize_Over4GB;
+begin
+  FBitmap.PixelFormat:= pf24bit;
+  Assert.AreEqual(High(Cardinal), PredictBitmapRamSize(40000, 40000), 'pf24bit');
+  Assert.AreEqual(High(Cardinal), PredictBitmapRamSize(FBitmap, 40000, 40000), 'pf24bit, with a bitmap');
+end;
+
+
+{ The bitmap leaked here. FastMM shows it }
+procedure TTestGraphBitmap.TestCreateBitmap_InvalidPixelFormatRaises;
+begin
+  Assert.WillRaise(
+    procedure
+    begin
+      CreateBitmap(10, 10, pfCustom);
+    end,
+    EInvalidGraphic);
 end;
 
 

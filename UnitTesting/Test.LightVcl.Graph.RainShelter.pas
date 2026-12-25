@@ -29,6 +29,8 @@ type
     FTestBitmap: TBitmap;
     function CreateTestBitmap(Width, Height: Integer): TBitmap;
     function CreateTestMaskBitmap(Width, Height: Integer): TBitmap;
+    procedure writeOldFile(Version: Word; MapBytes: Integer; WithParams: Boolean= FALSE);
+    procedure writeLisaShelterFile(Version: Word);
   public
     [Setup]
     procedure Setup;
@@ -69,6 +71,31 @@ type
     [Test]
     procedure TestRainShelter_Clear_ResetsPixelMap;
 
+    { The old format: header 'Shelter', version 1 }
+    [Test]
+    procedure TestRainShelter_OldFormat_Loads;
+
+    [Test]
+    procedure TestRainShelter_OldFormat_KeepsItsParams;
+
+    [Test]
+    procedure TestRainShelter_OldFormat_SavesInTheCurrentFormat;
+
+    [Test]
+    procedure TestRainShelter_OldFormat_UnknownVersion_ReturnsFalse;
+
+    [Test]
+    procedure TestRainShelter_OldFormat_CutFile_Raises;
+
+    { The format between the old one and the current one: 'LiSa', then signature 'Shelter', version 1 or 3 }
+    [Test]
+    [TestCase('Version 1', '1')]
+    [TestCase('Version 3', '3')]
+    procedure TestRainShelter_LisaShelter_Loads(Version: Integer);
+
+    [Test]
+    procedure TestRainShelter_LisaShelter_UnknownVersion_ReturnsFalse;
+
     { TRainShelter.LoadBitmap Tests - this class method replaced the standalone LoadRainShelter routine when the unit was split }
     [Test]
     procedure TestLoadRainShelter_ValidFile;
@@ -81,6 +108,7 @@ type
 implementation
 
 uses
+  Vcl.Imaging.jpeg,
   LightVcl.Graph.RainShelter,
   LightCore.Graph.RainDropParams,
   LightCore.IO,              { RainDrop - the '.RainDrop' file extension constant, LightCore.IO.pas:138 }
@@ -377,6 +405,236 @@ begin
     FreeAndNil(Mask);
     FreeAndNil(Shelter);
     DeleteFileInFolder(InvalidFile, FTestDir);
+  END;
+end;
+
+
+{ THE OLD FORMAT }
+
+CONST
+  OldW = 30;
+  OldH = 20;
+
+{ Writes FTestFile byte for byte as the old program did: 'Shelter', version, width, height, 1024 bytes, size of the JPG, JPG,
+  marker $50505050, one byte per pixel, column by column (255 = water). Here column 3 is water from line 5 down.
+  WithParams = as the later builds wrote it: the length of 'Shelter' (Cardinal) comes first, and the 1024 bytes, all zero in the oldest files,
+  begin with Damping, TargetFPS, WaveAplitude, WaveTravelDist, DropInterval. }
+procedure TTestRainDrop.writeOldFile(Version: Word; MapBytes: Integer; WithParams: Boolean= FALSE);
+CONST
+  Signature: AnsiString = 'Shelter';
+  OldParams: array[0..4] of Integer = (33, 40, 3, 70, 220);
+VAR
+  Stream: TFileStream;
+  Jpg: TJPEGImage;
+  JpgStream: TMemoryStream;
+  Zeros, Map: TBytes;
+  y: Integer;
+begin
+  SetLength(Zeros, 1024);
+  if WithParams
+  then Move(OldParams[0], Zeros[0], SizeOf(OldParams));
+  SetLength(Map, OldW* OldH);
+  for y:= 5 to OldH- 1 do
+    Map[3* OldH+ y]:= 255;
+
+  FreeAndNil(FTestBitmap);
+  FTestBitmap:= CreateTestBitmap(OldW, OldH);
+  JpgStream:= NIL;
+  Stream:= NIL;
+  Jpg:= TJPEGImage.Create;
+  TRY
+    JpgStream:= TMemoryStream.Create;
+    Jpg.Assign(FTestBitmap);
+    Jpg.SaveToStream(JpgStream);
+
+    Stream:= TFileStream.Create(FTestFile, fmCreate);
+    if WithParams
+    then Stream.WriteData(Cardinal(7));
+    Stream.WriteBuffer(Signature[1], 7);
+    Stream.WriteData(Version);
+    Stream.WriteData(Cardinal(OldW));
+    Stream.WriteData(Cardinal(OldH));
+    Stream.WriteBuffer(Zeros[0], Length(Zeros));
+    Stream.WriteData(Integer(JpgStream.Size));
+    Stream.CopyFrom(JpgStream, 0);
+    Stream.WriteData(Cardinal($50505050));
+    Stream.WriteBuffer(Map[0], MapBytes);
+  FINALLY
+    FreeAndNil(Stream);
+    FreeAndNil(JpgStream);
+    FreeAndNil(Jpg);
+  END;
+end;
+
+
+procedure TTestRainDrop.TestRainShelter_OldFormat_Loads;
+VAR
+  Shelter: TRainShelter;
+  x, y: Integer;
+begin
+  writeOldFile(1, OldW* OldH);
+  Shelter:= TRainShelter.Create;
+  TRY
+    Shelter.Params.Reset;
+    Shelter.Params.TargetFPS:= 60;       { Left from another file: must not survive the load }
+    Assert.IsTrue(Shelter.LoadFromFile(FTestFile), 'The old file must load');
+    Assert.AreEqual(OldW, Shelter.OrigImage.Width);
+    Assert.AreEqual(OldH, Shelter.OrigImage.Height);
+    Assert.AreEqual(24, Shelter.Params.TargetFPS, 'This old file holds no parameters: the defaults count');
+    for x:= 0 to OldW- 1 do
+      for y:= 0 to OldH- 1 do
+        Assert.AreEqual((x = 3) AND (y >= 5), Shelter.PixelMap[x, y], 'PixelMap '+ IntToStr(x)+ ','+ IntToStr(y));
+  FINALLY
+    FreeAndNil(Shelter);
+  END;
+end;
+
+
+procedure TTestRainDrop.TestRainShelter_OldFormat_KeepsItsParams;
+VAR Shelter: TRainShelter;
+begin
+  writeOldFile(1, OldW* OldH, TRUE);
+  Shelter:= TRainShelter.Create;
+  TRY
+    Assert.IsTrue(Shelter.LoadFromFile(FTestFile), 'The old file must load');
+    Assert.AreEqual(33 , Integer(Shelter.Params.Damping), 'Damping');
+    Assert.AreEqual(40 , Shelter.Params.TargetFPS, 'TargetFPS');
+    Assert.AreEqual(3  , Shelter.Params.WaveAplitude, 'WaveAplitude');
+    Assert.AreEqual(70 , Shelter.Params.WaveTravelDist, 'WaveTravelDist');
+    Assert.AreEqual(220, Shelter.Params.DropInterval, 'DropInterval');
+    Assert.AreEqual(100, Shelter.Params.MouseDropInterv, 'Not in the old file: the default');
+    Assert.IsTrue(Shelter.PixelMap[3, 5], 'The map must still be in place');
+  FINALLY
+    FreeAndNil(Shelter);
+  END;
+end;
+
+
+procedure TTestRainDrop.TestRainShelter_OldFormat_SavesInTheCurrentFormat;
+VAR
+  Shelter: TRainShelter;
+  Mask: TBitmap;
+  Bytes: TBytes;
+begin
+  writeOldFile(1, OldW* OldH);
+  Mask:= NIL;
+  Shelter:= TRainShelter.Create;
+  TRY
+    Assert.IsTrue(Shelter.LoadFromFile(FTestFile), 'Precondition: the old file loads');
+    Mask:= CreateTestMaskBitmap(OldW, OldH);
+    Shelter.Save(Mask);
+
+    Bytes:= TFile.ReadAllBytes(FTestFile);
+    Assert.AreEqual('LiSa', TEncoding.ANSI.GetString(Bytes, 0, 4), 'Saving uses the current format');
+    Assert.IsTrue(Shelter.LoadFromFile(FTestFile), 'The saved file must load');
+    Assert.IsTrue(Shelter.PixelMap[0, 10], 'The map of the new mask');
+    Assert.IsFalse(Shelter.PixelMap[3, 6], 'The map of the old file must be gone');
+  FINALLY
+    FreeAndNil(Mask);
+    FreeAndNil(Shelter);
+  END;
+end;
+
+
+procedure TTestRainDrop.TestRainShelter_OldFormat_UnknownVersion_ReturnsFalse;
+VAR Shelter: TRainShelter;
+begin
+  writeOldFile(2, OldW* OldH);
+  Shelter:= TRainShelter.Create;
+  TRY
+    Assert.IsFalse(Shelter.LoadFromFile(FTestFile));
+    Assert.IsTrue(Shelter.OrigImage = NIL, 'No picture from a file it cannot read');
+  FINALLY
+    FreeAndNil(Shelter);
+  END;
+end;
+
+
+{ The same as a cut file in the current format }
+procedure TTestRainDrop.TestRainShelter_OldFormat_CutFile_Raises;
+VAR Shelter: TRainShelter;
+begin
+  writeOldFile(1, OldW* OldH- 10);
+  Shelter:= TRainShelter.Create;
+  TRY
+    Assert.WillRaise(procedure begin Shelter.LoadFromFile(FTestFile); end, EReadError);
+  FINALLY
+    FreeAndNil(Shelter);
+  END;
+end;
+
+
+{ Writes FTestFile byte for byte as TRainShelter.SaveToFile did when its signature was 'Shelter' and the stream header already began with 'LiSa'
+  (LightVcl.Graph.Loader.RainDrop.pas in the git commits 9933f982, version 1, and 1f642f18, version 3).
+  The end of the file (size of the JPG, JPG, marker, map) is the same as in the oldest format, so it is taken from writeOldFile. }
+procedure TTestRainDrop.writeLisaShelterFile(Version: Word);
+CONST
+  Magic    : AnsiString = 'LiSa';
+  Signature: AnsiString = 'Shelter';
+  Padding  : AnsiString = '<##LightSaber - Pattern of exactly 64 bytes for safety check.##>';
+  OldParams: array[0..4] of Integer = (33, 40, 3, 70, 220);
+  TailStart= 7+ 2+ 4+ 4+ 1024;       { 'Shelter', version, width, height, 1024 bytes }
+VAR
+  Stream: TFileStream;
+  Bytes: TBytes;
+begin
+  writeOldFile(1, OldW* OldH);
+  Bytes:= TFile.ReadAllBytes(FTestFile);
+
+  Stream:= TFileStream.Create(FTestFile, fmCreate);
+  TRY
+    Stream.WriteBuffer(Magic[1], 4);
+    Stream.WriteData(Cardinal(7));
+    Stream.WriteBuffer(Signature[1], 7);
+    Stream.WriteData(Version);
+    Stream.WriteData(Cardinal(OldW));
+    Stream.WriteData(Cardinal(OldH));
+    Stream.WriteBuffer(OldParams[0], SizeOf(OldParams));
+    Stream.WriteBuffer(Padding[1], 64);        { The end of the parameters }
+    Stream.WriteBuffer(Padding[1], 64);        { The end of the header }
+    Stream.WriteBuffer(Bytes[TailStart], Length(Bytes)- TailStart);
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+end;
+
+
+procedure TTestRainDrop.TestRainShelter_LisaShelter_Loads(Version: Integer);
+VAR
+  Shelter: TRainShelter;
+  x, y: Integer;
+begin
+  writeLisaShelterFile(Version);
+  Shelter:= TRainShelter.Create;
+  TRY
+    Assert.IsTrue(Shelter.LoadFromFile(FTestFile), 'The file must load');
+    Assert.AreEqual(OldW, Shelter.OrigImage.Width);
+    Assert.AreEqual(OldH, Shelter.OrigImage.Height);
+    Assert.AreEqual(33 , Integer(Shelter.Params.Damping), 'Damping');
+    Assert.AreEqual(40 , Shelter.Params.TargetFPS, 'TargetFPS');
+    Assert.AreEqual(3  , Shelter.Params.WaveAplitude, 'WaveAplitude');
+    Assert.AreEqual(70 , Shelter.Params.WaveTravelDist, 'WaveTravelDist');
+    Assert.AreEqual(220, Shelter.Params.DropInterval, 'DropInterval');
+    Assert.AreEqual(100, Shelter.Params.MouseDropInterv, 'Not in this file: the default');
+    for x:= 0 to OldW- 1 do
+      for y:= 0 to OldH- 1 do
+        Assert.AreEqual((x = 3) AND (y >= 5), Shelter.PixelMap[x, y], 'PixelMap '+ IntToStr(x)+ ','+ IntToStr(y));
+  FINALLY
+    FreeAndNil(Shelter);
+  END;
+end;
+
+
+procedure TTestRainDrop.TestRainShelter_LisaShelter_UnknownVersion_ReturnsFalse;
+VAR Shelter: TRainShelter;
+begin
+  writeLisaShelterFile(2);
+  Shelter:= TRainShelter.Create;
+  TRY
+    Assert.IsFalse(Shelter.LoadFromFile(FTestFile));
+    Assert.IsTrue(Shelter.OrigImage = NIL, 'No picture from a file it cannot read');
+  FINALLY
+    FreeAndNil(Shelter);
   END;
 end;
 

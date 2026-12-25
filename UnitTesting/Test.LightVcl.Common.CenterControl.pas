@@ -11,6 +11,7 @@ interface
 
 uses
   DUnitX.TestFramework,
+  Winapi.Windows,
   System.SysUtils,
   System.Types,
   System.Math,
@@ -27,6 +28,14 @@ type
   public
     MinW, MinH: Integer;
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
+  end;
+
+  { A form that is outside the desktop when it is shown, and calls CorrectFormPositionDesktop from OnShow }
+  TCorrectInShowForm = class(TForm)
+  public
+    LeftInShow, TopInShow: Integer;   { Where the form was after the correction }
+  protected
+    procedure DoShow; override;
   end;
 
   [TestFixture]
@@ -68,6 +77,15 @@ type
 
     [Test]
     procedure TestCorrectFormPositionDesktop_TallerThanDesktop_TopAtDesktopTop;
+
+    [Test]
+    procedure TestCorrectFormPositionDesktop_Maximized_NotMoved;
+
+    [Test]
+    procedure TestCorrectFormPositionDesktop_HiddenMaximized_Corrected;
+
+    [Test]
+    procedure TestCorrectFormPositionDesktop_MaximizedInOnShow_Corrected;
 
     { CenterForm Tests }
     [Test]
@@ -191,6 +209,12 @@ type
 
     [Test]
     procedure TestCorrectMDIFormPosition_NilRaisesException;
+
+    [Test]
+    procedure TestCorrectMDIFormPosition_StaysAboveTheStatusPanel;
+
+    [Test]
+    procedure TestCorrectMDIFormPosition_MaximizedChild_NotMoved;
   end;
 
 implementation
@@ -204,6 +228,29 @@ uses
 procedure TUnshrinkableForm.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
 begin
   inherited SetBounds(ALeft, ATop, Max(AWidth, MinW), Max(AHeight, MinH));
+end;
+
+
+{ TCorrectInShowForm }
+
+procedure TCorrectInShowForm.DoShow;
+begin
+  inherited DoShow;
+  SetBounds(Screen.DesktopLeft - 5000, Screen.DesktopTop - 5000, 400, 300);
+  CorrectFormPositionDesktop(Self);
+  LeftInShow:= Left;
+  TopInShow := Top;
+end;
+
+
+{ Gives Form a message-only window (a child of HWND_MESSAGE). Windows never draws such a window, also not when it is visible or maximized.
+  So a test can really show and maximize the form, and nothing appears on screen. }
+procedure MakeMessageOnly(Form: TForm);
+begin
+  Form.Position:= poDesigned;
+  Form.ParentWindow:= HWND_MESSAGE;
+  Form.HandleNeeded;
+  Assert.IsFalse(IsWindowVisible(Form.Handle), 'Precondition: the window is not on screen');
 end;
 
 
@@ -364,6 +411,68 @@ begin
 end;
 
 
+{ Windows itself places a maximized window partly outside the monitor (8 pixels on each side), so the routine must leave it where it is.
+  The test moves the form much farther out, so that the check does not depend on the monitors of the PC. }
+procedure TTestCenterControl.TestCorrectFormPositionDesktop_Maximized_NotMoved;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  MakeMessageOnly(FTestForm);
+  FTestForm.Visible:= TRUE;
+  FTestForm.WindowState:= wsMaximized;
+  Assert.IsTrue(IsZoomed(FTestForm.Handle), 'Precondition: the window is maximized');
+  FTestForm.SetBounds(Screen.DesktopLeft - 5000, Screen.DesktopTop - 5000, 400, 300);
+
+  CorrectFormPositionDesktop(FTestForm);
+
+  Assert.AreEqual(Screen.DesktopLeft - 5000, FTestForm.Left, 'A maximized form must not be moved (Left)');
+  Assert.AreEqual(Screen.DesktopTop  - 5000, FTestForm.Top,  'A maximized form must not be moved (Top)');
+
+  { The same form, restored: now it must come back }
+  FTestForm.WindowState:= wsNormal;
+  Assert.IsFalse(IsZoomed(FTestForm.Handle), 'Precondition: the window is restored');
+  FTestForm.SetBounds(Screen.DesktopLeft - 5000, Screen.DesktopTop - 5000, 400, 300);
+
+  CorrectFormPositionDesktop(FTestForm);
+
+  Assert.AreEqual(Screen.DesktopLeft, FTestForm.Left, 'A restored form goes to the left edge of the desktop');
+  Assert.AreEqual(Screen.DesktopTop,  FTestForm.Top,  'A restored form goes to the top edge of the desktop');
+end;
+
+
+{ The case of LoadForm: the INI file sets the normal bounds and wsMaximized, and the form is not shown yet }
+procedure TTestCenterControl.TestCorrectFormPositionDesktop_HiddenMaximized_Corrected;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FTestForm.Position:= poDesigned;
+  FTestForm.HandleNeeded;
+  FTestForm.SetBounds(Screen.DesktopLeft - 5000, Screen.DesktopTop - 5000, 400, 300);
+  FTestForm.WindowState:= wsMaximized;
+
+  CorrectFormPositionDesktop(FTestForm);
+
+  Assert.AreEqual(Screen.DesktopLeft, FTestForm.Left, 'The normal bounds of a hidden form must be corrected (Left)');
+  Assert.AreEqual(Screen.DesktopTop,  FTestForm.Top,  'The normal bounds of a hidden form must be corrected (Top)');
+end;
+
+
+{ In OnShow the form is already Showing and wsMaximized, but Windows has not maximized the window yet }
+procedure TTestCenterControl.TestCorrectFormPositionDesktop_MaximizedInOnShow_Corrected;
+var
+  Form: TCorrectInShowForm;
+begin
+  Form:= TCorrectInShowForm.CreateNew(NIL);
+  FTestForm:= Form;   { TearDown frees it }
+  MakeMessageOnly(Form);
+  Form.WindowState:= wsMaximized;
+
+  Form.Visible:= TRUE;
+
+  Assert.IsTrue(Form.Showing, 'Precondition: the form was shown');
+  Assert.AreEqual(Screen.DesktopLeft, Form.LeftInShow, 'The normal bounds must be corrected in OnShow (Left)');
+  Assert.AreEqual(Screen.DesktopTop,  Form.TopInShow,  'The normal bounds must be corrected in OnShow (Top)');
+end;
+
+
 { CenterForm Tests }
 
 procedure TTestCenterControl.TestCenterForm_CentersOnPrimaryMonitor;
@@ -386,9 +495,8 @@ begin
 end;
 
 
+{ The middle of the parent window, title bar and borders included: 100 + (800 - 400)/2 and 100 + (600 - 300)/2 }
 procedure TTestCenterControl.TestCenterForm_WithParent_CentersInParent;
-var
-  ExpectedLeft, ExpectedTop: Integer;
 begin
   FTestForm:= TForm.CreateNew(NIL);
   FTestForm.Left:= 100;
@@ -402,11 +510,8 @@ begin
 
   CenterForm(FChildForm, FTestForm);
 
-  ExpectedLeft:= FTestForm.Left + ((FTestForm.ClientWidth - FChildForm.Width) div 2);
-  ExpectedTop:= FTestForm.Top + ((FTestForm.ClientHeight - FChildForm.Height) div 2);
-
-  Assert.AreEqual(ExpectedLeft, FChildForm.Left, 'Child should be centered horizontally in parent');
-  Assert.AreEqual(ExpectedTop, FChildForm.Top, 'Child should be centered vertically in parent');
+  Assert.AreEqual(300, FChildForm.Left, 'Child should be centered horizontally in parent');
+  Assert.AreEqual(250, FChildForm.Top, 'Child should be centered vertically in parent');
 end;
 
 
@@ -1066,6 +1171,60 @@ begin
       CorrectMDIFormPosition(NIL);
     end,
     Exception);
+end;
+
+
+{ An MDI child without a window. fsMDIChild sets Visible to TRUE, and a real MDI child needs Application.MainForm.
+  With csReadingState the VCL creates no window for a visible form (TWinControl.UpdateShowing). The bounds are then plain fields. }
+function NewWindowlessMdiChild: TForm;
+begin
+  Result:= TForm.CreateNew(NIL);
+  Result.ControlState:= Result.ControlState + [csReadingState];
+  Result.FormStyle:= fsMDIChild;
+end;
+
+
+procedure TTestCenterControl.TestCorrectMDIFormPosition_StaysAboveTheStatusPanel;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FTestForm.FormStyle:= fsMDIForm;
+  FTestForm.SetBounds(100, 100, 900, 700);
+  FTestForm.HandleNeeded;   { Creates the MDI client window. The form stays hidden }
+
+  FPanel:= TPanel.Create(FTestForm);
+  FPanel.Parent:= FTestForm;
+  FPanel.Height:= 100;
+  FPanel.Align:= alBottom;
+
+  FChildForm:= NewWindowlessMdiChild;
+  FChildForm.SetBounds(10, FTestForm.ClientHeight - 200, 300, 200);   { Fits in the client area of the form, but its lower half is behind the panel }
+  Assert.AreEqual(1, FTestForm.MDIChildCount, 'Precondition: the form has one MDI child');
+
+  CorrectMDIFormPosition(FTestForm);
+
+  Assert.IsTrue(FChildForm.Top + FChildForm.Height <= FTestForm.ClientHeight - FPanel.Height, 'The child must end above the panel. Top: '+ IntToStr(FChildForm.Top));
+  Assert.AreEqual(200, FChildForm.Height, 'A child that fits keeps its height');
+  Assert.AreEqual(10,  FChildForm.Left,   'Left was inside the MDI client window and must not change');
+end;
+
+
+procedure TTestCenterControl.TestCorrectMDIFormPosition_MaximizedChild_NotMoved;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FTestForm.FormStyle:= fsMDIForm;
+  FTestForm.SetBounds(100, 100, 900, 700);
+  FTestForm.HandleNeeded;
+
+  FChildForm:= NewWindowlessMdiChild;
+  FChildForm.WindowState:= wsMaximized;
+  FChildForm.SetBounds(-8, -31, 916, 740);
+
+  CorrectMDIFormPosition(FTestForm);
+
+  Assert.AreEqual(-8,  FChildForm.Left,   'Left of a maximized child must not change');
+  Assert.AreEqual(-31, FChildForm.Top,    'Top of a maximized child must not change');
+  Assert.AreEqual(916, FChildForm.Width,  'Width of a maximized child must not change');
+  Assert.AreEqual(740, FChildForm.Height, 'Height of a maximized child must not change');
 end;
 
 

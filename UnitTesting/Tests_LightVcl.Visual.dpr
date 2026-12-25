@@ -43,6 +43,7 @@ uses
   { Test units }
   Test.LightVcl.Visual.AppData in 'Test.LightVcl.Visual.AppData.pas',
   Test.LightVcl.Visual.AppDataForm in 'Test.LightVcl.Visual.AppDataForm.pas',
+  Test.LightVcl.Visual.LogForm in 'Test.LightVcl.Visual.LogForm.pas',
   Test.LightVcl.Visual.ActivityIndicator in 'Test.LightVcl.Visual.ActivityIndicator.pas',
   LightVcl.Visual.CalendarCanvas in '..\FrameVCL\LightVcl.Visual.CalendarCanvas.pas',
   Test.LightVcl.Visual.CalendarCanvas in 'Test.LightVcl.Visual.CalendarCanvas.pas',
@@ -51,6 +52,7 @@ uses
   LightVcl.Visual.RadioButton in '..\FrameVCL\LightVcl.Visual.RadioButton.pas',
   Test.LightVcl.Visual.RadioButton in 'Test.LightVcl.Visual.RadioButton.pas',
   LightVcl.Visual.Edit in '..\FrameVCL\LightVcl.Visual.Edit.pas',
+  LightVcl.Visual.LabelEdit in '..\FrameVCL\LightVcl.Visual.LabelEdit.pas',
   Test.LightVcl.Visual.Edit in 'Test.LightVcl.Visual.Edit.pas',
   LightVcl.Visual.ListBox in '..\FrameVCL\LightVcl.Visual.ListBox.pas',
   Test.LightVcl.Visual.ListBox in 'Test.LightVcl.Visual.ListBox.pas',
@@ -89,7 +91,9 @@ uses
   LightVcl.Visual.StringGrid in '..\FrameVCL\LightVcl.Visual.StringGrid.pas',
   Test.LightVcl.Visual.StringGrid in 'Test.LightVcl.Visual.StringGrid.pas',
   LightVcl.Visual.TrackBar in '..\FrameVCL\LightVcl.Visual.TrackBar.pas',
-  Test.LightVcl.Visual.TrackBar in 'Test.LightVcl.Visual.TrackBar.pas';
+  Test.LightVcl.Visual.TrackBar in 'Test.LightVcl.Visual.TrackBar.pas',
+  LightVcl.Visual.Splitter in '..\FrameVCL\LightVcl.Visual.Splitter.pas',
+  Test.LightVcl.Visual.Splitter in 'Test.LightVcl.Visual.Splitter.pas';
 
 {$R *.res}   { The version resource that MSBuild builds from VerInfo_* in the .dproj; Test.LightVcl.Visual.AppData reads it }
 

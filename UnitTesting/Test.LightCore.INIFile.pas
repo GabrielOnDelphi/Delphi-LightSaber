@@ -67,6 +67,20 @@ type
     [Test]
     procedure TestWriteReadDouble_Negative;
 
+    { The decimal separator of the PC is not the one in the file }
+    [Test]
+    [TestCase('Comma to point', ',|.', '|')]
+    [TestCase('Point to comma', '.|,', '|')]
+    procedure TestReadDouble_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+
+    [Test]
+    [TestCase('Comma to point', ',|.', '|')]
+    [TestCase('Point to comma', '.|,', '|')]
+    procedure TestReadFloat_WithSection_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+
+    [Test]
+    procedure TestReadDouble_NotANumber_ReturnsDefault;
+
     { Date Tests }
     [Test]
     procedure TestWriteReadDate;
@@ -110,6 +124,11 @@ type
 
     [Test]
     procedure TestReadDate_Default;
+
+    [Test]
+    [TestCase('Comma to point', ',|.', '|')]
+    [TestCase('Point to comma', '.|,', '|')]
+    procedure TestReadDate_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
   end;
 
   { TIniFileEx.WriteString skips a value that the file already holds.
@@ -260,6 +279,59 @@ begin
   Assert.AreEqual(-123.456, FIniFile.Read('NegFloat', 0.0), 0.001);
 end;
 
+procedure TTestIniFileEx.TestReadDouble_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+var
+  OldSeparator: Char;
+  Value, Tiny: Double;
+begin
+  OldSeparator:= FormatSettings.DecimalSeparator;
+  try
+    FormatSettings.DecimalSeparator:= SavedWith[1];
+    FIniFile.Write('Value', -1234.5);
+    FIniFile.Write('Tiny', 1.5E-10);     { Written with an exponent }
+
+    FormatSettings.DecimalSeparator:= ReadWith[1];
+    Value:= FIniFile.Read('Value', 7.0);
+    Tiny := FIniFile.Read('Tiny' , 7.0);
+  finally
+    FormatSettings.DecimalSeparator:= OldSeparator;
+  end;
+
+  Assert.AreEqual(-1234.5, Value, 0.0001);
+  Assert.AreEqual(1.5E-10, Tiny, 1E-12);
+end;
+
+{ The forms of the VCL and FMX INI classes call ReadFloat with a section }
+procedure TTestIniFileEx.TestReadFloat_WithSection_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+var
+  OldSeparator: Char;
+  Value: Double;
+begin
+  OldSeparator:= FormatSettings.DecimalSeparator;
+  try
+    FormatSettings.DecimalSeparator:= SavedWith[1];
+    FIniFile.WriteFloat('OtherSection', 'Value', 0.25);
+
+    FormatSettings.DecimalSeparator:= ReadWith[1];
+    Value:= FIniFile.ReadFloat('OtherSection', 'Value', 7.0);
+  finally
+    FormatSettings.DecimalSeparator:= OldSeparator;
+  end;
+
+  Assert.AreEqual(0.25, Value, 0.0001);
+end;
+
+procedure TTestIniFileEx.TestReadDouble_NotANumber_ReturnsDefault;
+begin
+  FIniFile.Write('Text' , 'abc');
+  FIniFile.Write('Mixed', '1.234,5');
+  FIniFile.Write('Empty', '');
+  Assert.AreEqual(7.0, FIniFile.Read('Text'   , 7.0), 0.0001, 'Text');
+  Assert.AreEqual(7.0, FIniFile.Read('Mixed'  , 7.0), 0.0001, 'Two separators');
+  Assert.AreEqual(7.0, FIniFile.Read('Empty'  , 7.0), 0.0001, 'Empty value');
+  Assert.AreEqual(7.0, FIniFile.Read('Missing', 7.0), 0.0001, 'Missing key');
+end;
+
 
 { Date Tests }
 
@@ -391,6 +463,26 @@ begin
   Assert.AreEqual(DefaultDate, FIniFile.ReadDate('NoSection', 'NoKey', DefaultDate), 0.0001);
 end;
 
+procedure TTestIniFileDt.TestReadDate_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+var
+  OldSeparator: Char;
+  TestDate, Value: TDateTime;
+begin
+  TestDate:= EncodeDate(2024, 12, 25) + EncodeTime(10, 30, 0, 0);
+  OldSeparator:= FormatSettings.DecimalSeparator;
+  try
+    FormatSettings.DecimalSeparator:= SavedWith[1];
+    FIniFile.WriteDate('Section1', 'DateKey', TestDate);
+
+    FormatSettings.DecimalSeparator:= ReadWith[1];
+    Value:= FIniFile.ReadDate('Section1', 'DateKey', 0);
+  finally
+    FormatSettings.DecimalSeparator:= OldSeparator;
+  end;
+
+  Assert.AreEqual(TestDate, Value, 0.0001);
+end;
+
 
 
 
@@ -511,7 +603,7 @@ end;
 procedure TTestIniFileExSkipUnchanged.ReadStringOverload_LongValue_NotCut;
 begin
   FIniFile.WriteString('TestSection', 'Long', StringOfChar('x', 5000));
-  Assert.AreEqual(5000, Length(FIniFile.Read('Long', '')), 'Read(Ident, string) must return values longer than 2047 characters whole');
+  Assert.AreEqual(5000, Integer(Length(FIniFile.Read('Long', ''))), 'Read(Ident, string) must return values longer than 2047 characters whole');
 end;
 
 

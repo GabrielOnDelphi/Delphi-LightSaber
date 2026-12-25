@@ -122,7 +122,7 @@
         <DCC_N>false</DCC_N>
         <DCC_S>false</DCC_S>
         <SanitizedProjectName>Tests_LightVcl_Graphics</SanitizedProjectName>
-        <DCC_DcuOutput>$(Platform)_$(Config)</DCC_DcuOutput>
+        <DCC_DcuOutput>$(Platform)_$(Config)\Tests_LightVcl.Graphics</DCC_DcuOutput>
         <DCC_Namespace>Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;System;Xml;Data;Datasnap;Web;Soap;$(DCC_Namespace)</DCC_Namespace>
         <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
         <DCC_Define>TESTINSIGHT_;$(DCC_Define)</DCC_Define>
@@ -191,6 +191,7 @@
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.ResizeWinBlt.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.Loader.Resolution.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Loader.Resolution.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Graph.Loader.WBC.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Util.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.ResizeWinGDI.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.ResizeWinGDI.pas"/>
@@ -218,17 +219,23 @@
         <DCCReference Include="Test.LightVcl.Graph.Bitmap.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.BkgColor.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.BkgColor.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Graph.BkgColorEditor.pas"/>
+        <DCCReference Include="Test.LightVcl.Graph.BkgColorEditor.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Convert.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.Convert.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Gif.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.Gif.pas"/>
         <DCCReference Include="..\External\GifProperties.pas"/>
         <DCCReference Include="Test.GifProperties.pas"/>
+        <DCCReference Include="..\External\DirectoryWatch.pas"/>
+        <DCCReference Include="Test.DirectoryWatch.pas"/>
         <DCCReference Include="..\External\Exif\CCR.Exif.TiffUtils.pas"/>
         <DCCReference Include="Test.CCR.Exif.TiffUtils.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Resize.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.Resize.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.Util.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Graph.RainDropParamEditorForm.pas"/>
+        <DCCReference Include="Test.LightVcl.Graph.RainDropParamEditorForm.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.RainShelter.pas"/>
         <DCCReference Include="Test.LightVcl.Graph.RainShelter.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Graph.Loader.pas"/>

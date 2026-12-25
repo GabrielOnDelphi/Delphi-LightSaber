@@ -99,6 +99,28 @@ type
 
     [Test]
     procedure TestGetBorderDominantColor_AllBorders;
+
+    { FadeBorder Tests }
+    [Test]
+    procedure TestFadeBorder_PictureTallerThanOutput_FillsSideBands;
+
+    [Test]
+    procedure TestFadeBorder_PictureTallerThanOutput_Fade;
+
+    [Test]
+    procedure TestFadeBorder_PictureLargerOnBothAxes_IsCentered;
+
+    [Test]
+    procedure TestFadeBorder_Rectangles_NoOutline;
+
+    [Test]
+    procedure TestFadeBorder_Triangles_TwoSides_NoBlackLine;
+
+    [Test]
+    procedure TestFadeBorder_PictureUnder12Pixels_IsDrawn;
+
+    [Test]
+    procedure TestFadeBorder_NegativeNeighborDist_IsTreatedAsZero;
   end;
 
 
@@ -579,6 +601,183 @@ begin
 
   DominantColor:= GetBorderDominantColor(FTestBitmap, btBottom, 8);
   Assert.AreEqual(Integer(clBlue), Integer(DominantColor), 'Bottom border should be blue');
+end;
+
+
+{ FadeBorder Tests }
+
+{ Counts the pixels of BMP that do not have exactly this color }
+function CountOtherPixels(BMP: TBitmap; Color: TColor): Integer;
+VAR X, Y: Integer;
+begin
+  Result:= 0;
+  for Y:= 0 to BMP.Height- 1 do
+    for X:= 0 to BMP.Width- 1 do
+      if BMP.Canvas.Pixels[X, Y] <> Color
+      then Inc(Result);
+end;
+
+
+function UserColorParams(Color: TColor; FillType: TFillType): RBkgColorParams;
+begin
+  Result.Reset;
+  Result.EffectShape:= esOneColor;
+  Result.EffectColor:= ecUserColor;
+  Result.Color      := Color;
+  Result.FillType   := FillType;
+end;
+
+
+{ A 1080x1920 picture on a 1920x1080 monitor, in small. OutBMP holds the previous wallpaper (red). }
+procedure TTestBkgColor.TestFadeBorder_PictureTallerThanOutput_FillsSideBands;
+VAR OutBMP: TBitmap;
+begin
+  FTestBitmap:= CreateSolidColorBitmap(20, 50, clBlue);
+  OutBMP:= CreateSolidColorBitmap(40, 30, clRed);
+  TRY
+    FadeBorder(FTestBitmap, OutBMP, UserColorParams(clLime, ftSolid), [btLeft, btRight]);
+
+    Assert.AreEqual(Integer(clLime), Integer(OutBMP.Canvas.Pixels[0,  0]),  'Left band, top');
+    Assert.AreEqual(Integer(clLime), Integer(OutBMP.Canvas.Pixels[9,  15]), 'Left band, beside the picture');
+    Assert.AreEqual(Integer(clLime), Integer(OutBMP.Canvas.Pixels[30, 15]), 'Right band, beside the picture');
+    Assert.AreEqual(Integer(clLime), Integer(OutBMP.Canvas.Pixels[39, 29]), 'Right band, bottom');
+    Assert.AreEqual(Integer(clBlue), Integer(OutBMP.Canvas.Pixels[10, 0]),  'Picture, top left');
+    Assert.AreEqual(Integer(clBlue), Integer(OutBMP.Canvas.Pixels[29, 29]), 'Picture, bottom right');
+  FINALLY
+    FreeAndNil(OutBMP);
+  END;
+end;
+
+
+procedure TTestBkgColor.TestFadeBorder_PictureTallerThanOutput_Fade;
+VAR OutBMP: TBitmap;
+begin
+  FTestBitmap:= CreateSolidColorBitmap(20, 50, clBlue);
+  OutBMP:= CreateSolidColorBitmap(40, 30, clRed);
+  TRY
+    FadeBorder(FTestBitmap, OutBMP, UserColorParams(clLime, ftFade), [btLeft, btRight]);
+
+    Assert.AreNotEqual(Integer(clRed), Integer(OutBMP.Canvas.Pixels[0,  15]), 'The left band still shows the previous wallpaper');
+    Assert.AreNotEqual(Integer(clRed), Integer(OutBMP.Canvas.Pixels[39, 15]), 'The right band still shows the previous wallpaper');
+    Assert.AreEqual(Integer(clBlue), Integer(OutBMP.Canvas.Pixels[20, 15]), 'Picture, center');
+  FINALLY
+    FreeAndNil(OutBMP);
+  END;
+end;
+
+
+procedure TTestBkgColor.TestFadeBorder_PictureLargerOnBothAxes_IsCentered;
+VAR OutBMP: TBitmap;
+begin
+  FTestBitmap:= CreateSolidColorBitmap(60, 50, clBlue);
+  FTestBitmap.Canvas.Pixels[10, 10]:= clYellow;     { (60-40)/2, (50-30)/2: the first visible pixel }
+  OutBMP:= CreateSolidColorBitmap(40, 30, clRed);
+  TRY
+    FadeBorder(FTestBitmap, OutBMP, UserColorParams(clLime, ftFade), [btTop, btBottom, btLeft, btRight]);
+
+    Assert.AreEqual(Integer(clYellow), Integer(OutBMP.Canvas.Pixels[0, 0]), 'The picture must be centered');
+    Assert.AreEqual(1, CountOtherPixels(OutBMP, clBlue), 'Only the marked pixel may differ from the picture color');
+  FINALLY
+    FreeAndNil(OutBMP);
+  END;
+end;
+
+
+{ The bands take the color of the picture, so the whole output must have one color }
+procedure TTestBkgColor.TestFadeBorder_Rectangles_NoOutline;
+VAR
+  OutBMP: TBitmap;
+  Params: RBkgColorParams;
+begin
+  Params.Reset;
+  Params.EffectShape:= esRectangles;
+  Params.EffectColor:= ecAutoDetBorder;
+  Params.FillType   := ftSolid;
+
+  FTestBitmap:= CreateSolidColorBitmap(20, 20, clYellow);
+  OutBMP:= CreateSolidColorBitmap(60, 40, clRed);
+  TRY
+    OutBMP.Canvas.Pen.Color:= clBlack;
+    FadeBorder(FTestBitmap, OutBMP, Params, [btTop, btBottom, btLeft, btRight]);
+    Assert.AreEqual(0, CountOtherPixels(OutBMP, clYellow), 'An outline was drawn around the colored halves');
+  FINALLY
+    FreeAndNil(OutBMP);
+  END;
+end;
+
+
+procedure TTestBkgColor.TestFadeBorder_Triangles_TwoSides_NoBlackLine;
+VAR
+  OutBMP: TBitmap;
+  Params: RBkgColorParams;
+begin
+  Params.Reset;
+  Params.EffectShape:= esTriangles;
+  Params.EffectColor:= ecAutoDetBorder;
+  Params.FillType   := ftSolid;
+
+  OutBMP:= CreateSolidColorBitmap(60, 40, clRed);
+  TRY
+    { Bands left and right }
+    FTestBitmap:= CreateSolidColorBitmap(20, 40, clYellow);
+    FadeBorder(FTestBitmap, OutBMP, Params, [btLeft, btRight]);
+    Assert.AreEqual(0, CountOtherPixels(OutBMP, clYellow), 'Bands left and right');
+
+    { Bands top and bottom }
+    FreeAndNil(FTestBitmap);
+    FTestBitmap:= CreateSolidColorBitmap(60, 20, clLime);
+    FadeBorder(FTestBitmap, OutBMP, Params, [btTop, btBottom]);
+    Assert.AreEqual(0, CountOtherPixels(OutBMP, clLime), 'Bands top and bottom');
+  FINALLY
+    FreeAndNil(OutBMP);
+  END;
+end;
+
+
+procedure TTestBkgColor.TestFadeBorder_PictureUnder12Pixels_IsDrawn;
+VAR OutBMP: TBitmap;
+begin
+  FTestBitmap:= CreateSolidColorBitmap(20, 8, clLime);
+  OutBMP:= CreateSolidColorBitmap(60, 40, clRed);
+  TRY
+    FadeBorder(FTestBitmap, OutBMP, UserColorParams(clBlue, ftFade), [btTop, btBottom, btLeft, btRight]);
+
+    Assert.AreEqual(Integer(clLime), Integer(OutBMP.Canvas.Pixels[30, 20]), 'The picture must be drawn');
+    Assert.AreEqual(20*8, CountOtherPixels(OutBMP, clBlue), 'All pixels outside of the picture must have the background color');
+  FINALLY
+    FreeAndNil(OutBMP);
+  END;
+end;
+
+
+procedure TTestBkgColor.TestFadeBorder_NegativeNeighborDist_IsTreatedAsZero;
+VAR
+  OutBMP, Expected: TBitmap;
+  Params: RBkgColorParams;
+  X, Y, Differences: Integer;
+begin
+  FTestBitmap:= CreateSolidColorBitmap(20, 20, clBlue);
+  Params:= UserColorParams(clLime, ftFade);
+  Expected:= NIL;
+  OutBMP:= CreateSolidColorBitmap(60, 40, clRed);
+  TRY
+    Expected:= CreateSolidColorBitmap(60, 40, clRed);
+    Params.NeighborDist:= 0;
+    FadeBorder(FTestBitmap, Expected, Params, [btTop, btBottom, btLeft, btRight]);
+
+    Params.NeighborDist:= -5;
+    FadeBorder(FTestBitmap, OutBMP, Params, [btTop, btBottom, btLeft, btRight]);
+
+    Differences:= 0;
+    for Y:= 0 to OutBMP.Height- 1 do
+      for X:= 0 to OutBMP.Width- 1 do
+        if OutBMP.Canvas.Pixels[X, Y] <> Expected.Canvas.Pixels[X, Y]
+        then Inc(Differences);
+    Assert.AreEqual(0, Differences, 'A negative distance must give the picture of distance 0');
+  FINALLY
+    FreeAndNil(Expected);
+    FreeAndNil(OutBMP);
+  END;
 end;
 
 

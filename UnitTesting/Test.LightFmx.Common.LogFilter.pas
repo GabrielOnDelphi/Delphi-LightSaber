@@ -72,6 +72,17 @@ type
 
     [Test]
     procedure TestLog_AssignRegistersFilter;
+
+    { One control is freed before the other. OtherOwner = the freed control does not belong to the form of the other one }
+    [Test]
+    [TestCase('SameOwner' , 'False')]
+    [TestCase('OtherOwner', 'True')]
+    procedure TestFreeViewer_FilterForgetsIt(OtherOwner: Boolean);
+
+    [Test]
+    [TestCase('SameOwner' , 'False')]
+    [TestCase('OtherOwner', 'True')]
+    procedure TestFreeFilter_ViewerForgetsIt(OtherOwner: Boolean);
   end;
 
 implementation
@@ -335,6 +346,53 @@ begin
     FreeAndNil(Filter);
     FreeAndNil(LogViewer);
   end;
+end;
+
+
+procedure TTestLogVerbFilter.TestFreeViewer_FilterForgetsIt(OtherOwner: Boolean);
+var
+  Filter: TLogVerbFilter;
+  Viewer: TLogViewer;
+begin
+  Filter:= TLogVerbFilter.Create(FTestForm);   { Freed by FTestForm }
+  if OtherOwner
+  then Viewer:= TLogViewer.Create(NIL)
+  else Viewer:= TLogViewer.Create(FTestForm);
+  try
+    Filter.Log:= Viewer;
+    Assert.IsTrue(Filter.Log = Viewer, 'Connected');
+  finally
+    FreeAndNil(Viewer);
+  end;
+
+  Assert.IsTrue(Filter.Log = NIL, 'The filter must forget the freed viewer');
+
+  Filter.Verbosity:= lvErrors;                 { The user moves the trackbar }
+  Assert.AreEqual(lvErrors, Filter.Verbosity, 'The filter still works');
+end;
+
+
+{ The viewer keeps the filter in a private field. If it still held the freed filter, the last write would use freed memory,
+  which FastMM4 (FullDebugMode, Debug config) has overwritten, so the test ends with an error }
+procedure TTestLogVerbFilter.TestFreeFilter_ViewerForgetsIt(OtherOwner: Boolean);
+var
+  Filter: TLogVerbFilter;
+  Viewer: TLogViewer;
+begin
+  Viewer:= TLogViewer.Create(FTestForm);       { Freed by FTestForm }
+  if OtherOwner
+  then Filter:= TLogVerbFilter.Create(NIL)
+  else Filter:= TLogVerbFilter.Create(FTestForm);
+  try
+    Filter.Log:= Viewer;
+    Viewer.Verbosity:= lvWarnings;
+    Assert.AreEqual(lvWarnings, Filter.Verbosity, 'Connected: the filter follows the viewer');
+  finally
+    FreeAndNil(Filter);
+  end;
+
+  Viewer.Verbosity:= lvErrors;
+  Assert.AreEqual(lvErrors, Viewer.Verbosity, 'The viewer still works');
 end;
 
 

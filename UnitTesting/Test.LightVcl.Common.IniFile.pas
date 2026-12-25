@@ -109,6 +109,35 @@ type
     [Test]
     procedure Test_WriteReadComp_RadioGroup;
 
+    { The page/line 1 of 3 is active, then the saved index is read. An index past the end (INI file of an older version) must change nothing.
+      For the two combo boxes, Windows 11 itself ignores an index past the end: there the cases "past end" pass also without the check in ReadComp }
+    [Test]
+    [TestCase('Valid',        '2,2')]
+    [TestCase('First',        '0,0')]
+    [TestCase('Nothing',      '-1,-1')]
+    [TestCase('One past end', '3,1')]
+    [TestCase('Far past end', '7,1')]
+    procedure Test_ReadComp_PageControl(Saved, Expected: Integer);
+
+    [Test]
+    [TestCase('Valid',        '2,2')]
+    [TestCase('First',        '0,0')]
+    [TestCase('Nothing',      '-1,-1')]
+    [TestCase('One past end', '3,1')]
+    [TestCase('Far past end', '7,1')]
+    procedure Test_ReadComp_ComboBox(Saved, Expected: Integer);
+
+    [Test]
+    [TestCase('Valid',        '2,2')]
+    [TestCase('First',        '0,0')]
+    [TestCase('Nothing',      '-1,-1')]
+    [TestCase('One past end', '3,1')]
+    [TestCase('Far past end', '7,1')]
+    procedure Test_ReadComp_FilterComboBox(Saved, Expected: Integer);
+
+    [Test]
+    procedure Test_ReadComp_RadioButton_TabStop_NamesTheForm;
+
     { Font tests }
     [Test]
     procedure Test_WriteFont_EmptyIdent_ShouldRaise;
@@ -151,6 +180,44 @@ type
     [Test]
     procedure Test_LoadForm_MaximizedValue_RestoresMaximized;
 
+    { Splitter: the size of the panel beside it. The cases are the ordinals of TAlign: alTop 1, alBottom 2, alLeft 3, alRight 4 }
+    [Test]
+    [TestCase('Top',    '1')]
+    [TestCase('Bottom', '2')]
+    [TestCase('Left',   '3')]
+    [TestCase('Right',  '4')]
+    procedure Test_Splitter_RestoresPanelSize(AlignOrd: Integer);
+
+    [Test]
+    procedure Test_Splitter_OldIniFile_KeepsDesignSize;
+
+    [Test]
+    procedure Test_Splitter_PanelLargerThanForm_SplitterStaysInside;
+
+    [Test]
+    procedure Test_Splitter_CollapsedPanel_KeepsLastSavedSize;
+    [Test]
+    procedure Test_Splitter_NoWindowYet_KeepsOrderOfPanels;
+    [Test]
+    [TestCase('Normal',    '0,1000')]
+    [TestCase('Maximized', '2,500')]
+    procedure Test_Splitter_LoadForm_LargeForm_RestoresPanelSize(WindowState, FormWidth: Integer);
+
+    { Size of a form that the user cannot resize. The INI file is in the format of a program without the key PPI }
+    [Test]
+    procedure Test_LoadForm_OldIniFile_SingleBorder_KeepsDesignSize;
+
+    [Test]
+    procedure Test_LoadForm_OldIniFile_Sizeable_LoadsAll;
+
+    { Scale of the monitor }
+    [Test]
+    procedure Test_SaveForm_WritesTheMonitorScale;
+    [Test]
+    procedure Test_LoadForm_MonitorHasSavedScale_KeepsPlace;
+    [Test]
+    procedure Test_LoadForm_MonitorHasOtherScale_FollowsForm;
+
     { AsString tests }
     [Test]
     procedure Test_AsString_FileNotExists_ShouldRaise;
@@ -159,7 +226,8 @@ type
 implementation
 
 uses
-  Vcl.Samples.Spin,
+  Winapi.Windows,
+  Vcl.Samples.Spin, Vcl.FileCtrl,
   LightCore.AppData,
   Test.RunFolder;
 
@@ -739,6 +807,131 @@ begin
 end;
 
 
+procedure TTestIniFileApp.Test_ReadComp_PageControl(Saved, Expected: Integer);
+VAR
+  Ini: TIniFileApp;
+  Pages: TPageControl;
+  Sheet: TTabSheet;
+  Form: TForm;
+  i: Integer;
+begin
+  Form:= TForm.CreateNew(NIL);
+  Form.Name:= 'TestForm';
+  Ini:= TIniFileApp.Create('TestSection', FTestIniPath);
+  TRY
+    Pages:= TPageControl.Create(Form);
+    Pages.Name:= 'TestPages';
+    Pages.Parent:= Form;
+    for i:= 1 to 3 do
+      begin
+        Sheet:= TTabSheet.Create(Form);
+        Sheet.PageControl:= Pages;
+      end;
+    Pages.ActivePageIndex:= 1;
+
+    Ini.WriteInteger('TestForm', 'TestPages', Saved);
+    Ini.ReadComp(Pages);
+
+    Assert.AreEqual(Expected, Pages.ActivePageIndex);
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+procedure TTestIniFileApp.Test_ReadComp_ComboBox(Saved, Expected: Integer);
+VAR
+  Ini: TIniFileApp;
+  Combo: TComboBox;
+  Form: TForm;
+begin
+  Form:= TForm.CreateNew(NIL);
+  Form.Name:= 'TestForm';
+  Ini:= TIniFileApp.Create('TestSection', FTestIniPath);
+  TRY
+    Combo:= TComboBox.Create(Form);
+    Combo.Name:= 'TestCombo';
+    Combo.Parent:= Form;
+    Combo.Style:= csDropDownList;
+    Combo.Items.Add('Line 0');
+    Combo.Items.Add('Line 1');
+    Combo.Items.Add('Line 2');
+    Combo.ItemIndex:= 1;
+
+    Ini.WriteInteger('TestForm', 'TestCombo', Saved);
+    Ini.ReadComp(Combo);
+
+    Assert.AreEqual(Expected, Combo.ItemIndex);
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+procedure TTestIniFileApp.Test_ReadComp_FilterComboBox(Saved, Expected: Integer);
+VAR
+  Ini: TIniFileApp;
+  Combo: TFilterComboBox;
+  Form: TForm;
+begin
+  Form:= TForm.CreateNew(NIL);
+  Form.Name:= 'TestForm';
+  Ini:= TIniFileApp.Create('TestSection', FTestIniPath);
+  TRY
+    Combo:= TFilterComboBox.Create(Form);
+    Combo.Name:= 'TestFilterCombo';
+    Combo.Parent:= Form;
+    Combo.Filter:= 'Text|*.txt|Pascal|*.pas|Forms|*.dfm';
+    Combo.HandleNeeded;                    { TFilterComboBox fills its list when it gets its window. Form is never shown }
+    Assert.AreEqual(3, Combo.Items.Count, 'Precondition: three filters');
+    Combo.ItemIndex:= 1;
+
+    Ini.WriteInteger('TestForm', 'TestFilterCombo', Saved);
+    Ini.ReadComp(Combo);
+
+    Assert.AreEqual(Expected, Combo.ItemIndex);
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ The radio button sits directly on the form, so its Parent has no Parent: the error text must come from the Owner }
+procedure TTestIniFileApp.Test_ReadComp_RadioButton_TabStop_NamesTheForm;
+VAR
+  Ini: TIniFileApp;
+  RadioButton: TRadioButton;
+  Form: TForm;
+  Raised: string;
+begin
+  Raised:= 'nothing';
+  Form:= TForm.CreateNew(NIL);
+  Form.Name:= 'TestForm';
+  Ini:= TIniFileApp.Create('TestSection', FTestIniPath);
+  TRY
+    RadioButton:= TRadioButton.Create(Form);
+    RadioButton.Name:= 'TestRadio';
+    RadioButton.Parent:= Form;
+    RadioButton.TabStop:= TRUE;
+    Ini.WriteBool('TestForm', 'TestRadio', TRUE);
+
+    TRY
+      Ini.ReadComp(RadioButton);
+    except
+      on E: Exception do Raised:= E.ClassName + ': ' + E.Message;
+    END;
+
+    Assert.AreEqual('Exception: TabStop should not be true for TestRadio on TestForm', Raised);
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
 { Font tests }
 
 procedure TTestIniFileApp.Test_WriteFont_EmptyIdent_ShouldRaise;
@@ -1052,6 +1245,368 @@ begin
 end;
 
 
+{ Splitter tests }
+
+CONST
+  DesignSize = 200;    { Panel, at 96 PPI }
+
+
+{ A form that is never shown, with a panel and its splitter. The window exists, because VCL aligns the controls only in a control that has one.
+  Sizes are given at 96 PPI, so that the INI file (96 PPI too) gives them back without a rounding error on every monitor }
+function newSplitterForm(Align: TAlign; PanelSize: Integer; OUT Panel: TPanel; OUT Splitter: TSplitter): TForm;
+begin
+  Result:= TForm.CreateNew(NIL);
+  Result.Name:= 'TestForm';
+  Result.HandleNeeded;
+  Result.ClientWidth := MulDiv(700, Result.CurrentPPI, 96);
+  Result.ClientHeight:= MulDiv(600, Result.CurrentPPI, 96);
+
+  Panel:= TPanel.Create(Result);
+  Panel.Parent:= Result;
+  Panel.Align := Align;
+  if Align in [alLeft, alRight]
+  then Panel.Width := MulDiv(PanelSize, Result.CurrentPPI, 96)
+  else Panel.Height:= MulDiv(PanelSize, Result.CurrentPPI, 96);
+
+  Splitter:= TSplitter.Create(Result);
+  Splitter.Name:= 'Splitter';
+  case Align of                                    { On the inner side of the panel, before it gets its Align }
+    alLeft  : Splitter.Left:= Panel.Width + 1;
+    alRight : Splitter.Left:= Panel.Left - Splitter.Width - 1;
+    alTop   : Splitter.Top := Panel.Height + 1;
+    alBottom: Splitter.Top := Panel.Top - Splitter.Height - 1;
+  end;
+  Splitter.Parent:= Result;
+  Splitter.Align := Align;
+end;
+
+
+{ The size of the panel at 96 PPI }
+function sizeOf96(Panel: TPanel): Integer;
+begin
+  if Panel.Align in [alLeft, alRight]
+  then Result:= MulDiv(Panel.Width,  96, Panel.CurrentPPI)
+  else Result:= MulDiv(Panel.Height, 96, Panel.CurrentPPI);
+end;
+
+
+procedure TTestIniFileApp.Test_Splitter_RestoresPanelSize(AlignOrd: Integer);
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= NIL;
+  TRY
+    { The user made the panel larger, then closed the program }
+    Form:= newSplitterForm(TAlign(AlignOrd), 300, Panel, Splitter);
+    Ini.WriteComp(Splitter);
+    FreeAndNil(Form);
+
+    { The next start: the panel has its design size }
+    Form:= newSplitterForm(TAlign(AlignOrd), DesignSize, Panel, Splitter);
+    Assert.AreEqual(DesignSize, sizeOf96(Panel), 'Precondition');
+    Ini.ReadComp(Splitter);
+    Assert.AreEqual(300, sizeOf96(Panel), 'The panel gets the size it had');
+
+    { The splitter lies on the inner edge of the panel, and the panel on the edge of the form }
+    case TAlign(AlignOrd) of
+      alLeft  : begin Assert.AreEqual(0, Panel.Left);  Assert.AreEqual(Panel.Width,  Splitter.Left); end;
+      alTop   : begin Assert.AreEqual(0, Panel.Top);   Assert.AreEqual(Panel.Height, Splitter.Top);  end;
+      alRight : begin Assert.AreEqual(Form.ClientWidth,  Panel.Left + Panel.Width);  Assert.AreEqual(Panel.Left, Splitter.Left + Splitter.Width); end;
+      alBottom: begin Assert.AreEqual(Form.ClientHeight, Panel.Top  + Panel.Height); Assert.AreEqual(Panel.Top,  Splitter.Top  + Splitter.Height); end;
+    end;
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ An INI file without the size of the panel holds only the position of the splitter }
+procedure TTestIniFileApp.Test_Splitter_OldIniFile_KeepsDesignSize;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=300'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= newSplitterForm(alLeft, DesignSize, Panel, Splitter);
+  TRY
+    Ini.ReadComp(Splitter);
+    Assert.AreEqual(DesignSize, sizeOf96(Panel));
+    Assert.AreEqual(Panel.Width, Splitter.Left, 'The splitter stays beside its panel');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ The form is smaller than on the day of the save. The user must still reach the splitter }
+procedure TTestIniFileApp.Test_Splitter_PanelLargerThanForm_SplitterStaysInside;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=5000'#13#10'Splitter.PanelSize=5000'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= newSplitterForm(alLeft, DesignSize, Panel, Splitter);
+  TRY
+    Ini.ReadComp(Splitter);
+    Assert.IsTrue(Splitter.Left + Splitter.Width <= Form.ClientWidth, 'The splitter must stay inside the form. Left: ' + IntToStr(Splitter.Left));
+    Assert.IsTrue(sizeOf96(Panel) > DesignSize, 'The panel grows as far as the form allows');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ A panel dragged shut comes back with the last size it had while it was open }
+procedure TTestIniFileApp.Test_Splitter_CollapsedPanel_KeepsLastSavedSize;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= NIL;
+  TRY
+    Form:= newSplitterForm(alLeft, 300, Panel, Splitter);
+    Ini.WriteComp(Splitter);
+    Panel.Width:= 0;
+    Ini.WriteComp(Splitter);
+    FreeAndNil(Form);
+
+    Form:= newSplitterForm(alLeft, DesignSize, Panel, Splitter);
+    Ini.ReadComp(Splitter);
+    Assert.AreEqual(300, sizeOf96(Panel));
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ Two panels side by side, on a form that has no window yet. When the window is made, VCL places the controls in the order of their Left }
+procedure TTestIniFileApp.Test_Splitter_NoWindowYet_KeepsOrderOfPanels;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel, Second: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=300'#13#10'Splitter.PanelSize=300'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= TForm.CreateNew(NIL);
+  TRY
+    Form.Name:= 'TestForm';
+    Form.Width:= MulDiv(900, Form.CurrentPPI, 96);
+    Panel:= TPanel.Create(Form);
+    Panel.SetBounds(0, 0, 200, 100);
+    Panel.Align:= alLeft;
+    Panel.Parent:= Form;
+    Splitter:= TSplitter.Create(Form);
+    Splitter.Name:= 'Splitter';
+    Splitter.Align:= alLeft;
+    Splitter.SetBounds(200, 0, 5, 100);
+    Splitter.Parent:= Form;
+    Second:= TPanel.Create(Form);
+    Second.SetBounds(205, 0, 50, 100);
+    Second.Align:= alLeft;
+    Second.Parent:= Form;
+    Assert.IsFalse(Form.HandleAllocated, 'Precondition: no window yet');
+
+    Ini.ReadComp(Splitter);
+    Form.HandleNeeded;
+    Form.Realign;
+
+    Assert.AreEqual(300, sizeOf96(Panel), 'The panel gets the size it had');
+    Assert.AreEqual(Panel.Width, Splitter.Left, 'The splitter lies beside its panel');
+    Assert.AreEqual(Splitter.Left + Splitter.Width, Second.Left, 'The second panel lies after the splitter');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ The panel is larger than the design size of the form (700). In a normal form the saved size of the form makes room for it, so the form must be read before the splitter.
+  In a maximized form the screen makes room for it }
+procedure TTestIniFileApp.Test_Splitter_LoadForm_LargeForm_RestoresPanelSize(WindowState, FormWidth: Integer);
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'WindowState='+ IntToStr(WindowState)+ #13#10'Top=0'#13#10'Left=0'#13#10'Width='+ IntToStr(FormWidth)+
+    #13#10'Height=400'#13#10'PPI=96'#13#10'Splitter=800'#13#10'Splitter.PanelSize=800'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= newSplitterForm(alLeft, DesignSize, Panel, Splitter);
+  TRY
+    Form.Position:= poDesigned;
+    Ini.LoadForm(Form, asFull);
+    Assert.IsFalse(Form.Visible, 'The test shows nothing on screen');
+    Assert.AreEqual(800, sizeOf96(Panel));
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ Form size and monitor scale }
+
+CONST
+  { The settings file of a program built before the key PPI existed }
+  OldFormIni = '[TestForm]'#13#10'WindowState=0'#13#10'Top=60'#13#10'Left=80'#13#10'Width=500'#13#10'Height=400'#13#10;
+
+
+procedure TTestIniFileApp.Test_LoadForm_OldIniFile_SingleBorder_KeepsDesignSize;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+begin
+  TFile.WriteAllText(FTestIniPath, OldFormIni);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= TForm.CreateNew(NIL);
+  TRY
+    Form.Name:= 'TestForm';
+    Form.Position:= poDesigned;
+    Form.BorderStyle:= bsSingle;
+    Form.Width := 640;
+    Form.Height:= 480;
+    Ini.LoadForm(Form, asPosOnly);
+    Assert.AreEqual(640, Form.Width,  'Width');
+    Assert.AreEqual(480, Form.Height, 'Height');
+    Assert.AreEqual(MulDiv(80, Form.CurrentPPI, 96), Form.Left, 'The position is still loaded: Left');
+    Assert.AreEqual(MulDiv(60, Form.CurrentPPI, 96), Form.Top,  'The position is still loaded: Top');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+procedure TTestIniFileApp.Test_LoadForm_OldIniFile_Sizeable_LoadsAll;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+begin
+  TFile.WriteAllText(FTestIniPath, OldFormIni);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= TForm.CreateNew(NIL);
+  TRY
+    Form.Name:= 'TestForm';
+    Form.Position:= poDesigned;
+    Form.Width := 640;
+    Form.Height:= 480;
+    Ini.LoadForm(Form, asPosOnly);
+    Assert.AreEqual(MulDiv(80,  Form.CurrentPPI, 96), Form.Left,   'Left');
+    Assert.AreEqual(MulDiv(60,  Form.CurrentPPI, 96), Form.Top,    'Top');
+    Assert.AreEqual(MulDiv(500, Form.CurrentPPI, 96), Form.Width,  'Width');
+    Assert.AreEqual(MulDiv(400, Form.CurrentPPI, 96), Form.Height, 'Height');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+procedure TTestIniFileApp.Test_SaveForm_WritesTheMonitorScale;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+begin
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= TForm.CreateNew(NIL);
+  TRY
+    Form.Name:= 'TestForm';
+    Form.HandleNeeded;
+    Ini.SaveForm(Form, asPosOnly);
+    Assert.AreEqual(Integer(GetDpiForWindow(Form.Handle)), Ini.ReadInteger('TestForm', 'PPI', 0));
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ The form was closed on a monitor with another scale than the form has now.
+  A PC with one monitor cannot show this case, so the test says which scale the monitor at the saved place has. }
+TYPE
+  TIniFileOtherMonitor = class(TIniFileApp)
+  protected
+    function monitorPPI(CONST Bounds: TRect): Integer; override;
+  public
+    MonitorScale: Integer;
+    AskedBounds: TRect;
+  end;
+
+function TIniFileOtherMonitor.monitorPPI(CONST Bounds: TRect): Integer;
+begin
+  AskedBounds:= Bounds;
+  Result:= MonitorScale;
+end;
+
+
+procedure TTestIniFileApp.Test_LoadForm_MonitorHasSavedScale_KeepsPlace;
+VAR
+  Ini: TIniFileOtherMonitor;
+  Form: TForm;
+  SavedPPI: Integer;
+begin
+  Form:= TForm.CreateNew(NIL);
+  SavedPPI:= Form.CurrentPPI * 2;
+  TFile.WriteAllText(FTestIniPath, OldFormIni+ 'PPI='+ IntToStr(SavedPPI)+ #13#10);
+  Ini := TIniFileOtherMonitor.Create('TestSection', FTestIniPath);
+  TRY
+    Ini.MonitorScale:= SavedPPI;
+    Form.Name:= 'TestForm';
+    Form.Position:= poDesigned;
+    Ini.LoadForm(Form, asPosOnly);
+    Assert.AreEqual(MulDiv(80, SavedPPI, 96), Form.Left, 'Left');
+    Assert.AreEqual(MulDiv(60, SavedPPI, 96), Form.Top,  'Top');
+    Assert.AreEqual(MulDiv(80,  SavedPPI, 96), Ini.AskedBounds.Left,  'The place that is looked up: Left');
+    Assert.AreEqual(MulDiv(500, SavedPPI, 96), Ini.AskedBounds.Width, 'The place that is looked up: Width');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+procedure TTestIniFileApp.Test_LoadForm_MonitorHasOtherScale_FollowsForm;
+VAR
+  Ini: TIniFileOtherMonitor;
+  Form: TForm;
+begin
+  Form:= TForm.CreateNew(NIL);
+  TFile.WriteAllText(FTestIniPath, OldFormIni+ 'PPI='+ IntToStr(Form.CurrentPPI * 2)+ #13#10);
+  Ini := TIniFileOtherMonitor.Create('TestSection', FTestIniPath);
+  TRY
+    Ini.MonitorScale:= Form.CurrentPPI;
+    Form.Name:= 'TestForm';
+    Form.Position:= poDesigned;
+    Ini.LoadForm(Form, asPosOnly);
+    Assert.AreEqual(MulDiv(80, Form.CurrentPPI, 96), Form.Left, 'Left');
+    Assert.AreEqual(MulDiv(60, Form.CurrentPPI, 96), Form.Top,  'Top');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
 { AsString tests }
 
 { This test used to guard the call with "if NOT FileExists(TAppDataCore.IniFile)", so on any machine where the
@@ -1073,7 +1628,7 @@ begin
   if Existed then
     begin
       if FileExists(Backup)
-      then DeleteFile(Backup);
+      then System.SysUtils.DeleteFile(Backup);
       Assert.IsTrue(FileMoveTo(IniPath, Backup), 'Could not move the AppData INI out of the way: ' + IniPath);
     end;
 
@@ -1088,7 +1643,7 @@ begin
     if Existed then
       begin
         if FileExists(IniPath)
-        then DeleteFile(IniPath);
+        then System.SysUtils.DeleteFile(IniPath);
         FileMoveTo(Backup, IniPath);
       end;
   END;

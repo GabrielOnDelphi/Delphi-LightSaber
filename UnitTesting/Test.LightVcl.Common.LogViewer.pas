@@ -57,6 +57,9 @@ type
     [Test]
     procedure TestSaveAsRtf_CRLF_SavedAsTwoLines;
 
+    [Test]
+    procedure TestSaveAsRtf_DarkStyle_ColorsForWhitePaper;
+
     { Verbosity2Color Tests }
     [Test]
     procedure TestVerbosity2Color_Debug;
@@ -102,13 +105,29 @@ type
     { HiDPI Tests }
     [Test]
     procedure TestHiDpi_ChildSizesScaleAt144;
+
+    { T166: the column "Time" was measured with the font from before the change, so it cut the hour }
+    [Test]
+    [TestCase('150 percent', '144')]
+    [TestCase('200 percent', '192')]
+    procedure TestHiDpi_TimeColumnFollowsTheScale(PPI: Integer);
+    [Test]
+    procedure TestFontChange_TimeColumnFollowsTheFont;
+
+    { The rows kept their height of 22 px, so the text of a bigger font was cut at the bottom }
+    [Test]
+    [TestCase('9 points',  '9')]
+    [TestCase('10 points', '10')]
+    [TestCase('12 points', '12')]
+    [TestCase('16 points', '16')]
+    procedure TestRowHeight_FitsTheFont(FontSize: Integer);
   end;
 
 implementation
 
 uses
-  System.IOUtils,
-  Winapi.Windows,
+  System.IOUtils, System.Types,
+  Winapi.Windows, Winapi.Messages,
   Vcl.ComCtrls, Vcl.Controls, Vcl.StdCtrls, Vcl.Grids,
   LightVcl.Common.LogViewer,
   Test.RunFolder;
@@ -361,6 +380,46 @@ begin
   checkSavedRtf('Line A'#13#10'Line B');
 end;
 
+
+TYPE
+  { A viewer in a program with a dark style. No style is loaded in this test program }
+  TDarkLogViewer = class(TLogViewer)
+  public
+    function IsLightStyleColor(AColor: TColor): Boolean; override;
+  end;
+
+function TDarkLogViewer.IsLightStyleColor(AColor: TColor): Boolean;
+begin
+  Result:= FALSE;
+end;
+
+
+procedure TTestLogViewer.TestSaveAsRtf_DarkStyle_ColorsForWhitePaper;
+CONST
+  White  = '\red255\green255\blue255';     { lvInfos   on a dark screen }
+  Silver = '\red192\green192\blue192';     { lvVerbose on a dark screen }
+VAR
+  LogViewer: TDarkLogViewer;
+  TempFile, Content: string;
+begin
+  TempFile:= FRunFolder + 'Test_LogViewer_DarkStyle.rtf';
+  LogViewer:= TDarkLogViewer.Create(FTestForm);
+  TRY
+    LogViewer.Parent:= FTestForm;
+    LogViewer.RamLog.AddInfo('Info line');
+    LogViewer.RamLog.AddVerb('Verbose line');
+    LogViewer.SaveAsRtf(TempFile);
+  FINALLY
+    FreeAndNil(LogViewer);
+  END;
+
+  Content:= TFile.ReadAllText(TempFile);
+  Assert.IsTrue(Pos('Info line', Content) > 0, 'The file holds the log');
+  Assert.IsTrue(Pos('\colortbl', Content) > 0, 'The file holds colors');
+  Assert.AreEqual(0, Pos(White,  Content), 'White text cannot be read on white paper');
+  Assert.AreEqual(0, Pos(Silver, Content), 'Light gray text cannot be read on white paper');
+end;
+
 { Verbosity2Color Tests }
 
 procedure TTestLogViewer.TestVerbosity2Color_Debug;
@@ -421,6 +480,7 @@ begin
   LogViewer:= TLogViewer.Create(FTestForm);
   try
     LogViewer.Parent:= FTestForm;
+    LogViewer.RamLog.ShowOnError:= FALSE;   { It is TRUE in the log of a TLogViewer, and AddError below would then show the test form }
 
     LogViewer.RamLog.AddDebug('Debug 1');
     LogViewer.RamLog.AddInfo('Message 1');
@@ -636,6 +696,122 @@ begin
   end;
 end;
 
+
+
+{ The pixels that a date and time need in the first column. Measured on a canvas of our own.
+  GridDrawCell starts the text 5 px right of the cell edge. }
+function TimeTextWidth(Grid: TStringGrid): Integer;
+VAR BMP: Vcl.Graphics.TBitmap;
+begin
+  BMP:= Vcl.Graphics.TBitmap.Create;
+  try
+    BMP.Canvas.Font:= Grid.Font;
+    Result:= BMP.Canvas.TextWidth(DateToStr(Now) + ' 00:00') + 5;
+  finally
+    FreeAndNil(BMP);
+  end;
+end;
+
+
+{ A viewer that fills the form and shows date and time }
+function NewTimeViewer(Form: TForm): TLogViewer;
+begin
+  Result:= NewViewer(Form);
+  Result.Align:= alClient;
+  Result.ShowDate:= TRUE;
+  Result.ShowTime:= TRUE;
+end;
+
+
+{ Tells the form what Windows tells it when it moves to a monitor with another scale: the new PPI and a new rectangle.
+  Not ScaleForPPI: without a rectangle the viewer keeps its scaled size, so it gets no Resize between the new size and the new font, and the fault stays hidden. }
+procedure MoveToMonitor(Form: TForm; PPI: Integer);
+VAR R: TRect;
+begin
+  R:= Form.BoundsRect;
+  R.Width := MulDiv(R.Width,  PPI, Form.PixelsPerInch);
+  R.Height:= MulDiv(R.Height, PPI, Form.PixelsPerInch);
+  Form.HandleNeeded;
+  Form.Perform(WM_DPICHANGED, MakeWParam(PPI, PPI), LPARAM(@R));
+  Assert.AreEqual(PPI, Form.PixelsPerInch, 'Precondition: the form follows the monitor');
+end;
+
+
+{ The form moves to a monitor with another scale and back. Never shown. }
+procedure TTestLogViewer.TestHiDpi_TimeColumnFollowsTheScale(PPI: Integer);
+VAR
+  Grid: TStringGrid;
+  WidthAt96: Integer;
+begin
+  Grid:= GridOf(NewTimeViewer(FTestForm));
+  WidthAt96:= Grid.ColWidths[0];
+  Assert.IsTrue(WidthAt96 >= TimeTextWidth(Grid), 'Precondition: at 96 PPI the time fits');
+
+  MoveToMonitor(FTestForm, PPI);
+  Assert.AreEqual(PPI, Grid.Font.PixelsPerInch, 'Precondition: the font of the grid was scaled');
+  Assert.IsTrue(Grid.ColWidths[0] >= TimeTextWidth(Grid),
+    'The column is ' + IntToStr(Grid.ColWidths[0]) + ' px, the time needs ' + IntToStr(TimeTextWidth(Grid)) + ' px');
+  Assert.AreEqual(Grid.ClientWidth, Grid.ColWidths[0] + Grid.ColWidths[1] + Grid.GridLineWidth, 'The two columns must fill the grid');
+
+  MoveToMonitor(FTestForm, 96);
+  Assert.AreEqual(WidthAt96, Grid.ColWidths[0], 'Back at 96 PPI the column must have its first width again');
+end;
+
+
+{ The same fault without a change of scale: the user chooses a bigger font }
+procedure TTestLogViewer.TestFontChange_TimeColumnFollowsTheFont;
+VAR Grid: TStringGrid;
+begin
+  Grid:= GridOf(NewTimeViewer(FTestForm));
+  FTestForm.Font.Size:= FTestForm.Font.Size + 8;
+  Assert.AreEqual(FTestForm.Font.Size, Grid.Font.Size, 'Precondition: the grid takes the font of the form');
+  Assert.IsTrue(Grid.ColWidths[0] >= TimeTextWidth(Grid),
+    'The column is ' + IntToStr(Grid.ColWidths[0]) + ' px, the time needs ' + IntToStr(TimeTextWidth(Grid)) + ' px');
+end;
+
+
+{ GridDrawCell starts the text 2 px below the top of the cell, so the row needs the text height plus 2.
+  Checked at 96 PPI, on a monitor at 200 %, and back. Then a small font again: the rows get their first height back. }
+procedure TTestLogViewer.TestRowHeight_FitsTheFont(FontSize: Integer);
+VAR
+  Grid: TStringGrid;
+  Viewer: TLogViewer;
+  HeightAt96: Integer;
+
+  procedure check(const When: string);
+  VAR BMP: Vcl.Graphics.TBitmap;
+  begin
+    BMP:= Vcl.Graphics.TBitmap.Create;
+    try
+      BMP.Canvas.Font:= Grid.Font;
+      Assert.IsTrue(Grid.DefaultRowHeight >= BMP.Canvas.TextHeight('gp') + 2,
+        When + ': the row is ' + IntToStr(Grid.DefaultRowHeight) + ' px high, the text needs ' + IntToStr(BMP.Canvas.TextHeight('gp') + 2) + ' px');
+    finally
+      FreeAndNil(BMP);
+    end;
+    Assert.AreEqual(Grid.DefaultRowHeight, Grid.RowHeights[1], When + ': every row has the default height');
+    Assert.AreEqual(Viewer.ClientHeight div Grid.DefaultRowHeight, Grid.RowCount, When + ': the rows fill the viewer');
+  end;
+
+begin
+  FTestForm.Font.Name:= 'Segoe UI';
+  FTestForm.Font.Size:= 9;
+  Viewer:= NewTimeViewer(FTestForm);
+  Grid:= GridOf(Viewer);
+  Assert.AreEqual(RowHeight, Grid.DefaultRowHeight, 'Precondition: with 9 points the row keeps its normal height');
+
+  FTestForm.Font.Size:= FontSize;
+  check('at 96 PPI');
+  HeightAt96:= Grid.DefaultRowHeight;
+  MoveToMonitor(FTestForm, 192);
+  check('at 192 PPI');
+  MoveToMonitor(FTestForm, 96);
+  check('back at 96 PPI');
+  Assert.AreEqual(HeightAt96, Grid.DefaultRowHeight, 'Back at 96 PPI the row must have its first height again');
+
+  FTestForm.Font.Size:= 9;
+  Assert.AreEqual(RowHeight, Grid.DefaultRowHeight, 'With the small font the row is as high as before');
+end;
 
 
 initialization

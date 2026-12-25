@@ -1188,7 +1188,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(Length(Original), Length(ReadBack), 'Array length should match');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(ReadBack)), 'Array length should match');
   for i:= 0 to High(Original) do
     Assert.AreEqual(Original[i], ReadBack[i], Format('Element %d should match', [i]));
 end;
@@ -1214,7 +1214,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(0, Length(ReadBack), 'Empty array should round-trip correctly');
+  Assert.AreEqual(0, Integer(Length(ReadBack)), 'Empty array should round-trip correctly');
 end;
 
 procedure TTestStreamFile.TestWriteReadDoubles;
@@ -1241,7 +1241,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(Length(Original), Length(ReadBack), 'Array length should match');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(ReadBack)), 'Array length should match');
   for i:= 0 to High(Original) do
     Assert.AreEqual(Original[i], ReadBack[i], 0.0001, Format('Element %d should match', [i]));
 end;
@@ -1267,7 +1267,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(0, Length(ReadBack), 'Empty double array should round-trip correctly');
+  Assert.AreEqual(0, Integer(Length(ReadBack)), 'Empty double array should round-trip correctly');
 end;
 
 
@@ -1420,7 +1420,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(Length(TestData), Length(Result), 'Length should match');
+  Assert.AreEqual(Integer(Length(TestData)), Integer(Length(Result)), 'Length should match');
 end;
 
 procedure TTestStreamFile.TestAsBytes_Empty;
@@ -1442,7 +1442,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(0, Length(Result), 'Empty stream should return empty bytes array');
+  Assert.AreEqual(0, Integer(Length(Result)), 'Empty stream should return empty bytes array');
 end;
 
 procedure TTestStreamFile.TestPushBytes;
@@ -1469,7 +1469,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(Length(Original), Length(ReadBack), 'Length should match');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(ReadBack)), 'Length should match');
   for i:= 0 to High(Original) do
     Assert.AreEqual(Original[i], ReadBack[i], Format('Byte %d should match', [i]));
 end;
@@ -1498,7 +1498,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(Length(Original), Length(ReadBack), 'Length should match');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(ReadBack)), 'Length should match');
   for i:= 0 to High(Original) do
     Assert.AreEqual(Original[i], ReadBack[i], Format('Byte %d should match', [i]));
 end;
@@ -1522,7 +1522,7 @@ begin
     FreeAndNil(ReadStream);
   end;
 
-  Assert.AreEqual(0, Length(ReadBack), 'Empty chunk should return empty array');
+  Assert.AreEqual(0, Integer(Length(ReadBack)), 'Empty chunk should return empty array');
 end;
 
 { A damaged length prefix: 104 bytes claimed, 4 present. Must be refused before the allocation. }

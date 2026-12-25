@@ -95,6 +95,12 @@ type
     [Test]
     procedure TestSmartStretchCrop_CropsToExactSize;
 
+    [Test]
+    procedure TestSmartStretchCrop_Panorama_IsResized;
+
+    [Test]
+    procedure TestSmartStretchCrop_VeryFlatPanorama_NeedsLittleMemory;
+
     { StretchProport with MaxWidth/MaxHeight Tests }
     [Test]
     procedure TestStretchProport_WithDimensions_NilBitmap;
@@ -123,6 +129,12 @@ type
     [Test]
     procedure TestStretchProport_WithDimensions_PreservesAspectRatio;
 
+    [Test]
+    procedure TestStretchProport_WithDimensions_VeryWide_IsOnePixelHigh;
+
+    [Test]
+    procedure TestStretchProport_WithDimensions_VeryTall_IsOnePixelWide;
+
     { StretchProport with OutWidth Only Tests }
     [Test]
     procedure TestStretchProport_WithWidth_NilBitmap;
@@ -135,6 +147,9 @@ type
 
     [Test]
     procedure TestStretchProport_WithWidth_PreservesAspectRatio;
+
+    [Test]
+    procedure TestStretchProport_WithWidth_VeryWide_IsOnePixelHigh;
 
     { StretchProportF Tests }
     [Test]
@@ -173,6 +188,9 @@ type
 
     [Test]
     procedure TestStretchPercent_MinusFiftyPercent_Shrinks;
+
+    [Test]
+    procedure TestStretchPercent_ThinImage_KeepsOnePixel;
 
     { StretchPercentX Tests }
     [Test]
@@ -524,6 +542,39 @@ begin
 end;
 
 
+{ Resized to 1400x200 and then cropped, the result shows 1000 columns of the 7000. The green mark is 400 columns left of the center,
+  so it is visible. A crop without the resize shows only 200 columns, and no mark. }
+procedure TTestGraphResize.TestSmartStretchCrop_Panorama_IsResized;
+begin
+  CreateTestBitmap(7000, 1000);
+  FBitmap.Canvas.Brush.Color:= clLime;
+  FBitmap.Canvas.FillRect(Rect(3000, 0, 3200, 1000));
+
+  SmartStretchCrop(FBitmap, 200, 200);
+
+  Assert.AreEqual(200, FBitmap.Width,  'Width');
+  Assert.AreEqual(200, FBitmap.Height, 'Height');
+  AssertPixel(FBitmap, 20,  100, clLime, 'The mark must be visible');
+  AssertPixel(FBitmap, 80,  100, clRed,  'Left of the center');
+  AssertPixel(FBitmap, 150, 100, clBlue, 'Right of the center');
+end;
+
+
+{ Enlarged as a whole, 60000x5 would become 2400000x200 pixels = 1.4 GB, more than a 32 bit program can get in one piece.
+  Only the 5 columns in the center are visible: 29997..29999 are red, 30000 and 30001 are blue. }
+procedure TTestGraphResize.TestSmartStretchCrop_VeryFlatPanorama_NeedsLittleMemory;
+begin
+  CreateTestBitmap(60000, 5);
+
+  SmartStretchCrop(FBitmap, 200, 200);
+
+  Assert.AreEqual(200, FBitmap.Width,  'Width');
+  Assert.AreEqual(200, FBitmap.Height, 'Height');
+  AssertPixel(FBitmap, 20,  100, clRed,  'Left of the center');
+  AssertPixel(FBitmap, 180, 100, clBlue, 'Right of the center');
+end;
+
+
 { StretchProport with MaxWidth/MaxHeight Tests }
 
 procedure TTestGraphResize.TestStretchProport_WithDimensions_NilBitmap;
@@ -662,6 +713,32 @@ begin
 end;
 
 
+{ 2000x5 in a 128x128 box: the height is 5 * 128 / 2000 = 0.32 }
+procedure TTestGraphResize.TestStretchProport_WithDimensions_VeryWide_IsOnePixelHigh;
+begin
+  CreateTestBitmap(2000, 5);
+
+  StretchProport(FBitmap, 128, 128);
+
+  Assert.AreEqual(128, FBitmap.Width,  'The width is the limit');
+  Assert.AreEqual(1,   FBitmap.Height, 'The height must not round to 0');
+  AssertPixel(FBitmap, 10,  0, clRed,  'The left half must stay red');
+  AssertPixel(FBitmap, 117, 0, clBlue, 'The right half must stay blue');
+end;
+
+
+{ 5x2000 in a 128x128 box: the width is 5 * 128 / 2000 = 0.32 }
+procedure TTestGraphResize.TestStretchProport_WithDimensions_VeryTall_IsOnePixelWide;
+begin
+  CreateTestBitmap(5, 2000);
+
+  StretchProport(FBitmap, 128, 128);
+
+  Assert.AreEqual(1,   FBitmap.Width,  'The width must not round to 0');
+  Assert.AreEqual(128, FBitmap.Height, 'The height is the limit');
+end;
+
+
 { StretchProport with OutWidth Only Tests }
 
 procedure TTestGraphResize.TestStretchProport_WithWidth_NilBitmap;
@@ -712,6 +789,20 @@ begin
 
   Assert.AreEqual(200, FBitmap.Width, 'Width should be 200');
   Assert.AreEqual(OrigRatio, NewRatio, 0.01, 'Aspect ratio should be preserved');
+end;
+
+
+{ 2000x5 at width 128: the height is 5 * 128 / 2000 = 0.32 }
+procedure TTestGraphResize.TestStretchProport_WithWidth_VeryWide_IsOnePixelHigh;
+begin
+  CreateTestBitmap(2000, 5);
+
+  StretchProport(FBitmap, 128);
+
+  Assert.AreEqual(128, FBitmap.Width,  'Width must be the one asked for');
+  Assert.AreEqual(1,   FBitmap.Height, 'The height must not round to 0');
+  AssertPixel(FBitmap, 10,  0, clRed,  'The left half must stay red');
+  AssertPixel(FBitmap, 117, 0, clBlue, 'The right half must stay blue');
 end;
 
 
@@ -869,6 +960,21 @@ begin
 
   Assert.AreEqual(50, FBitmap.Width, 'Width should be 50');
   Assert.AreEqual(50, FBitmap.Height, 'Height should be 50');
+end;
+
+
+{ 200x5 at -95%: the width is 10 and the height is 5 - 4.75 = 0.25 }
+procedure TTestGraphResize.TestStretchPercent_ThinImage_KeepsOnePixel;
+begin
+  CreateTestBitmap(200, 5);
+  StretchPercent(FBitmap, -95);
+  Assert.AreEqual(10, FBitmap.Width,  'Width: 5% of 200');
+  Assert.AreEqual(1,  FBitmap.Height, 'The height must not round to 0');
+
+  CreateTestBitmap(5, 200);
+  StretchPercent(FBitmap, -95);
+  Assert.AreEqual(1,  FBitmap.Width,  'The width must not round to 0');
+  Assert.AreEqual(10, FBitmap.Height, 'Height: 5% of 200');
 end;
 
 

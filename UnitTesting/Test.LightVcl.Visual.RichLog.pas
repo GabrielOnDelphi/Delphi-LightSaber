@@ -224,6 +224,12 @@ type
     procedure TestAutoScroll_KeepsLastEntryOnScreen;
 
     [Test]
+    procedure TestAutoScroll_ChineseLines_LastEntryOnScreen;
+
+    [Test]
+    procedure TestLineHeight_SameAsPlainRichEdit;
+
+    [Test]
     procedure TestAppendAndTrim_WholeEntriesOnly;
 
     [Test]
@@ -286,6 +292,9 @@ type
     [Test]
     procedure TestSaveAsRtf_BigLog_NotCut;
 
+    [Test]
+    procedure TestSaveAsRtf_DarkStyle_ColorsForWhitePaper;
+
     { AppendToFile / LoadFromFile Tests }
     [Test]
     procedure TestAppendToFile_WritesTheLog;
@@ -295,6 +304,9 @@ type
 
     [Test]
     procedure TestLoadFromFile_TextLinesBecomeEntries;
+
+    [Test]
+    procedure TestLoadFromFile_LongLine_OneWholeEntry;
 
     [Test]
     procedure TestLinesLoadFromFile_PastTheLog;
@@ -323,6 +335,12 @@ TYPE
   { Reaches the protected mouse wheel handler of TControl, and TRichLog.TextToCopy }
   TRichLogAccess = class(TRichLog);
 
+  { A log under a dark style, without loading a style: that would repaint every form of the test program }
+  TDarkRichLog = class(TRichLog)
+  protected
+    function IsLightStyleColor(AColor: TColor): Boolean; override;
+  end;
+
   { Reaches the protected observer list of TRamLog }
   TRamLogAccess = class(TRamLog);
 
@@ -333,6 +351,12 @@ TYPE
   public
     AlignCount: Integer;
   end;
+
+
+function TDarkRichLog.IsLightStyleColor(AColor: TColor): Boolean;
+begin
+  Result:= FALSE;
+end;
 
 
 procedure TRichLogAlignCounter.AlignControls(AControl: TControl; var Rect: TRect);
@@ -1653,6 +1677,67 @@ begin
 end;
 
 
+{ The fonts Windows takes for Chinese characters make a line higher (measured, Segoe UI 9: 23 pixels instead of 15).
+  The page is counted in lines of equal height, so without a fixed line height the newest entry lies below the bottom of the page, where no scrolling reaches it.
+  Checked twice: after the appends, and after a full draw of the last page. }
+procedure TTestRichLog.TestAutoScroll_ChineseLines_LastEntryOnScreen;
+var
+  RichLog: TRichLog;
+  i, Pitch: Integer;
+
+  procedure CheckLastOnScreen(CONST When: string);
+  var FirstPos, LastPos: TPoint;
+  begin
+    Assert.AreEqual('Newest', LastLine(RichLog), 'The newest entry is the last drawn line, ' + When);
+    SendMessage(RichLog.Handle, EM_POSFROMCHAR, WPARAM(@FirstPos), 0);
+    Assert.IsTrue(FirstPos.Y >= 0, 'The page must not be scrolled up, ' + When + '. The top of its first line: ' + IntToStr(FirstPos.Y));
+    SendMessage(RichLog.Handle, EM_POSFROMCHAR, WPARAM(@LastPos), SendMessage(RichLog.Handle, EM_LINEINDEX, RichLog.Lines.Count - 1, 0));
+    Assert.IsTrue(LastPos.Y + Pitch <= RichLog.ClientHeight, 'The newest entry must be on screen, ' + When + '. Its top: ' + IntToStr(LastPos.Y) + ', line height: ' + IntToStr(Pitch) + ', client height: ' + IntToStr(RichLog.ClientHeight));
+  end;
+
+begin
+  RichLog:= TRichLog(makeLog(120));
+  AddEntries(RichLog, ManyEntries);
+  Pitch:= MeasuredLinePitch(RichLog);
+  Assert.IsTrue(Pitch > 0, 'Precondition: the rich edit reports its line positions');
+
+  for i:= 0 to RichLog.Lines.Count - 3 do       { Leaves one plain entry above them }
+    RichLog.RamLog.AddInfo('C:\' + #$4E2D#$6587#$56FE#$7247 + IntToStr(i) + '.jpg');
+  RichLog.RamLog.AddInfo('Newest');
+  CheckLastOnScreen('after the appends');
+
+  RichLog.TopEntry:= 0;
+  RichLog.TopEntry:= MaxInt;
+  CheckLastOnScreen('after a full draw');
+end;
+
+
+{ The fixed line height must not press the lines together: Latin text keeps the line height a plain TRichEdit gives it.
+  Height -14 at 96 PPI is 10.5 points; the VCL gives the rich edit 11 points, so its lines are higher than the text metrics of Font.Handle say. }
+procedure TTestRichLog.TestLineHeight_SameAsPlainRichEdit;
+var
+  RichLog: TRichLog;
+  Plain: TRichEdit;
+  P0, P1: TPoint;
+begin
+  RichLog:= TRichLog(makeLog(120));
+  RichLog.Font.Height:= -14;
+  AddEntries(RichLog, 3);
+
+  Plain:= TRichEdit.Create(FTestForm);
+  Plain.Parent:= FTestForm;
+  Plain.Font:= RichLog.Font;
+  Plain.HandleNeeded;
+  Plain.Lines.Add('Line 1');
+  Plain.Lines.Add('Line 2');
+  SendMessage(Plain.Handle, EM_POSFROMCHAR, WPARAM(@P0), 0);
+  SendMessage(Plain.Handle, EM_POSFROMCHAR, WPARAM(@P1), SendMessage(Plain.Handle, EM_LINEINDEX, 1, 0));
+  Assert.IsTrue(P1.Y > P0.Y, 'Precondition: the plain rich edit reports its line positions');
+
+  Assert.AreEqual(P1.Y - P0.Y, MeasuredLinePitch(RichLog), 'Line height of the log');
+end;
+
+
 { Append + trim must delete whole entries, counting a paragraph break as one character.
   Entry i has (i mod 3) + 1 lines, named 'E<i>.<line>'. After the run the drawn lines must be whole, consecutive entries that end with the last one. }
 procedure TTestRichLog.TestAppendAndTrim_WholeEntriesOnly;
@@ -2356,6 +2441,36 @@ begin
 end;
 
 
+{ With a dark style the log on screen has white text. The file is read on white paper, so it must not }
+procedure TTestRichLog.TestSaveAsRtf_DarkStyle_ColorsForWhitePaper;
+CONST
+  White  = '\red255\green255\blue255';     { lvrInfos   on a dark screen }
+  Silver = '\red192\green192\blue192';     { lvrVerbose on a dark screen }
+var
+  RichLog: TRichLog;
+  TempFile, Content: string;
+begin
+  TempFile:= TempFilePath('Test_RichLog_DarkStyle.rtf');
+  RichLog:= TDarkRichLog.Create(FTestForm);
+  RichLog.Parent:= FTestForm;
+  FRichLog:= RichLog;                        { TearDown frees it }
+  RichLog.HandleNeeded;
+  RichLog.AddInfo('Info line');
+  RichLog.AddVerb('Verbose line');
+  try
+    RichLog.SaveAsRtf(TempFile);
+    Content:= TFile.ReadAllText(TempFile);
+  finally
+    DeleteFileInFolder(TempFile, FRunFolder);
+  end;
+
+  Assert.IsTrue(Pos('Info line', Content) > 0, 'The file holds the log');
+  Assert.IsTrue(Pos('\colortbl', Content) > 0, 'The file holds colors');
+  Assert.AreEqual(0, Pos(White,  Content), 'White text cannot be read on white paper');
+  Assert.AreEqual(0, Pos(Silver, Content), 'Light gray text cannot be read on white paper');
+end;
+
+
 {-------------------------------------------------------------------------------------------------------------
    AppendToFile / LoadFromFile Tests
 -------------------------------------------------------------------------------------------------------------}
@@ -2417,6 +2532,36 @@ begin
   Assert.AreEqual(3, RichLog.Lines.Count);
   Assert.AreEqual('Loaded A', RichLog.Lines[0]);
   Assert.AreEqual('Loaded C', RichLog.Lines[2]);
+end;
+
+
+{ A text line stays one entry, and whole: also when it is wider than the temporary rich edit that reads the file (185 pixels, word wrap),
+  and when it is longer than the 8192 characters that TRichEditStrings.Get returns. An empty line in the middle stays an empty entry. }
+procedure TTestRichLog.TestLoadFromFile_LongLine_OneWholeEntry;
+var
+  RichLog: TRichLog;
+  TempFile, Wide, VeryLong: string;
+  i: Integer;
+begin
+  Wide:= 'Word 0';
+  for i:= 1 to 80 do
+    Wide:= Wide + ' word ' + IntToStr(i);
+  VeryLong:= StringOfChar('x', 9000) + 'end';
+
+  RichLog:= TRichLog(makeLog);
+  TempFile:= TempFilePath('Test_RichLog_LoadLong.txt');
+  TFile.WriteAllText(TempFile, Wide + #13#10 + #13#10 + VeryLong + #13#10'Last'#13#10);
+  try
+    Assert.IsTrue(RichLog.LoadFromFile(TempFile), 'The file exists');
+  finally
+    DeleteFileInFolder(TempFile, FRunFolder);
+  end;
+
+  Assert.AreEqual(4, RichLog.RamLog.Count(FALSE, lvDebug), 'One entry per line of the file');
+  Assert.AreEqual(Wide, RichLog.RamLog.Lines[0].Msg, 'A line wider than the reader is not split');
+  Assert.AreEqual('', RichLog.RamLog.Lines[1].Msg, 'The empty line');
+  Assert.IsTrue(RichLog.RamLog.Lines[2].Msg = VeryLong, 'A line of 9003 characters is not cut. Its length: ' + IntToStr(Length(RichLog.RamLog.Lines[2].Msg)));
+  Assert.AreEqual('Last', RichLog.RamLog.Lines[3].Msg);
 end;
 
 

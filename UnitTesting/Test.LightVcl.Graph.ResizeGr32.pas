@@ -65,6 +65,12 @@ type
     [Test]
     procedure TestStretchImage_NonUniformScale;
 
+    [Test]
+    procedure TestStretchImage_ThinPicture_KeepsOnePixel;
+
+    [Test]
+    procedure TestStretchImage_LastColumnKeepsColor;
+
     { TGr32Stretch.StretchImage(FileName) Tests }
     [Test]
     procedure TestStretchImage_EmptyFilename;
@@ -120,6 +126,13 @@ end;
 function PixelHex(BMP: TBitmap; X, Y: Integer): string;
 begin
   Result:= ColorHex(BMP.Canvas.Pixels[X, Y]);
+end;
+
+
+{ StretchImage clears its work bitmap with red. So the red channel does not show whether a white pixel was really drawn, the blue one does }
+function BlueChannel(BMP: TBitmap; X, Y: Integer): Integer;
+begin
+  Result:= (ColorToRGB(BMP.Canvas.Pixels[X, Y]) shr 16) and $FF;
 end;
 
 
@@ -379,6 +392,34 @@ begin
   FINALLY
     FreeAndNil(Gr32);
   END;
+end;
+
+
+procedure TTestGraphResizeGr32.TestStretchImage_ThinPicture_KeepsOnePixel;
+begin
+  CreateTestBitmap(100, 5);            { White }
+
+  StretchGr32(FBitmap, 0.05, 0.05);    { 5 x 0.25 pixels }
+
+  Assert.AreEqual(5, FBitmap.Width,  'Width');
+  Assert.AreEqual(1, FBitmap.Height, 'Height must not round to 0');
+  Assert.IsTrue(BlueChannel(FBitmap, 2, 0) > 250, 'A white picture must stay white, but the pixel is ' + PixelHex(FBitmap, 2, 0));
+end;
+
+
+{ 1005 x 0.3 = 301.5: the size of the work bitmap and the size of the result must be rounded the same way }
+procedure TTestGraphResizeGr32.TestStretchImage_LastColumnKeepsColor;
+begin
+  CreateTestBitmap(1005, 100);         { White }
+
+  { TBitmap.SetSize keeps the old pixels, so a last column that is not copied shows what the big picture had at x = 301. In a white picture nobody would see that, so make it black }
+  FBitmap.Canvas.Brush.Color:= clBlack;
+  FBitmap.Canvas.FillRect(Rect(300, 0, 303, 100));
+
+  StretchGr32(FBitmap, 0.3, 0.3);
+
+  Assert.AreEqual(30, FBitmap.Height, 'Height');
+  Assert.IsTrue(BlueChannel(FBitmap, FBitmap.Width- 1, 15) > 250, 'The last column must stay white, but the pixel is ' + PixelHex(FBitmap, FBitmap.Width- 1, 15));
 end;
 
 

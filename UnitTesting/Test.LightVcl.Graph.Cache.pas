@@ -112,9 +112,18 @@ type
     [Test]
     procedure TestMaintainCache_RemovesThumbsForDeletedImages;
 
+    [Test]
+    procedure TestMaintainCache_EmptyDB_DeletesOnlyThumbs;
+
     { SaveDB/LoadDB Tests }
     [Test]
     procedure TestSaveLoadDB_PersistsData;
+
+    [Test]
+    procedure TestSaveLoadDB_UnicodeFileName;
+
+    [Test]
+    procedure TestLoadDB_AnsiFile_StillLoads;
 
     { ThumbWidth/ThumbHeight Tests }
     [Test]
@@ -673,7 +682,85 @@ begin
   end;
 end;
 
+{ With an empty DB every thumbnail on disk is an orphan. The other files and the subfolders of the cache folder are not thumbnails and must stay. }
+procedure TTestGraphCache.TestMaintainCache_EmptyDB_DeletesOnlyThumbs;
+var
+  Cache: TCacheObj;
+  Orphan1, Orphan2, OtherFile, SubFolder, SubFile: string;
+begin
+  Orphan1  := TPath.Combine(FCacheFolder, 'orphan1.jpg');
+  Orphan2  := TPath.Combine(FCacheFolder, 'orphan2.jpg');
+  OtherFile:= TPath.Combine(FCacheFolder, 'notes.txt');
+  SubFolder:= TPath.Combine(FCacheFolder, 'Sub');
+  SubFile  := TPath.Combine(SubFolder, 'picture.jpg');
+
+  Cache:= TCacheObj.Create(FCacheFolder);
+  try
+    ForceDirectoriesE(SubFolder);
+    TFile.WriteAllText(Orphan1,   'fake data');
+    TFile.WriteAllText(Orphan2,   'fake data');
+    TFile.WriteAllText(OtherFile, 'not a thumbnail');
+    TFile.WriteAllText(SubFile,   'not a thumbnail');
+
+    Assert.AreEqual(2, Cache.MaintainCache, 'The two orphan thumbnails must be counted');
+    Assert.IsFalse(FileExists(Orphan1), 'Orphan 1 should be deleted');
+    Assert.IsFalse(FileExists(Orphan2), 'Orphan 2 should be deleted');
+    Assert.IsTrue(FileExists(OtherFile), 'A file that is not a thumbnail must stay');
+    Assert.IsTrue(FileExists(SubFile), 'A file in a subfolder must stay');
+  finally
+    FreeAndNil(Cache);
+  end;
+end;
+
 { SaveDB/LoadDB Tests }
+
+{ The name holds a Cyrillic and a Chinese character, so no single ANSI code page can store it as text with one byte per character }
+procedure TTestGraphCache.TestSaveLoadDB_UnicodeFileName;
+var
+  Cache: TCacheObj;
+  UnicodeImage, ThumbPath: string;
+begin
+  UnicodeImage:= TPath.Combine(FTestFolder, 'Image' + Char($0436) + Char($65E5) + '.bmp');
+  CreateTestImage(UnicodeImage, 200, 100);
+
+  Cache:= TCacheObj.Create(FCacheFolder);
+  try
+    ThumbPath:= Cache.GetThumbFor(UnicodeImage);
+    Assert.IsTrue(FileExists(ThumbPath), 'Precondition: the thumbnail exists');
+  finally
+    FreeAndNil(Cache);  { The destructor calls SaveDB }
+  end;
+
+  Cache:= TCacheObj.Create(FCacheFolder);
+  try
+    Cache.LoadDB;
+    Assert.AreEqual(0, Cache.ImagePosDB(UnicodeImage), 'The image must be found again after LoadDB');
+    Assert.AreEqual(0, Cache.MaintainCache, 'MaintainCache must not delete the thumbnail of an image that exists');
+    Assert.IsTrue(FileExists(ThumbPath), 'The thumbnail must stay on disk');
+  finally
+    FreeAndNil(Cache);
+  end;
+end;
+
+{ A database without a BOM (the ANSI default of TStringList.SaveToFile) must still load }
+procedure TTestGraphCache.TestLoadDB_AnsiFile_StillLoads;
+var
+  Cache: TCacheObj;
+  ShortPath: string;
+begin
+  TFile.WriteAllBytes(TPath.Combine(FCacheFolder, 'CacheDBInput') , TEncoding.ANSI.GetBytes(LowerCase(FTestImagePath) + #13#10));
+  TFile.WriteAllBytes(TPath.Combine(FCacheFolder, 'CacheDBOutput'), TEncoding.ANSI.GetBytes('000000007.JPG' + #13#10));
+  TFile.WriteAllText (TPath.Combine(FCacheFolder, '000000007.JPG'), 'fake data');
+
+  Cache:= TCacheObj.Create(FCacheFolder);
+  try
+    Cache.LoadDB;
+    Assert.AreEqual(0, Cache.ImagePosDB(FTestImagePath, ShortPath), 'The entry of the ANSI file must load');
+    Assert.AreEqual('000000007.JPG', ShortPath, 'The thumbnail name of the ANSI file must load');
+  finally
+    FreeAndNil(Cache);
+  end;
+end;
 
 procedure TTestGraphCache.TestSaveLoadDB_PersistsData;
 var

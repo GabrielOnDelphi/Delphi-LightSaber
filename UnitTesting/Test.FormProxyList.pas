@@ -168,6 +168,10 @@ type
     [Test]
     procedure TestBtnAutoDetectClick_NoException;
 
+    { Layout Tests }
+    [Test]
+    procedure TestProxyMemo_FitsBetweenCaptionAndButtons;
+
   end;
 
 implementation
@@ -180,6 +184,22 @@ uses
 
 CONST
   RunPrefix = 'TestFormProxyList';
+
+
+{ A memo with a negative Top loses its first proxy lines above the group box }
+procedure TTestFormProxyList.TestProxyMemo_FitsBetweenCaptionAndButtons;
+var
+  Form: TfrmProxyList;
+begin
+  Form:= TfrmProxyList.Create(NIL);
+  FTestForm:= Form;
+  Form.mmoProxyList.HandleNeeded;    { The VCL aligns controls only when their parent has a window handle }
+
+  Form.Canvas.Font:= Form.grpProxyList.Font;
+  Assert.IsTrue(Form.mmoProxyList.Top >= Form.Canvas.TextHeight('0'), 'The memo covers the caption of the group box: Top = ' + IntToStr(Form.mmoProxyList.Top));
+  Assert.IsTrue(Form.mmoProxyList.Top + Form.mmoProxyList.Height <= Form.pnlBottom.Top, 'The memo covers the button panel');
+  Assert.IsTrue(Form.mmoProxyList.Height > Form.grpProxyList.Height div 2, 'The memo must fill the group box');
+end;
 
 
 { The proxy file lives in <temp>\TestFormProxyList_<GUID>\ (Test.RunFolder), deleted in TearDown }

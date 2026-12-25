@@ -245,13 +245,39 @@ type
 
     [Test]
     procedure TestCompleteFile;
+
+    { Size and the read buffer.
+      TStream.GetSize moves a TBufferedFileStream to the end of the file and back, which empties its read buffer. TLightStream overrides it. }
+    [Test]
+    procedure TestReadString_ManyStrings_ReadsFileFewTimes;
+
+    [Test]
+    procedure TestOtherCheckedReads_ManyItems_ReadFileFewTimes;
+
+    [Test]
+    procedure TestSize_CountsBytesNotYetOnDisk;
+
+    [Test]
+    procedure TestSize_KeepsPosition;
+
+    [Test]
+    procedure TestReadString_CountPastEnd_AfterGoodReads_Raises;
+
+    [Test]
+    procedure TestReadString_WrittenAfterOpen;
+
+    [Test]
+    procedure TestReadString_SizeSetSmaller_Raises;
+
+    [Test]
+    procedure TestReadString_FileCutByOtherHandle_Raises;
   end;
 
 
 implementation
 
 uses
-  LightCore.StreamBuff, Test.RunFolder;
+  Winapi.Windows, System.Diagnostics, LightCore.StreamBuff, Test.RunFolder;
 
 CONST
   RunPrefix = 'TestLcStreamBuff';
@@ -987,7 +1013,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     ReadStream.ReadIntegers(ReadArr);
-    Assert.AreEqual(5, Length(ReadArr));
+    Assert.AreEqual(5, Integer(Length(ReadArr)));
     Assert.AreEqual(1, ReadArr[0]);
     Assert.AreEqual(2, ReadArr[1]);
     Assert.AreEqual(3, ReadArr[2]);
@@ -1016,7 +1042,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     ReadStream.ReadIntegers(ReadArr);
-    Assert.AreEqual(0, Length(ReadArr));
+    Assert.AreEqual(0, Integer(Length(ReadArr)));
   finally
     ReadStream.Free;
   end;
@@ -1043,7 +1069,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     ReadStream.ReadDoubles(ReadArr);
-    Assert.AreEqual(3, Length(ReadArr));
+    Assert.AreEqual(3, Integer(Length(ReadArr)));
     Assert.AreEqual(1.1, ReadArr[0], 0.0001);
     Assert.AreEqual(2.2, ReadArr[1], 0.0001);
     Assert.AreEqual(3.3, ReadArr[2], 0.0001);
@@ -1070,7 +1096,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     ReadStream.ReadDoubles(ReadArr);
-    Assert.AreEqual(0, Length(ReadArr));
+    Assert.AreEqual(0, Integer(Length(ReadArr)));
   finally
     ReadStream.Free;
   end;
@@ -1543,7 +1569,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     ReadBytes:= ReadStream.ReadByteChunk;
-    Assert.AreEqual(3, Length(ReadBytes));
+    Assert.AreEqual(3, Integer(Length(ReadBytes)));
     Assert.AreEqual(Byte(10), ReadBytes[0]);
     Assert.AreEqual(Byte(20), ReadBytes[1]);
     Assert.AreEqual(Byte(30), ReadBytes[2]);
@@ -1568,7 +1594,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     ReadBytes:= ReadStream.ReadByteChunk;
-    Assert.AreEqual(0, Length(ReadBytes));
+    Assert.AreEqual(0, Integer(Length(ReadBytes)));
   finally
     ReadStream.Free;
   end;
@@ -1618,7 +1644,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     ReadBytes:= ReadStream.ReadByteChunk;
-    Assert.AreEqual(5, Length(ReadBytes));
+    Assert.AreEqual(5, Integer(Length(ReadBytes)));
     Assert.AreEqual(Byte(7),  ReadBytes[0]);
     Assert.AreEqual(Byte(11), ReadBytes[4]);
     Assert.AreEqual(ReadStream.Size, ReadStream.Position, 'The whole file must be consumed');
@@ -1645,7 +1671,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     Bytes:= ReadStream.AsBytes;
-    Assert.AreEqual(3, Length(Bytes));
+    Assert.AreEqual(3, Integer(Length(Bytes)));
     Assert.AreEqual(Byte(1), Bytes[0]);
     Assert.AreEqual(Byte(2), Bytes[1]);
     Assert.AreEqual(Byte(3), Bytes[2]);
@@ -1667,7 +1693,7 @@ begin
   ReadStream:= TLightStream.CreateRead(FTestFile);
   try
     Bytes:= ReadStream.AsBytes;
-    Assert.AreEqual(0, Length(Bytes));
+    Assert.AreEqual(0, Integer(Length(Bytes)));
   finally
     ReadStream.Free;
   end;
@@ -1977,6 +2003,267 @@ begin
     end;
   finally
     TSL.Free;
+  end;
+end;
+
+
+{ Size and the read buffer }
+
+{ How many times this process has read from a file, counted by Windows. Unlike a time, the number does not depend on how busy the PC is. }
+function fileReadCount: Int64;
+VAR Counters: TIOCounters;
+begin
+  if NOT GetProcessIoCounters(GetCurrentProcess, Counters)
+  then RaiseLastOSError;
+  Result:= Int64(Counters.ReadOperationCount);
+end;
+
+
+procedure TTestLightStream.TestReadString_ManyStrings_ReadsFileFewTimes;
+CONST
+  StringCount  = 20000;
+  MaxFileReads = 100;       // The file has 4.6 MB and the buffer 1 MB, so about 5 reads are needed. With the inherited GetSize: one read of up to 1 MB per string
+VAR
+  Stream: TLightStream;
+  Text: string;
+  i, Wrong: Integer;
+  Reads: Int64;
+  Watch: TStopwatch;
+begin
+  Text:= StringOfChar('x', 226);
+  Stream:= TLightStream.CreateWrite(FTestFile);
+  try
+    for i:= 1 to StringCount do
+      Stream.WriteString(Text);
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  Wrong:= 0;
+  Stream:= TLightStream.CreateRead(FTestFile);
+  try
+    Reads:= fileReadCount;
+    Watch:= TStopwatch.StartNew;
+    for i:= 1 to StringCount do
+      if Stream.ReadString <> Text
+      then Inc(Wrong);
+    Watch.Stop;
+    Reads:= fileReadCount - Reads;
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  if IsConsole
+  then System.Writeln(IntToStr(StringCount)+ ' strings: '+ IntToStr(Reads)+ ' file reads, '+ IntToStr(Watch.ElapsedMilliseconds)+ ' ms');
+  Assert.AreEqual(0, Wrong, 'Strings that came back different');
+  Assert.IsTrue(Reads <= MaxFileReads, 'File reads: '+ IntToStr(Reads));
+end;
+
+
+procedure TTestLightStream.TestOtherCheckedReads_ManyItems_ReadFileFewTimes;
+CONST
+  Rounds       = 500;
+  MaxFileReads = 100;       // The whole file fits in the buffer
+VAR
+  Stream: TLightStream;
+  Ints: TIntegerArray;
+  Dbls: TDoubleArray;
+  i, Wrong: Integer;
+  Reads: Int64;
+begin
+  Stream:= TLightStream.CreateWrite(FTestFile);
+  try
+    for i:= 1 to Rounds do
+     begin
+       Stream.WriteStringA('ansi');
+       Stream.PushBytesCnt([1, 2, 3]);
+       Stream.WriteIntegers([i, 7]);
+       Stream.WriteDoubles([1.5]);
+       Stream.WritePadding0(8);
+       Stream.WritePaddingValidation(64);
+       Stream.WriteChars(AnsiString('raw'));
+     end;
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  Wrong:= 0;
+  Stream:= TLightStream.CreateRead(FTestFile);
+  try
+    Reads:= fileReadCount;
+    for i:= 1 to Rounds do
+     begin
+       if Stream.ReadStringA <> 'ansi'         then Inc(Wrong);
+       if Length(Stream.ReadByteChunk) <> 3    then Inc(Wrong);
+       Stream.ReadIntegers(Ints);
+       if (Length(Ints) <> 2) OR (Ints[0] <> i) then Inc(Wrong);
+       Stream.ReadDoubles(Dbls);
+       if (Length(Dbls) <> 1) OR (Dbls[0] <> 1.5) then Inc(Wrong);
+       Stream.ReadPadding0(8);
+       Stream.ReadPaddingValidation(64);
+       if Stream.TryReadStringA(3) <> 'raw'    then Inc(Wrong);
+     end;
+    Reads:= fileReadCount - Reads;
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  Assert.AreEqual(0, Wrong, 'Items that came back different');
+  Assert.IsTrue(Reads <= MaxFileReads, 'File reads: '+ IntToStr(Reads));
+end;
+
+
+procedure TTestLightStream.TestSize_CountsBytesNotYetOnDisk;
+VAR Stream: TLightStream;
+begin
+  Stream:= TLightStream.CreateWrite(FTestFile);
+  try
+    Assert.AreEqual(Int64(0), Stream.Size);
+    Stream.WriteInteger(1);
+    Assert.AreEqual(Int64(4), Stream.Size, 'After the first write');
+    Stream.WriteInteger(2);
+    Assert.AreEqual(Int64(8), Stream.Size, 'After a write that follows a read of Size');
+    Stream.Position:= 0;
+    Stream.WriteInteger(3);
+    Assert.AreEqual(Int64(8), Stream.Size, 'After overwriting old bytes');
+    Stream.Size:= 100;
+    Assert.AreEqual(Int64(100), Stream.Size, 'After Size was set larger');
+  finally
+    FreeAndNil(Stream);
+  end;
+end;
+
+
+procedure TTestLightStream.TestSize_KeepsPosition;
+VAR Stream: TLightStream;
+begin
+  Stream:= TLightStream.CreateWrite(FTestFile);
+  try
+    Stream.WriteInteger(11);
+    Stream.WriteInteger(22);
+    Stream.WriteInteger(33);
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  { The buffer of 6 bytes is smaller than the file, so the next numbers come from the disk after Size was read }
+  Stream:= TLightStream.CreateRead(FTestFile, 6);
+  try
+    Assert.AreEqual(11, Stream.ReadInteger);
+    Assert.AreEqual(Int64(12), Stream.Size);
+    Assert.AreEqual(Int64(4), Stream.Position);
+    Assert.AreEqual(22, Stream.ReadInteger);
+    Assert.AreEqual(Int64(12), Stream.Size);
+    Assert.AreEqual(33, Stream.ReadInteger);
+  finally
+    FreeAndNil(Stream);
+  end;
+end;
+
+
+procedure TTestLightStream.TestReadString_CountPastEnd_AfterGoodReads_Raises;
+VAR Stream: TLightStream;
+begin
+  Stream:= TLightStream.CreateWrite(FTestFile);
+  try
+    Stream.WriteString('good 1');
+    Stream.WriteString('good 2');
+    Stream.WriteCardinal(4);        // Asks for one byte more than the file still holds
+    Stream.WriteChars(AnsiString('abc'));
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  Stream:= TLightStream.CreateRead(FTestFile);
+  try
+    Assert.AreEqual('good 1', Stream.ReadString);
+    Assert.AreEqual('good 2', Stream.ReadString);
+    Assert.WillRaise(procedure begin Stream.ReadString; end, EStreamDataError);
+  finally
+    FreeAndNil(Stream);
+  end;
+end;
+
+
+procedure TTestLightStream.TestReadString_WrittenAfterOpen;
+VAR
+  Stream: TLightStream;
+  OldEnd: Int64;
+begin
+  Stream:= TLightStream.CreateWrite(FTestFile);
+  try
+    Stream.WriteString('old');
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  Stream:= TLightStream.Create(FTestFile, fmOpenReadWrite);
+  try
+    Assert.AreEqual('old', Stream.ReadString);
+    OldEnd:= Stream.Position;
+    Stream.WriteString('new text');           // Still in the buffer, not on disk
+    Stream.WriteCardinal(4);
+    Stream.WriteChars(AnsiString('abc'));
+
+    Stream.Position:= OldEnd;
+    Assert.AreEqual('new text', Stream.ReadString, 'A string that is not on disk yet must load');
+    Assert.WillRaise(procedure begin Stream.ReadString; end, EStreamDataError);
+  finally
+    FreeAndNil(Stream);
+  end;
+end;
+
+
+procedure TTestLightStream.TestReadString_SizeSetSmaller_Raises;
+VAR Stream: TLightStream;
+begin
+  Stream:= TLightStream.CreateWrite(FTestFile);
+  try
+    Stream.WriteString('first');
+    Stream.WriteString('second');
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  Stream:= TLightStream.Create(FTestFile, fmOpenReadWrite);
+  try
+    Assert.AreEqual('first', Stream.ReadString);
+    Stream.Size:= Stream.Size - 1;
+    Stream.Position:= 9;                       // Start of the second string: 4 bytes of length + 'first'
+    Assert.WillRaise(procedure begin Stream.ReadString; end, EStreamDataError);
+  finally
+    FreeAndNil(Stream);
+  end;
+end;
+
+
+procedure TTestLightStream.TestReadString_FileCutByOtherHandle_Raises;
+VAR
+  Stream: TLightStream;
+  Other: TFileStream;
+begin
+  Stream:= TLightStream.CreateWrite(FTestFile);
+  try
+    Stream.WriteString('first');
+    Stream.WriteString('second');
+  finally
+    FreeAndNil(Stream);
+  end;
+
+  Stream:= TLightStream.Create(FTestFile, fmOpenRead OR fmShareDenyNone);
+  try
+    Assert.AreEqual('first', Stream.ReadString);
+
+    Other:= TFileStream.Create(FTestFile, fmOpenReadWrite OR fmShareDenyNone);
+    try
+      Other.Size:= Other.Size - 1;
+    finally
+      FreeAndNil(Other);
+    end;
+
+    Assert.WillRaise(procedure begin Stream.ReadString; end, EStreamDataError);
+  finally
+    FreeAndNil(Stream);
   end;
 end;
 

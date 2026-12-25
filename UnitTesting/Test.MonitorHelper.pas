@@ -12,7 +12,7 @@ interface
 
 uses
   DUnitX.TestFramework,
-  Winapi.Windows, System.SysUtils,
+  Winapi.Windows, Winapi.MultiMon, System.SysUtils, Vcl.Forms,
   MonitorHelper;
 
 type
@@ -23,6 +23,8 @@ type
     procedure DeviceMode_HasTheSizeOfTheWindowsRecord;
     [Test]
     procedure DeviceMode_FieldsAreAtTheWindowsOffsets;
+    [Test]
+    procedure DeviceID_IsTheMonitorOnTheOutputOfItsHandle;
   end;
 
 implementation
@@ -60,6 +62,25 @@ begin
   Assert.AreEqual(winOfs(@Win.dmPelsHeight),         ownOfs(@Own.dmPelsHeight),                'dmPelsHeight');
   Assert.AreEqual(winOfs(@Win.dmDisplayFrequency),   ownOfs(@Own.dmDisplayFrequency),          'dmDisplayFrequency');
   Assert.AreEqual(winOfs(@Win.dmPanningHeight),      ownOfs(@Own.dmPanningHeight),             'dmPanningHeight');
+end;
+
+
+{ Windows names a monitor after its output: '\\.\DISPLAY1\Monitor0' is connected to '\\.\DISPLAY1'.
+  So the name proves that each monitor was looked up on its own output. With one screen the old lookup could pass too. }
+procedure TTestMonitorHelper.DeviceID_IsTheMonitorOnTheOutputOfItsHandle;
+VAR
+  Info: TMonitorInfoEx;
+  Output: string;
+begin
+  Assert.IsTrue(Screen.MonitorCount > 0, 'Precondition: at least one monitor');
+  for VAR i:= 0 to Screen.MonitorCount-1 DO
+   begin
+    Info.cbSize:= SizeOf(Info);
+    Assert.IsTrue(GetMonitorInfo(Screen.Monitors[i].Handle, @Info), 'GetMonitorInfo');
+    Output:= Info.szDevice;
+    Assert.StartsWith(Output+ '\', Screen.Monitors[i].FriendlyName);
+    Assert.StartsWith('MONITOR\', Screen.Monitors[i].DeviceID);
+   end;
 end;
 
 

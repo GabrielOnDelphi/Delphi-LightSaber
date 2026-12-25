@@ -414,6 +414,18 @@ type
     [Test]
     procedure TestBackupFileIncrement;
 
+    [Test]
+    procedure TestBackupFileIncrement_ExtensionEndsInDigit_KeepsExtension;
+
+    [Test]
+    procedure TestCopyFileTop_ShortSource_CopiesAll;
+
+    [Test]
+    procedure TestMergeFiles_OutputInSameFolder_SecondRun;
+
+    [Test]
+    procedure TestMergeTwoFiles_InputsUnchanged;
+
     { A failed copy, a long path, a long folder }
     [Test]
     procedure TestCopyFile_MissingSource_Logs;
@@ -429,7 +441,25 @@ type
     [Test]
     procedure TestListFilesOf_LongRoot_RaisesTyped;
 
+    [Test]
+    procedure TestForceDirectoriesB_RelativePath_Created;
+
+    [Test]
+    procedure TestListFilesOf_ExcludedFolder_KeepsFilesOfItsParent;
+
+    [Test]
+    procedure TestCopyFolder_EmptySubfolder_Created;
+
+    [Test]
+    procedure TestCopyFolder_FileFilter_NoEmptySubfolder;
+
+    [Test]
+    procedure TestCopyFolder_NoFiles_DestinationImpossible_NotZero;
+
     {$IFDEF MSWINDOWS}
+    [Test]
+    procedure TestListFilesOf_SubfolderEndsInSpace_Listed;
+
     [Test]
     procedure TestListFilesOf_LongSubfolder_Listed;
 
@@ -439,6 +469,9 @@ type
 
     [Test]
     procedure TestGetFolderSize_Over260Subfolder;
+
+    [Test]
+    procedure TestGetFolderSize_UnreadableFile_NotSubtracted;
 
     [Test]
     procedure TestCopyFolder_Over260Subfolder;
@@ -955,6 +988,7 @@ begin
   Assert.AreEqual('.txt', ExtensionFromMimeType('text/plain'));
   Assert.AreEqual('.jpg', ExtensionFromMimeType('image/jpeg'));
   Assert.AreEqual('.png', ExtensionFromMimeType('image/png'));
+  Assert.AreEqual('.webp', ExtensionFromMimeType('image/webp'));   { ExtensionToMimeType gives this type for a .webp file }
   Assert.AreEqual('', ExtensionFromMimeType('application/unknown'));
 end;
 
@@ -1339,7 +1373,7 @@ begin
 
     Assert.IsFalse(FileMoveTo(SrcFile, DestFile, TRUE), 'A missing source must give FALSE');
     Assert.AreEqual('old content', TFile.ReadAllText(DestFile), 'The existing target must not change');
-    Assert.AreEqual(1, Length(TDirectory.GetFiles(Folder)), 'Only the target may be left in the folder');
+    Assert.AreEqual(1, Integer(Length(TDirectory.GetFiles(Folder))), 'Only the target may be left in the folder');
   finally
     DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
   end;
@@ -1362,7 +1396,7 @@ begin
     Assert.IsTrue(FileMoveReplace(SrcFile, DestFile));
     Assert.IsFalse(FileExists(SrcFile), 'The source must be gone');
     Assert.AreEqual('new content', TFile.ReadAllText(DestFile), 'The target must hold the content of the source');
-    Assert.AreEqual(1, Length(TDirectory.GetFiles(Folder)), 'The renamed-aside old target must be deleted');
+    Assert.AreEqual(1, Integer(Length(TDirectory.GetFiles(Folder))), 'The renamed-aside old target must be deleted');
   finally
     DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
   end;
@@ -1382,7 +1416,7 @@ begin
     Assert.IsTrue(FileMoveReplace(SrcFile, DestFile));
     Assert.IsFalse(FileExists(SrcFile), 'The source must be gone');
     Assert.AreEqual('new content', TFile.ReadAllText(DestFile));
-    Assert.AreEqual(1, Length(TDirectory.GetFiles(Folder)), 'Only the moved file may be left in the folder');
+    Assert.AreEqual(1, Integer(Length(TDirectory.GetFiles(Folder))), 'Only the moved file may be left in the folder');
   finally
     DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
   end;
@@ -1401,7 +1435,7 @@ begin
 
     Assert.IsFalse(FileMoveReplace(SrcFile, DestFile), 'A missing source must give FALSE');
     Assert.AreEqual('old content', TFile.ReadAllText(DestFile), 'The existing target must not change');
-    Assert.AreEqual(1, Length(TDirectory.GetFiles(Folder)), 'Only the target may be left in the folder');
+    Assert.AreEqual(1, Integer(Length(TDirectory.GetFiles(Folder))), 'Only the target may be left in the folder');
   finally
     DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
   end;
@@ -1433,7 +1467,7 @@ begin
 
     Assert.IsTrue(FileExists(SrcFile), 'The source must stay where it was');
     Assert.AreEqual('old content', TFile.ReadAllText(DestFile), 'The old target must be back under its own name');
-    Assert.AreEqual(2, Length(TDirectory.GetFiles(Folder)), 'No renamed-aside copy of the old target may be left');
+    Assert.AreEqual(2, Integer(Length(TDirectory.GetFiles(Folder))), 'No renamed-aside copy of the old target may be left');
   finally
     DeleteDeleteTestFolder(Folder, MoveReplacePrefix);
   end;
@@ -1725,6 +1759,67 @@ begin
 end;
 
 
+{ The '3' of '.mp3' belongs to the extension. A second backup named song.mp4.bak looks like the backup of another file }
+procedure TTestLightCoreIO.TestBackupFileIncrement_ExtensionEndsInDigit_KeepsExtension;
+var
+  Source: string;
+begin
+  Source:= TPath.Combine(FTestDir, 'song.mp3');
+  TFile.WriteAllText(Source, 'music');
+  Assert.AreEqual(Source+ '.bak',     BackupFileIncrement(Source), 'First backup');
+  Assert.AreEqual(Source+ '_001.bak', BackupFileIncrement(Source), 'Second backup');
+  Assert.AreEqual(Source+ '_002.bak', BackupFileIncrement(Source), 'Third backup');
+end;
+
+
+procedure TTestLightCoreIO.TestCopyFileTop_ShortSource_CopiesAll;
+var
+  Source, Dest: string;
+begin
+  Source:= TPath.Combine(FTestDir, 'short.txt');
+  Dest  := TPath.Combine(FTestDir, 'top.txt');
+  TFile.WriteAllText(Source, 'ABCDE');
+  CopyFileTop(Source, Dest, 3);
+  Assert.AreEqual('ABC', TFile.ReadAllText(Dest), 'The first 3 bytes');
+  Assert.WillNotRaise(procedure begin CopyFileTop(Source, Dest, 100); end, NIL, 'A source shorter than CopyBytes');
+  Assert.AreEqual('ABCDE', TFile.ReadAllText(Dest), 'All 5 bytes of the source');
+end;
+
+
+{ On the second run the output file matches the filter. It must not be merged into itself }
+procedure TTestLightCoreIO.TestMergeFiles_OutputInSameFolder_SecondRun;
+var
+  Dir, OutFile: string;
+begin
+  Dir    := TPath.Combine(FTestDir, 'Merge');
+  OutFile:= TPath.Combine(Dir, 'z.txt');
+  TDirectory.CreateDirectory(Dir);
+  TFile.WriteAllText(TPath.Combine(Dir, 'a.txt'), 'A');
+  Assert.AreEqual(1, MergeFiles(Dir, '*.txt', OutFile, '', FALSE, TRUE), 'First run: count of the merged files');
+  Assert.WillNotRaise(procedure begin Assert.AreEqual(1, MergeFiles(Dir, '*.txt', OutFile, '', FALSE, TRUE), 'Second run: count of the merged files'); end, NIL, 'Second run');
+  Assert.AreEqual('AA', TFile.ReadAllText(OutFile), 'The second run appends to the output of the first');
+end;
+
+
+procedure TTestLightCoreIO.TestMergeTwoFiles_InputsUnchanged;
+var
+  File1, File2, OutFile: string;
+begin
+  File1  := TPath.Combine(FTestDir, 'one.txt');
+  File2  := TPath.Combine(FTestDir, 'two.txt');
+  OutFile:= TPath.Combine(FTestDir, 'both.txt');
+  TFile.WriteAllText(File1, 'ONE');
+  TFile.WriteAllText(File2, 'TWO');
+  MergeTwoFiles(File1, File2, OutFile, '-');
+  Assert.AreEqual('ONE-TWO', TFile.ReadAllText(OutFile), 'The merged file');
+
+  { The output starts as a copy of the first file, so the second file as output would be overwritten before it is read }
+  Assert.WillRaise(procedure begin MergeTwoFiles(File1, File2, File2, '-'); end, Exception, 'The output is the second input file');
+  Assert.AreEqual('ONE', TFile.ReadAllText(File1), 'The first input file');
+  Assert.AreEqual('TWO', TFile.ReadAllText(File2), 'The second input file');
+end;
+
+
 { CopyFile returns FALSE when the copy fails; the log must say which file and why }
 procedure TTestLightCoreIO.TestCopyFile_MissingSource_Logs;
 var
@@ -1791,6 +1886,100 @@ begin
 end;
 
 
+{ System.SysUtils.ForceDirectories raises on a relative path with one level. ForceDirectoriesB promises never to raise }
+procedure TTestLightCoreIO.TestForceDirectoriesB_RelativePath_Created;
+var
+  OldDir: string;
+begin
+  OldDir:= GetCurrentDir;
+  Assert.IsTrue(SetCurrentDir(FTestDir), 'Precondition: cannot enter '+ FTestDir);
+  try
+    Assert.IsTrue(ForceDirectoriesB('Relative'), 'One level');
+    Assert.IsTrue(ForceDirectoriesB('Relative2'+ PathDelim+ 'Sub'), 'Two levels');
+  finally
+    SetCurrentDir(OldDir);   { TearDown cannot delete the current directory }
+  end;
+  Assert.IsTrue(TDirectory.Exists(TPath.Combine(FTestDir, 'Relative')));
+  Assert.IsTrue(TDirectory.Exists(TPath.Combine(FTestDir, 'Relative2'+ PathDelim+ 'Sub')));
+end;
+
+
+{ Only the excluded folder and what lies below it is skipped, not the folders above it }
+procedure TTestLightCoreIO.TestListFilesOf_ExcludedFolder_KeepsFilesOfItsParent;
+var
+  Parent, Skip: string;
+  Excluded, Files: TStringList;
+begin
+  Parent:= TPath.Combine(FTestDir, 'Parent');
+  Skip  := TPath.Combine(Parent, 'Skip');
+  TDirectory.CreateDirectory(TPath.Combine(Skip, 'Below'));
+  TFile.WriteAllText(TPath.Combine(Parent, 'keep.txt'), 'a');
+  TFile.WriteAllText(TPath.Combine(Skip, 'skip.txt'), 'b');
+  TFile.WriteAllText(TPath.Combine(TPath.Combine(Skip, 'Below'), 'below.txt'), 'c');
+
+  Files:= NIL;
+  Excluded:= TStringList.Create;
+  try
+    Excluded.Add(Skip);
+    Files:= ListFilesOf(FTestDir, '*.*', FALSE, TRUE, Excluded);
+    Assert.IsTrue(Files.IndexOf('keep.txt') >= 0, 'A file in the parent of the excluded folder must be listed');
+    Assert.IsTrue(Files.IndexOf('skip.txt') < 0, 'A file in the excluded folder must be skipped');
+    Assert.IsTrue(Files.IndexOf('below.txt') < 0, 'A file below the excluded folder must be skipped');
+    Assert.AreEqual(2, Files.Count, 'test.txt of the root folder and keep.txt. Got: '+ Files.Text);
+  finally
+    FreeAndNil(Files);
+    FreeAndNil(Excluded);
+  end;
+end;
+
+
+procedure TTestLightCoreIO.TestCopyFolder_EmptySubfolder_Created;
+var
+  SrcDir, DestDir: string;
+begin
+  SrcDir := TPath.Combine(FTestDir, 'copysrc');
+  DestDir:= TPath.Combine(FTestDir, 'copydest');
+  TDirectory.CreateDirectory(TPath.Combine(SrcDir, 'Empty'));
+  TDirectory.CreateDirectory(TPath.Combine(TPath.Combine(SrcDir, 'Full'), 'EmptyBelow'));
+  TFile.WriteAllText(TPath.Combine(TPath.Combine(SrcDir, 'Full'), 'file.txt'), 'content');
+
+  Assert.AreEqual(0, CopyFolder(SrcDir, DestDir), 'Count of failed copies');
+  Assert.IsTrue(TFile.Exists(TPath.Combine(TPath.Combine(DestDir, 'Full'), 'file.txt')));
+  Assert.IsTrue(TDirectory.Exists(TPath.Combine(DestDir, 'Empty')), 'An empty subfolder must be created in the destination');
+  Assert.IsTrue(TDirectory.Exists(TPath.Combine(TPath.Combine(DestDir, 'Full'), 'EmptyBelow')), 'An empty subfolder of a subfolder too');
+end;
+
+
+{ With a file filter, the subfolders that hold no matching file are not wanted }
+procedure TTestLightCoreIO.TestCopyFolder_FileFilter_NoEmptySubfolder;
+var
+  SrcDir, DestDir: string;
+begin
+  SrcDir := TPath.Combine(FTestDir, 'copysrc');
+  DestDir:= TPath.Combine(FTestDir, 'copydest');
+  TDirectory.CreateDirectory(TPath.Combine(SrcDir, 'Empty'));
+  TFile.WriteAllText(TPath.Combine(SrcDir, 'file.txt'), 'content');
+
+  Assert.AreEqual(0, CopyFolder(SrcDir, DestDir, TRUE, '*.txt'), 'Count of failed copies');
+  Assert.IsTrue(TFile.Exists(TPath.Combine(DestDir, 'file.txt')));
+  Assert.IsFalse(TDirectory.Exists(TPath.Combine(DestDir, 'Empty')), 'A filtered copy must not create an empty subfolder');
+end;
+
+
+{ The destination lies below a file, so it cannot be created. The source holds a subfolder and no file.
+  0 would tell MoveFolder that the copy is complete, and MoveFolder would delete the source }
+procedure TTestLightCoreIO.TestCopyFolder_NoFiles_DestinationImpossible_NotZero;
+var
+  SrcDir: string;
+begin
+  SrcDir:= TPath.Combine(FTestDir, 'copysrc');
+  TDirectory.CreateDirectory(TPath.Combine(SrcDir, 'Empty'));
+  Assert.IsTrue(TFile.Exists(FTestFile), 'Precondition: the file that blocks the destination');
+
+  Assert.AreEqual(1, CopyFolder(SrcDir, TPath.Combine(FTestFile, 'copydest')), 'A destination that cannot be created is a failure, also with no file to copy');
+end;
+
+
 {$IFDEF MSWINDOWS}
 { ListFilesOf must list the files of a subfolder whose path is longer than MAXPATH, in the plain form (no \\?\ prefix).
   Until 2026-12-13 it skipped such a subfolder with a warning, so DHC Dashboard and TokenVampire logged 5 warnings per scan
@@ -1804,7 +1993,7 @@ var
   Files: TStringList;
 begin
   LongSub:= TPath.Combine(FTestDir, StringOfChar('L', TargetLen - Length(FTestDir) - 1));
-  Assert.AreEqual(TargetLen, Length(LongSub), 'Test data: the length of the subfolder path');
+  Assert.AreEqual(TargetLen, Integer(Length(LongSub)), 'Test data: the length of the subfolder path');
   Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ LongSub), 'Cannot create the long test folder: '+ LongSub);
   LongFile:= LongSub+ '\inside.txt';
   try
@@ -1878,7 +2067,7 @@ begin
   Mid := TPath.Combine(FTestDir, StringOfChar('M', MidLen - Length(FTestDir) - 1));
   Long:= Mid+ '\'+ StringOfChar('L', Over260Len - MidLen - 1);
   Deep:= Long+ '\deep';
-  Assert.AreEqual(Over260Len, Length(Long), 'Test data: the length of the long subfolder path');
+  Assert.AreEqual(Over260Len, Integer(Length(Long)), 'Test data: the length of the long subfolder path');
   Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Mid),  'Cannot create the test folder: '+ Mid);
   Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Long), 'Cannot create the test folder: '+ Long);
   Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Deep), 'Cannot create the test folder: '+ Deep);
@@ -1927,6 +2116,30 @@ begin
 end;
 
 
+{ GetFileSize answers -1 for a file whose name ends in a space, because Windows drops the space from the plain path.
+  GetFolderSize must leave such a file out, not take 1 byte off the total }
+procedure TTestLightCoreIO.TestGetFolderSize_UnreadableFile_NotSubtracted;
+var
+  Odd: string;
+  Files: TStringList;
+begin
+  Odd:= TPath.Combine(FTestDir, 'odd.txt')+ ' ';
+  try
+    writeFileExtended(Odd, 'AAAAA');
+    Files:= ListFilesOf(FTestDir, '*.*', TRUE, TRUE);
+    try
+      Assert.IsTrue(Files.IndexOf(Odd) >= 0, 'Precondition: the file must be listed. Got: '+ Files.Text);
+    finally
+      FreeAndNil(Files);
+    end;
+    Assert.AreEqual(Int64(-1), GetFileSize(Odd), 'Precondition: the size of the file cannot be read');
+    Assert.AreEqual(TFile.GetSize(FTestFile), GetFolderSize(FTestDir), 'The size of test.txt alone');
+  finally
+    System.SysUtils.DeleteFile('\\?\'+ Odd);
+  end;
+end;
+
+
 { CopyFolder must copy a subfolder over MAX_PATH, to a destination that is over MAX_PATH too.
   A file it cannot copy makes MoveFolder refuse; a file that ListFilesOf skips is left out of the copy with no failure counted. }
 procedure TTestLightCoreIO.TestCopyFolder_Over260Subfolder;
@@ -1962,6 +2175,31 @@ begin
     Assert.AreEqual('AAAAABBBBBBB', TFile.ReadAllText(OutFile), 'inside.txt, then deeper.txt (the folder walk goes top down)');
   finally
     if Mid <> '' then deleteTreeExtended('\\?\'+ Mid, FTestDir);
+  end;
+end;
+
+
+{ A folder whose name ends in a space can be made only through the \\?\ form. Linux and a NAS make such folders too.
+  ListFilesOf must list its files: MoveFolder deletes the source, so a file that is skipped in silence is lost. }
+procedure TTestLightCoreIO.TestListFilesOf_SubfolderEndsInSpace_Listed;
+var
+  SpaceDir: string;
+  Files: TStringList;
+begin
+  SpaceDir:= TPath.Combine(FTestDir, 'Space')+ ' ';
+  try
+    Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ SpaceDir), 'Precondition: cannot create the test folder');
+    writeFileExtended(SpaceDir+ '\inside.txt', 'AAAAA');
+
+    Files:= ListFilesOf(FTestDir, '*.*', TRUE, TRUE);
+    try
+      Assert.IsTrue(Files.IndexOf(SpaceDir+ '\inside.txt') >= 0, 'The file of the folder "Space " must be listed. Got: '+ Files.Text);
+      Assert.AreEqual(2, Files.Count, 'test.txt and inside.txt. Got: '+ Files.Text);
+    finally
+      FreeAndNil(Files);
+    end;
+  finally
+    deleteTreeExtended('\\?\'+ SpaceDir, FTestDir);
   end;
 end;
 

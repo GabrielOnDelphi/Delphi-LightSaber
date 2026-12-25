@@ -76,7 +76,15 @@ uses
   Test.LightVcl.Common.WindowMetrics in 'Test.LightVcl.Common.WindowMetrics.pas',
   LightVcl.Common.WindowMetrics in '..\FrameVCL\LightVcl.Common.WindowMetrics.pas',
   Test.LightVcl.Common.CpuMonitor in 'Test.LightVcl.Common.CpuMonitor.pas',
-  LightVcl.Common.CpuMonitor in '..\FrameVCL\LightVcl.Common.CpuMonitor.pas';
+  LightVcl.Common.CpuMonitor in '..\FrameVCL\LightVcl.Common.CpuMonitor.pas',
+  Test.LightVcl.Common.MemoInputBox in 'Test.LightVcl.Common.MemoInputBox.pas',
+  LightVcl.Common.MemoInputBox in '..\FrameVCL\LightVcl.Common.MemoInputBox.pas',
+  Test.LightVcl.Common.Reports in 'Test.LightVcl.Common.Reports.pas',
+  LightVcl.Common.Reports in '..\FrameVCL\LightVcl.Common.Reports.pas',
+  Test.LightVcl.Common.KeybShortcuts in 'Test.LightVcl.Common.KeybShortcuts.pas',
+  LightVcl.Common.KeybShortcuts in '..\FrameVCL\LightVcl.Common.KeybShortcuts.pas',
+  Test.LightVcl.Common.SystemSecurity in 'Test.LightVcl.Common.SystemSecurity.pas',
+  LightVcl.Common.SystemSecurity in '..\FrameVCL\LightVcl.Common.SystemSecurity.pas';
 
 {$IFNDEF TESTINSIGHT}
 var

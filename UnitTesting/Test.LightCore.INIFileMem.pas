@@ -90,6 +90,18 @@ type
     [Test]
     procedure DateAndDouble_RoundTrip;
 
+    { The decimal separator of the PC is not the one in the file }
+    [Test]
+    [TestCase('Comma to point', ',|.', '|')]
+    [TestCase('Point to comma', '.|,', '|')]
+    procedure ReadDouble_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+    [Test]
+    [TestCase('Comma to point', ',|.', '|')]
+    [TestCase('Point to comma', '.|,', '|')]
+    procedure ReadFloat_WithSection_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+    [Test]
+    procedure ReadDouble_NotANumber_ReturnsDefault;
+
     { The save through a temp file }
     [Test]
     procedure FirstSave_NoFile_CreatesOnlyTheIniFile;
@@ -856,6 +868,87 @@ begin
     Assert.AreEqual(Double(EncodeDate(2026, 3, 15)), Double(Ini.ReadDate('Date', 0)), 0.0001, 'Date');
     Assert.AreEqual(2.25, Ini.Read('Dbl', NoDbl), 0.0001, 'Double');
     Assert.AreEqual(-1.0, Ini.Read('NoSuchDbl', NoDbl), 0.0001, 'A missing Double must give the default');
+  FINALLY
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ Written by one object, read from the disk by a second one, as after a change of the regional settings of Windows }
+procedure TTestMemIniFileExSave.ReadDouble_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+VAR
+  Ini: TMemIniFileEx;
+  Value, Tiny: Double;
+begin
+  VAR OldSeparator:= FormatSettings.DecimalSeparator;
+  TRY
+    FormatSettings.DecimalSeparator:= SavedWith[1];
+    Ini:= NewIni;
+    TRY
+      Ini.Write('Value', -1234.5);
+      Ini.Write('Tiny', 1.5E-10);     { Written with an exponent }
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+
+    FormatSettings.DecimalSeparator:= ReadWith[1];
+    Ini:= NewIni;
+    TRY
+      Value:= Ini.Read('Value', 7.0);
+      Tiny := Ini.Read('Tiny' , 7.0);
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+  FINALLY
+    FormatSettings.DecimalSeparator:= OldSeparator;
+  END;
+
+  Assert.AreEqual('-1234' + SavedWith + '5', ReadBack('S', 'Value'), 'The saved format must stay: older versions read the same file');
+  Assert.AreEqual(-1234.5, Value, 0.0001);
+  Assert.AreEqual(1.5E-10, Tiny, 1E-12);
+end;
+
+
+procedure TTestMemIniFileExSave.ReadFloat_WithSection_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+VAR
+  Ini: TMemIniFileEx;
+  Value: Double;
+begin
+  VAR OldSeparator:= FormatSettings.DecimalSeparator;
+  TRY
+    FormatSettings.DecimalSeparator:= SavedWith[1];
+    Ini:= NewIni;
+    TRY
+      Ini.WriteFloat('OtherSection', 'Value', 0.25);
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+
+    FormatSettings.DecimalSeparator:= ReadWith[1];
+    Ini:= NewIni;
+    TRY
+      Value:= Ini.ReadFloat('OtherSection', 'Value', 7.0);
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+  FINALLY
+    FormatSettings.DecimalSeparator:= OldSeparator;
+  END;
+
+  Assert.AreEqual(0.25, Value, 0.0001);
+end;
+
+
+procedure TTestMemIniFileExSave.ReadDouble_NotANumber_ReturnsDefault;
+begin
+  VAR Ini:= NewIni;
+  TRY
+    Ini.Write('Text' , 'abc');
+    Ini.Write('Mixed', '1.234,5');
+    Ini.Write('Empty', '');
+    Assert.AreEqual(7.0, Ini.Read('Text' , 7.0), 0.0001, 'Text');
+    Assert.AreEqual(7.0, Ini.Read('Mixed', 7.0), 0.0001, 'Two separators');
+    Assert.AreEqual(7.0, Ini.Read('Empty', 7.0), 0.0001, 'Empty value');
   FINALLY
     FreeAndNil(Ini);
   END;

@@ -15,6 +15,8 @@ uses
   System.SysUtils,
   System.Classes,
   LightCore.Types,
+  LightCore.AppData,
+  LightCore.LogTypes,
   LightCore.Internet;
 
 type
@@ -84,7 +86,23 @@ type
     [TestCase('WWW', 'www.example.com,True')]
     [TestCase('NoProtocol', 'example.com,False')]
     [TestCase('Empty', ',False')]
+    [TestCase('WwwUpperCase', 'WWW.Example.com,True')]
+    [TestCase('FtpWww', 'ftp://www.example.com,True')]
+    [TestCase('FileInWwwFolder', 'C:\www.x\a.jpg,False')]
+    [TestCase('FileInWwwFolderSlashes', 'C:/www.x/a.jpg,False')]
+    [TestCase('NetworkWwwServer', '\\www.x\share\a.jpg,False')]
+    [TestCase('RelativeWwwFolder', 'pics\www.x\a.jpg,False')]
     procedure TestCheckURLStart(const URL: string; Expected: Boolean);
+
+    { UrlRemoveStart needs TRUE for an address with a protocol }
+    [Test]
+    [TestCase('Www', 'www.example.com,True')]
+    [TestCase('HttpWww', 'http://www.example.com,True')]
+    [TestCase('HttpsWww', 'HTTPS://WWW.example.com,True')]
+    [TestCase('HttpNoWww', 'http://example.com,False')]
+    [TestCase('WwwInsideHost', 'http://a.www.example.com,False')]
+    [TestCase('FileInWwwFolder', 'C:\www.x\a.jpg,False')]
+    procedure TestCheckWwwStart(const URL: string; Expected: Boolean);
 
     [Test]
     [TestCase('ValidChars', 'http://example.com/path,True')]
@@ -323,6 +341,46 @@ type
     procedure FileIsInFolder_NoTrailingSlash;           { X2w }
     [Test]
     procedure IsWebPage_QueryAndDoubleExtension;        { X2x }
+
+    { OpenURL tests. IsAllowedURL starts nothing }
+    [Test]
+    [TestCase('Http'         , 'http://www.bionixwallpaper.com/')]
+    [TestCase('Https'        , 'https://gabrielmoraru.com/a%20b?x=1&y=2#soft')]
+    [TestCase('UpperCase'    , 'HTTPS://GABRIELMORARU.COM')]
+    [TestCase('Mail'         , 'mailto:somebody@example.com?subject=Hello%20World')]
+    [TestCase('MailNoAddress', 'mailto:?subject=Hello')]
+    [TestCase('Claude'       , 'claude://code/new?folder=C%3A%5CProjects&q=hi')]
+    procedure Test_IsAllowedURL_Accepts(CONST URL: string);
+
+    [Test]
+    [TestCase('Empty'         , '')]
+    [TestCase('DrivePath'     , 'C:\Windows\System32\calc.exe')]
+    [TestCase('DriveSlash'    , 'C:/Windows/System32/calc.exe')]
+    [TestCase('UncPath'       , '\\server\share\x.exe')]
+    [TestCase('UncSlash'      , '//server/share/x.exe')]
+    [TestCase('RelativeName'  , 'calc.exe')]
+    [TestCase('NameLikeHttp'  , 'http.exe')]
+    [TestCase('NoScheme'      , 'www.bionixwallpaper.com')]
+    [TestCase('File'          , 'file:///C:/Windows/System32/calc.exe')]
+    [TestCase('Shell'         , 'shell:startup')]
+    [TestCase('SearchMs'      , 'search-ms:query=x')]
+    [TestCase('MsMsdt'        , 'ms-msdt:/id PCWDiagnostic')]
+    [TestCase('Javascript'    , 'javascript:alert(1)')]
+    [TestCase('HttpNoSlashes' , 'http:calc.exe')]
+    [TestCase('HttpBackslash' , 'http:\\server\x.exe')]
+    [TestCase('OnlyHttps'     , 'https://')]
+    [TestCase('OnlyMail'      , 'mailto:')]
+    [TestCase('BioniXDefault' , '<DEFAULT>')]
+    procedure Test_IsAllowedURL_Refuses(CONST URL: string);
+
+    [Test]
+    procedure Test_IsAllowedURL_RefusesHiddenPath;
+
+    [Test]
+    procedure Test_OpenURL_RefusedTextIsLogged;
+
+    [Test]
+    procedure Test_OpenURL_EmptyTextIsNotLogged;
   end;
 
 implementation
@@ -340,6 +398,11 @@ end;
 procedure TTestInternet.TestCheckURLStart(const URL: string; Expected: Boolean);
 begin
   Assert.AreEqual(Expected, CheckURLStart(URL));
+end;
+
+procedure TTestInternet.TestCheckWwwStart(const URL: string; Expected: Boolean);
+begin
+  Assert.AreEqual(Expected, CheckWwwStart(URL));
 end;
 
 procedure TTestInternet.TestValidUrlChars(const URL: string; Expected: Boolean);
@@ -551,7 +614,7 @@ VAR
 begin
   Parts:= ParseURL('http://user:pass@www.example.com/path/file.html?query=value');
 
-  Assert.AreEqual(6, Length(Parts), 'Should return 6 parts');
+  Assert.AreEqual(6, Integer(Length(Parts)), 'Should return 6 parts');
   Assert.AreEqual('http', Parts[0], 'Scheme should be http');
   Assert.AreEqual('www.example.com', Parts[1], 'Host should be www.example.com');
   Assert.AreEqual('user', Parts[2], 'User should be user');
@@ -567,7 +630,7 @@ VAR
 begin
   Parts:= ParseURL('http://www.example.com/');
 
-  Assert.AreEqual(6, Length(Parts), 'Should return 6 parts');
+  Assert.AreEqual(6, Integer(Length(Parts)), 'Should return 6 parts');
   Assert.AreEqual('http', Parts[0], 'Scheme should be http');
   Assert.AreEqual('www.example.com', Parts[1], 'Host should be www.example.com');
   Assert.AreEqual('', Parts[2], 'User should be empty');
@@ -595,7 +658,7 @@ VAR
 begin
   Parts:= ParseURL('');
 
-  Assert.AreEqual(6, Length(Parts), 'Should return 6 parts even for empty URL');
+  Assert.AreEqual(6, Integer(Length(Parts)), 'Should return 6 parts even for empty URL');
   Assert.AreEqual('', Parts[0], 'All parts should be empty for empty URL');
   Assert.AreEqual('', Parts[1], 'All parts should be empty for empty URL');
 end;
@@ -905,6 +968,55 @@ begin
   Assert.IsFalse(IsWebPage('http://x.com/a.html.zip'));
   Assert.IsTrue (IsWebPage('http://x.com/page.php?id=1'));
   Assert.IsTrue (IsWebPage('http://a.com?x=1'));
+end;
+
+
+procedure TTestInternetRegression.Test_IsAllowedURL_Accepts(CONST URL: string);
+begin
+  Assert.IsTrue(IsAllowedURL(URL), URL);
+end;
+
+
+procedure TTestInternetRegression.Test_IsAllowedURL_Refuses(CONST URL: string);
+begin
+  Assert.IsFalse(IsAllowedURL(URL), URL);
+end;
+
+
+{ White space in front of a path, and a control character inside a link. A [TestCase] would trim these texts. }
+procedure TTestInternetRegression.Test_IsAllowedURL_RefusesHiddenPath;
+begin
+  Assert.IsFalse(IsAllowedURL('  C:\Windows\System32\calc.exe')   , 'Spaces');
+  Assert.IsFalse(IsAllowedURL(#9'calc.exe')                        , 'Tab');
+  Assert.IsFalse(IsAllowedURL(#0'calc.exe')                        , 'Zero character');
+  Assert.IsFalse(IsAllowedURL(#13#10'\\server\share\x.exe')       , 'Line end');
+  Assert.IsFalse(IsAllowedURL('https://a.com'#13#10'calc.exe')     , 'Two lines');
+  Assert.IsFalse(IsAllowedURL('https://a.com'#0)                   , 'Zero character at the end');
+end;
+
+
+{ The name does not exist, so this test starts nothing even when OpenURL does not refuse it }
+procedure TTestInternetRegression.Test_OpenURL_RefusedTextIsLogged;
+CONST
+  NoProgram = 'LightSaber-no-such-program.qqq';
+VAR
+  Before: Integer;
+begin
+  Before:= AppDataCore.RamLog.Count(TRUE, lvWarnings);
+  OpenURL(NoProgram);
+  OpenURL('  '+ NoProgram+ #13#10);
+  Assert.AreEqual(Before + 2, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'One warning for each refused text');
+end;
+
+
+procedure TTestInternetRegression.Test_OpenURL_EmptyTextIsNotLogged;
+VAR
+  Before: Integer;
+begin
+  Before:= AppDataCore.RamLog.Count(TRUE, lvWarnings);
+  OpenURL('');
+  OpenURL('   ');
+  Assert.AreEqual(Before, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'Nothing to open is no fault');
 end;
 
 

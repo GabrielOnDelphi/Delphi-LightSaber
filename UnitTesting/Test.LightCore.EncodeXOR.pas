@@ -230,7 +230,7 @@ begin
   Encoded := EncodeDecode_XOR(Original, Key);
   Decoded := EncodeDecode_XOR(Encoded, Key);
 
-  Assert.AreEqual(Length(Original), Length(Decoded), 'Length should be preserved');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(Decoded)), 'Length should be preserved');
   for i := 0 to High(Original) do
     Assert.AreEqual(Original[i], Decoded[i], Format('Byte at index %d should match', [i]));
 end;
@@ -249,7 +249,7 @@ begin
 
   SetLength(ResultBytes, 0);
   ResultBytes := EncodeDecode_XOR(ResultBytes, 42);
-  Assert.AreEqual(0, Length(ResultBytes), 'XOR of empty byte array should be empty');
+  Assert.AreEqual(0, Integer(Length(ResultBytes)), 'XOR of empty byte array should be empty');
 end;
 
 procedure TTestEncodeXOR.TestEncodeDecode_XOR_KeyZero;

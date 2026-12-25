@@ -94,6 +94,15 @@ type
     [Test]
     procedure TestFlipDown_DoubleFlipRestores;
 
+    [Test]
+    procedure TestFlipDown_PalettedBitmap_KeepsItsColors;
+
+    [Test]
+    procedure TestFlipDown_DeviceBitmap_SwapsTheRows;
+
+    [Test]
+    procedure TestFlipDown_EveryFormat_LeavesTheSharedImageAlone;
+
     { FlipRight Tests }
     [Test]
     procedure TestFlipRight_BasicCall;
@@ -116,7 +125,7 @@ type
 implementation
 
 uses
-  LightVcl.Graph.FX;
+  LightVcl.Graph.FX, LightVcl.Graph.UtilGray;
 
 
 procedure TTestGraphFX.Setup;
@@ -441,6 +450,110 @@ begin
   FinalPixel:= FBitmap.Canvas.Pixels[50, 10];
 
   Assert.AreEqual(OriginalPixel, FinalPixel, 'Double flip should restore original');
+end;
+
+
+{ An 8-bit bitmap with a palette of its own (256 grays). Row y has the gray level 100 + 10*y: the halftone palette of Windows has other colors at these entries }
+procedure TTestGraphFX.TestFlipDown_PalettedBitmap_KeepsItsColors;
+const
+  W = 4;
+  H = 5;
+var
+  BMP: TBitmap;
+  y: Integer;
+begin
+  BMP:= TBitmap.Create;
+  try
+    BMP.PixelFormat:= pf8bit;
+    BMP.SetSize(W, H);
+    SetBitmapGrayPalette(BMP);
+    for y:= 0 to H-1 do
+      FillChar(BMP.ScanLine[y]^, W, 100 + 10*y);
+    Assert.AreEqual(Integer($646464), Integer(BMP.Canvas.Pixels[0, 0]), 'Precondition: entry 100 is gray 100');
+
+    FlipDown(BMP);
+
+    for y:= 0 to H-1 do
+      Assert.AreEqual(Integer((100 + 10*(H-1-y)) * $010101), Integer(BMP.Canvas.Pixels[1, y]), 'Row '+ IntToStr(y));
+  finally
+    FreeAndNil(BMP);
+  end;
+end;
+
+
+{ A device dependent bitmap has no pixels in memory that ScanLine could change }
+procedure TTestGraphFX.TestFlipDown_DeviceBitmap_SwapsTheRows;
+var
+  BMP: TBitmap;
+begin
+  BMP:= TBitmap.Create;
+  try
+    BMP.HandleType:= bmDDB;
+    BMP.SetSize(4, 3);
+    BMP.Canvas.Brush.Color:= clRed;
+    BMP.Canvas.FillRect(Rect(0, 0, 4, 1));
+    BMP.Canvas.Brush.Color:= clLime;
+    BMP.Canvas.FillRect(Rect(0, 1, 4, 2));
+    BMP.Canvas.Brush.Color:= clBlue;
+    BMP.Canvas.FillRect(Rect(0, 2, 4, 3));
+
+    FlipDown(BMP);
+
+    Assert.AreEqual(Integer(clBlue), Integer(BMP.Canvas.Pixels[2, 0]), 'Top row');
+    Assert.AreEqual(Integer(clLime), Integer(BMP.Canvas.Pixels[2, 1]), 'Middle row');
+    Assert.AreEqual(Integer(clRed),  Integer(BMP.Canvas.Pixels[2, 2]), 'Bottom row');
+  finally
+    FreeAndNil(BMP);
+  end;
+end;
+
+
+{ TBitmap.Assign shares the image between both bitmaps, and FlipDown changes the rows in place: the original must stay as it was.
+  TileBitmapMirror flips such a copy. The rows are compared byte by byte, so formats with less than 8 bits per pixel are covered too }
+procedure TTestGraphFX.TestFlipDown_EveryFormat_LeavesTheSharedImageAlone;
+const
+  W = 32;            { No fill bytes at the end of a row in any format: TBitmap does not copy them when it separates a shared image }
+  H = 5;
+  RowSize: array[pf1bit..pf32bit] of Integer = (4, 16, 32, 64, 64, 96, 128);   { Bytes per row }
+var
+  Original, Copy: TBitmap;
+  Fmt: TPixelFormat;
+  y, i: Integer;
+  Name: string;
+
+  function byteOf(BMP: TBitmap; Row, Index: Integer): Byte;
+  begin
+    Result:= PByte(BMP.ScanLine[Row])[Index];
+  end;
+
+begin
+  for Fmt:= pf1bit to pf32bit do
+   begin
+    Name:= 'Format '+ IntToStr(Ord(Fmt));
+    Copy:= NIL;
+    Original:= TBitmap.Create;
+    try
+      Original.PixelFormat:= Fmt;
+      Original.SetSize(W, H);
+      for y:= 0 to H-1 do
+        FillChar(Original.ScanLine[y]^, RowSize[Fmt], 16*y + 8);
+
+      Copy:= TBitmap.Create;
+      Copy.Assign(Original);
+      FlipDown(Copy);
+
+      Assert.AreEqual(Ord(Fmt), Ord(Copy.PixelFormat), Name+ ': the format must stay');
+      for y:= 0 to H-1 do
+        for i:= 0 to RowSize[Fmt]-1 do
+         begin
+          Assert.AreEqual(16*(H-1-y) + 8, Integer(byteOf(Copy,     y, i)), Name+ ', flipped row ' + IntToStr(y)+ ', byte '+ IntToStr(i));
+          Assert.AreEqual(16*y + 8,       Integer(byteOf(Original, y, i)), Name+ ', original row '+ IntToStr(y)+ ', byte '+ IntToStr(i));
+         end;
+    finally
+      FreeAndNil(Copy);
+      FreeAndNil(Original);
+    end;
+   end;
 end;
 
 

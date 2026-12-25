@@ -67,6 +67,12 @@ type
     [Test]
     procedure TestWriteReadDbl_Negative;
 
+    { The decimal separator of the PC is not the one in the file }
+    [Test]
+    [TestCase('Comma to point', ',|.', '|')]
+    [TestCase('Point to comma', '.|,', '|')]
+    procedure TestReadDbl_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+
     { Date Tests }
     [Test]
     procedure TestWriteReadDate;
@@ -208,6 +214,27 @@ begin
   WriteDbl('TestDblNeg', -273.15);
   Value:= ReadDbl('TestDblNeg');
   Assert.AreEqual(Double(-273.15), Value, 0.00001);
+end;
+
+
+procedure TTestINIFileQuick.TestReadDbl_DecimalSeparatorChanged(const SavedWith, ReadWith: string);
+var
+  OldSeparator: Char;
+  Value: Double;
+begin
+  OldSeparator:= FormatSettings.DecimalSeparator;
+  try
+    FormatSettings.DecimalSeparator:= SavedWith[1];
+    WriteDbl('TestDblSeparator', -1234.5);
+
+    FormatSettings.DecimalSeparator:= ReadWith[1];
+    Value:= ReadDbl('TestDblSeparator', 7.0);
+  finally
+    FormatSettings.DecimalSeparator:= OldSeparator;
+  end;
+
+  Assert.AreEqual('-1234' + SavedWith + '5', ReadString('TestDblSeparator'), 'The saved format must stay: older versions read the same file');
+  Assert.AreEqual(Double(-1234.5), Value, 0.00001);
 end;
 
 

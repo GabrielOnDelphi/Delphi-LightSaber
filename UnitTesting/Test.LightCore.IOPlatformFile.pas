@@ -127,6 +127,9 @@ type
     [Test]
     procedure TestFixEntersInPlace_LeavesCorrectFileAlone;
 
+    [Test]
+    procedure TestFixEntersInPlace_Utf16_RaisesKeepsFile;
+
     { Round-trip Tests }
     [Test]
     procedure TestRoundTrip_WinToUnixToWin;
@@ -169,6 +172,13 @@ type
 
     [Test]
     procedure TestReadFails_AnyToWin_Raises;
+
+    { An output stream that takes no byte and raises nothing, as a TFileStream on a full disk does }
+    [Test]
+    procedure TestWriteFails_AllConverters_Raise;
+
+    [Test]
+    procedure TestFileConverters_Utf16_RaiseWriteNothing;
   end;
 
 implementation
@@ -218,6 +228,32 @@ begin
   if FZeroReads > 1000
   then raise ESpinGuard.Create('Read was called 1000 times after it returned 0');
   Result:= 0;
+end;
+
+
+TYPE
+  { Write answers 0 bytes written from call number FFailAt on (1 = the first call) }
+  TFullStream = class(TMemoryStream)
+  private
+    FFailAt: Integer;
+    FWrites: Integer;
+  public
+    constructor Create(FailAt: Integer);
+    function Write(const Buffer; Count: Longint): Longint; override;
+  end;
+
+constructor TFullStream.Create(FailAt: Integer);
+begin
+  inherited Create;
+  FFailAt:= FailAt;
+end;
+
+function TFullStream.Write(const Buffer; Count: Longint): Longint;
+begin
+  Inc(FWrites);
+  if FWrites >= FFailAt
+  then Result:= 0
+  else Result:= inherited Write(Buffer, Count);
 end;
 
 
@@ -448,7 +484,7 @@ begin
     WinToUnix(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(3, Length(ResultBytes));
+    Assert.AreEqual(3, Integer(Length(ResultBytes)));
     Assert.AreEqual(Byte($41), ResultBytes[0]);  { A }
     Assert.AreEqual(Byte($0A), ResultBytes[1]);  { LF }
     Assert.AreEqual(Byte($42), ResultBytes[2]);  { B }
@@ -471,7 +507,7 @@ begin
     WinToUnix(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(5, Length(ResultBytes));  { 3 chars + 2 LF }
+    Assert.AreEqual(5, Integer(Length(ResultBytes)));  { 3 chars + 2 LF }
     Assert.AreEqual(Byte($41), ResultBytes[0]);  { A }
     Assert.AreEqual(Byte($0A), ResultBytes[1]);  { LF }
     Assert.AreEqual(Byte($42), ResultBytes[2]);  { B }
@@ -495,7 +531,7 @@ begin
     WinToUnix(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(3, Length(ResultBytes));
+    Assert.AreEqual(3, Integer(Length(ResultBytes)));
     Assert.AreEqual(Byte($41), ResultBytes[0]);
     Assert.AreEqual(Byte($42), ResultBytes[1]);
     Assert.AreEqual(Byte($43), ResultBytes[2]);
@@ -545,7 +581,7 @@ begin
     UnixToWin(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(4, Length(ResultBytes));
+    Assert.AreEqual(4, Integer(Length(ResultBytes)));
     Assert.AreEqual(Byte($41), ResultBytes[0]);  { A }
     Assert.AreEqual(Byte($0D), ResultBytes[1]);  { CR }
     Assert.AreEqual(Byte($0A), ResultBytes[2]);  { LF }
@@ -569,7 +605,7 @@ begin
     UnixToWin(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(7, Length(ResultBytes));  { 3 chars + 2*CRLF }
+    Assert.AreEqual(7, Integer(Length(ResultBytes)));  { 3 chars + 2*CRLF }
   FINALLY
     FreeAndNil(InStream);
     FreeAndNil(OutStream);
@@ -588,7 +624,7 @@ begin
     UnixToWin(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(3, Length(ResultBytes));
+    Assert.AreEqual(3, Integer(Length(ResultBytes)));
   FINALLY
     FreeAndNil(InStream);
     FreeAndNil(OutStream);
@@ -610,7 +646,7 @@ begin
     MacToWin(InStream, OutStream);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(4, Length(ResultBytes));
+    Assert.AreEqual(4, Integer(Length(ResultBytes)));
     Assert.AreEqual(Byte($41), ResultBytes[0]);  { A }
     Assert.AreEqual(Byte($0D), ResultBytes[1]);  { CR }
     Assert.AreEqual(Byte($0A), ResultBytes[2]);  { LF }
@@ -633,7 +669,7 @@ begin
     MacToWin(InStream, OutStream);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(7, Length(ResultBytes));  { 3 chars + 2*CRLF }
+    Assert.AreEqual(7, Integer(Length(ResultBytes)));  { 3 chars + 2*CRLF }
   FINALLY
     FreeAndNil(InStream);
     FreeAndNil(OutStream);
@@ -662,7 +698,7 @@ begin
     UnixToWin(Step1, Step2, nil);
     FinalBytes:= StreamToBytes(Step2);
 
-    Assert.AreEqual(Length(OrigBytes), Length(FinalBytes), 'Round-trip should preserve size');
+    Assert.AreEqual(Integer(Length(OrigBytes)), Integer(Length(FinalBytes)), 'Round-trip should preserve size');
     Assert.IsTrue(CompareMem(@OrigBytes[0], @FinalBytes[0], Length(OrigBytes)),
       'Round-trip should preserve content');
   FINALLY
@@ -692,7 +728,7 @@ begin
     WinToUnix(Step1, Step2, nil);
     FinalBytes:= StreamToBytes(Step2);
 
-    Assert.AreEqual(Length(OrigBytes), Length(FinalBytes), 'Round-trip should preserve size');
+    Assert.AreEqual(Integer(Length(OrigBytes)), Integer(Length(FinalBytes)), 'Round-trip should preserve size');
     Assert.IsTrue(CompareMem(@OrigBytes[0], @FinalBytes[0], Length(OrigBytes)),
       'Round-trip should preserve content');
   FINALLY
@@ -718,7 +754,7 @@ begin
 
   Assert.IsTrue(FileExists(OutPath), 'Output file should exist');
   ResultBytes:= TFile.ReadAllBytes(OutPath);
-  Assert.AreEqual(3, Length(ResultBytes));
+  Assert.AreEqual(3, Integer(Length(ResultBytes)));
   Assert.AreEqual(Byte($0A), ResultBytes[1]);  { LF, no CR }
 end;
 
@@ -736,7 +772,7 @@ begin
 
   Assert.IsTrue(FileExists(OutPath), 'Output file should exist');
   ResultBytes:= TFile.ReadAllBytes(OutPath);
-  Assert.AreEqual(4, Length(ResultBytes));
+  Assert.AreEqual(4, Integer(Length(ResultBytes)));
   Assert.AreEqual(Byte($0D), ResultBytes[1]);  { CR }
   Assert.AreEqual(Byte($0A), ResultBytes[2]);  { LF }
 end;
@@ -757,7 +793,7 @@ begin
   Assert.IsTrue(WasConverted, 'Should return True for Mac file');
   Assert.IsTrue(FileExists(OutPath), 'Output file should exist');
   ResultBytes:= TFile.ReadAllBytes(OutPath);
-  Assert.AreEqual(4, Length(ResultBytes));
+  Assert.AreEqual(4, Integer(Length(ResultBytes)));
 end;
 
 
@@ -794,7 +830,7 @@ begin
     UnixToWin(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(7, Length(ResultBytes), 'One CR must be added, not two');
+    Assert.AreEqual(7, Integer(Length(ResultBytes)), 'One CR must be added, not two');
     Assert.AreEqual(Byte($41), ResultBytes[0]);  { A }
     Assert.AreEqual(Byte($0D), ResultBytes[1]);  { CR }
     Assert.AreEqual(Byte($0A), ResultBytes[2]);  { LF }
@@ -827,7 +863,7 @@ begin
     MacToWin(InStream, OutStream);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(7, Length(ResultBytes), 'One LF must be added, not two');
+    Assert.AreEqual(7, Integer(Length(ResultBytes)), 'One LF must be added, not two');
     Assert.AreEqual(Byte($41), ResultBytes[0]);  { A }
     Assert.AreEqual(Byte($0D), ResultBytes[1]);  { CR }
     Assert.AreEqual(Byte($0A), ResultBytes[2]);  { LF }
@@ -858,7 +894,7 @@ begin
     MacToWin(InStream, OutStream);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(3, Length(ResultBytes), 'A trailing CR must not be dropped');
+    Assert.AreEqual(3, Integer(Length(ResultBytes)), 'A trailing CR must not be dropped');
     Assert.AreEqual(Byte($41), ResultBytes[0]);  { A }
     Assert.AreEqual(Byte($0D), ResultBytes[1]);  { CR }
     Assert.AreEqual(Byte($0A), ResultBytes[2]);  { LF }
@@ -884,7 +920,7 @@ begin
     AnyToWin(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(10, Length(ResultBytes), '4 chars + 3 CRLF pairs');
+    Assert.AreEqual(10, Integer(Length(ResultBytes)), '4 chars + 3 CRLF pairs');
     Assert.AreEqual(Byte($41), ResultBytes[0]);  { A }
     Assert.AreEqual(Byte($0D), ResultBytes[1]);
     Assert.AreEqual(Byte($0A), ResultBytes[2]);
@@ -922,7 +958,7 @@ begin
     AnyToWin(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(Length(OrigBytes), Length(ResultBytes), 'A correct file must come out byte for byte the same');
+    Assert.AreEqual(Integer(Length(OrigBytes)), Integer(Length(ResultBytes)), 'A correct file must come out byte for byte the same');
     Assert.IsTrue(CompareMem(@OrigBytes[0], @ResultBytes[0], Length(OrigBytes)), 'Content changed');
   FINALLY
     FreeAndNil(InStream);
@@ -943,7 +979,7 @@ begin
     AnyToWin(InStream, OutStream, nil);
     ResultBytes:= StreamToBytes(OutStream);
 
-    Assert.AreEqual(3, Length(ResultBytes), 'A trailing CR must not be dropped');
+    Assert.AreEqual(3, Integer(Length(ResultBytes)), 'A trailing CR must not be dropped');
     Assert.AreEqual(Byte($0D), ResultBytes[1]);
     Assert.AreEqual(Byte($0A), ResultBytes[2]);
   FINALLY
@@ -968,7 +1004,7 @@ begin
 
   Assert.IsTrue(Changed, 'The file held a solitary LF, so it had to be changed');
   ResultBytes:= TFile.ReadAllBytes(FilePath);
-  Assert.AreEqual(7, Length(ResultBytes));
+  Assert.AreEqual(7, Integer(Length(ResultBytes)));
   Assert.AreEqual(Byte($0D), ResultBytes[4]);
   Assert.AreEqual(Byte($0A), ResultBytes[5]);
 end;
@@ -987,9 +1023,25 @@ begin
 
   Assert.IsFalse(Changed, 'A file that is already CRLF must not be rewritten');
   ResultBytes:= TFile.ReadAllBytes(FilePath);
-  Assert.AreEqual(4, Length(ResultBytes));
+  Assert.AreEqual(4, Integer(Length(ResultBytes)));
   Assert.AreEqual(Byte($0D), ResultBytes[1]);
   Assert.AreEqual(Byte($0A), ResultBytes[2]);
+end;
+
+
+{ A<CRLF>B in UTF-16, little endian and big endian. The byte-level conversion would write extra bytes into both }
+procedure TTestIOPlatformFile.TestFixEntersInPlace_Utf16_RaisesKeepsFile;
+VAR FilePath: string;
+begin
+  FilePath:= TPath.Combine(FTestDir, 'utf16.txt');
+
+  TFile.WriteAllBytes(FilePath, TBytes.Create($FF, $FE, $41, $00, $0D, $00, $0A, $00, $42, $00));
+  Assert.WillRaise(procedure begin FixEntersInPlace(FilePath); end, Exception);
+  Assert.AreEqual(Int64(10), TFile.GetSize(FilePath), 'Little endian: the file must not be changed');
+
+  TFile.WriteAllBytes(FilePath, TBytes.Create($FE, $FF, $00, $41, $00, $0D, $00, $0A, $00, $42));
+  Assert.WillRaise(procedure begin FixEntersInPlace(FilePath); end, Exception);
+  Assert.AreEqual(Int64(10), TFile.GetSize(FilePath), 'Big endian: the file must not be changed');
 end;
 
 
@@ -1085,6 +1137,62 @@ begin
     FreeAndNil(InStream);
     FreeAndNil(OutStream);
   end;
+end;
+
+
+{ Every WriteBuffer line of the four converters: the text and the number of the write that fails select the line }
+procedure TTestIOPlatformFile.TestWriteFails_AllConverters_Raise;
+
+  procedure check(CONST Name, Content: string; FailAt: Integer; Convert: TProc<TStream, TStream>);
+  var
+    InStream: TMemoryStream;
+    OutStream: TFullStream;
+  begin
+    OutStream:= TFullStream.Create(FailAt);
+    InStream:= CreateTestStream(TEncoding.ASCII.GetBytes(Content));
+    try
+      Assert.WillRaise(procedure begin Convert(InStream, OutStream); end, EWriteError, Name);
+    finally
+      FreeAndNil(InStream);
+      FreeAndNil(OutStream);
+    end;
+  end;
+
+var
+  ToWin, ToUnix, FromMac, FromAny: TProc<TStream, TStream>;
+begin
+  ToWin  := procedure(Src, Dst: TStream) begin UnixToWin(Src, Dst, NIL); end;
+  ToUnix := procedure(Src, Dst: TStream) begin WinToUnix(Src, Dst, NIL); end;
+  FromMac:= procedure(Src, Dst: TStream) begin MacToWin (Src, Dst);      end;
+  FromAny:= procedure(Src, Dst: TStream) begin AnyToWin (Src, Dst, NIL); end;
+
+  check('UnixToWin, the line ending', #10,    1, ToWin);
+  check('UnixToWin, a letter',        'a',    1, ToWin);
+  check('WinToUnix, a letter',        'a',    1, ToUnix);
+  check('MacToWin, the line ending',  #13'a', 1, FromMac);
+  check('MacToWin, a letter',         'a',    1, FromMac);
+  check('MacToWin, CR at the end',    'a'#13, 2, FromMac);
+  check('AnyToWin, CR',               #13'a', 1, FromAny);
+  check('AnyToWin, LF',               #10,    1, FromAny);
+  check('AnyToWin, a letter',         'a',    1, FromAny);
+  check('AnyToWin, CR at the end',    'a'#13, 2, FromAny);
+end;
+
+
+{ A<CR>B in UTF-16, little endian: the byte-level conversion would write a broken file and report success }
+procedure TTestIOPlatformFile.TestFileConverters_Utf16_RaiseWriteNothing;
+var
+  Source, Dest: string;
+begin
+  Source:= TPath.Combine(FTestDir, 'utf16.txt');
+  Dest  := TPath.Combine(FTestDir, 'utf16 out.txt');
+  TFile.WriteAllBytes(Source, TBytes.Create($FF, $FE, $41, 0, $0D, 0, $42, 0));
+
+  Assert.WillRaise(procedure begin WinToUnix(Source, Dest, NIL); end, Exception, 'WinToUnix');
+  Assert.WillRaise(procedure begin UnixToWin(Source, Dest, NIL); end, Exception, 'UnixToWin');
+  Assert.WillRaise(procedure begin MacToWin (Source, Dest);      end, Exception, 'MacToWin');
+  Assert.WillRaise(procedure begin AnyToWin (Source, Dest, NIL); end, Exception, 'AnyToWin');
+  Assert.IsFalse(FileExists(Dest), 'No output file must be written');
 end;
 
 

@@ -114,6 +114,18 @@ type
     [Test]
     procedure TestTransparencyBlend_WithOffset;
 
+    [Test]
+    procedure TestTransparencyBlend_ColorOfTransparentColorProperty;
+
+    [Test]
+    procedure TestTransparencyBlend_SystemColor;
+
+    [Test]
+    procedure TestTransparencyBlend_NoTransparentColor;
+
+    [Test]
+    procedure TestBlend_WiderThan32768;
+
     { GetTransparentBitmapFromImagelist Tests }
     [Test]
     procedure TestGetTransparentBitmapFromImagelist_BasicCall;
@@ -574,6 +586,87 @@ begin
   FINALLY
     FreeAndNil(ResultBitmap);
   END;
+end;
+
+
+{ TBitmap.TransparentColor returns its color with $02 in the top byte, so a plain comparison with a pixel never matches }
+procedure TTestGraphAlpha.TestTransparencyBlend_ColorOfTransparentColorProperty;
+var
+  ResultBitmap: TBitmap;
+begin
+  FillBitmapWithColor(FMainBitmap, clWhite);
+  FillBitmapWithColor(FSmallBitmap, clRed);
+  FSmallBitmap.TransparentColor:= clRed;
+  Assert.AreNotEqual(Integer(clRed), Integer(FSmallBitmap.TransparentColor), 'Precondition: the property marks the top byte');
+
+  ResultBitmap:= TransparencyBlend(FMainBitmap, FSmallBitmap, FSmallBitmap.TransparentColor, 0, 0);
+  TRY
+    Assert.AreEqual(Integer(clWhite), Integer(ResultBitmap.Canvas.Pixels[25, 20]), 'Transparent pixels should not be copied');
+  FINALLY
+    FreeAndNil(ResultBitmap);
+  END;
+end;
+
+
+procedure TTestGraphAlpha.TestTransparencyBlend_SystemColor;
+var
+  ResultBitmap: TBitmap;
+begin
+  FillBitmapWithColor(FMainBitmap, clRed);
+  FillBitmapWithColor(FSmallBitmap, clBtnFace);
+
+  ResultBitmap:= TransparencyBlend(FMainBitmap, FSmallBitmap, clBtnFace, 0, 0);
+  TRY
+    Assert.AreEqual(Integer(clRed), Integer(ResultBitmap.Canvas.Pixels[25, 20]), 'Transparent pixels should not be copied');
+  FINALLY
+    FreeAndNil(ResultBitmap);
+  END;
+end;
+
+
+{ clNone = $1FFFFFFF and clDefault = $20000000. Cut to 24 bits they look like white and black }
+procedure TTestGraphAlpha.TestTransparencyBlend_NoTransparentColor;
+var
+  ResultBitmap: TBitmap;
+begin
+  FillBitmapWithColor(FMainBitmap, clRed);
+
+  FillBitmapWithColor(FSmallBitmap, clWhite);
+  ResultBitmap:= TransparencyBlend(FMainBitmap, FSmallBitmap, clNone, 0, 0);
+  TRY
+    Assert.AreEqual(Integer(clWhite), Integer(ResultBitmap.Canvas.Pixels[25, 20]), 'clNone: white pixels must be copied');
+  FINALLY
+    FreeAndNil(ResultBitmap);
+  END;
+
+  FillBitmapWithColor(FSmallBitmap, clBlack);
+  ResultBitmap:= TransparencyBlend(FMainBitmap, FSmallBitmap, clDefault, 0, 0);
+  TRY
+    Assert.AreEqual(Integer(clBlack), Integer(ResultBitmap.Canvas.Pixels[25, 20]), 'clDefault: black pixels must be copied');
+  FINALLY
+    FreeAndNil(ResultBitmap);
+  END;
+end;
+
+
+{ With range checking on, the old array type 0..32767 raised ERangeError at column 32768 }
+procedure TTestGraphAlpha.TestBlend_WiderThan32768;
+CONST
+  WIDE = 33000;
+var
+  ResultBitmap: TBitmap;
+begin
+  CreateTestBitmaps(WIDE, 2, WIDE, 2);     { White, red }
+
+  ResultBitmap:= TransparencyBlend(FMainBitmap, FSmallBitmap, clBlue, 0, 0);
+  TRY
+    Assert.AreEqual(Integer(clRed), Integer(ResultBitmap.Canvas.Pixels[WIDE-1, 1]), 'TransparencyBlend: last column');
+  FINALLY
+    FreeAndNil(ResultBitmap);
+  END;
+
+  AlphaBlendBitmaps(FMainBitmap, FSmallBitmap, 0, 0, 0);
+  Assert.AreEqual(Integer(clRed), Integer(FMainBitmap.Canvas.Pixels[WIDE-1, 1]), 'AlphaBlendBitmaps: last column');
 end;
 
 

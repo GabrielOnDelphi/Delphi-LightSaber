@@ -251,12 +251,52 @@ type
 
     [Test]
     procedure TestThemeColorButtonFace_NoCrash;
+
+    [Test]
+    procedure TestThemeGetPanelElementColor_NoPinkFallback;
+
+    { System colors and colors with a marked top byte }
+    [Test]
+    procedure TestComplementaryColor_SystemColor;
+
+    [Test]
+    procedure TestColorToHtml_IgnoresTopByte;
+
+    [Test]
+    procedure TestReplaceColor_SystemColors;
+
+    [Test]
+    procedure TestReplaceColorTolerance_LimitIsIncluded;
+
+    [Test]
+    procedure TestGetAverageColor_FastMode_OneRow;
+
+    { AntialisedLine Tests }
+    [Test]
+    procedure TestAntialisedLine_PartlyAboveTheCanvas;
+
+    [Test]
+    procedure TestAntialisedLine_SystemColor;
+
+    { DrawBorder Tests }
+    [Test]
+    procedure TestDrawBorder_LeaksNoDC;
+
+    { CombinePixels Tests }
+    [Test]
+    procedure TestCombinePixels_WeightedSum;
+
+    [Test]
+    procedure TestCombinePixels_LimitsToByte;
+
+    [Test]
+    procedure TestCombinePixels_SizeZero;
   end;
 
 implementation
 
 uses
-  Vcl.Themes,
+  Vcl.Themes, Vcl.Forms, Vcl.ExtCtrls,
   LightVcl.Graph.Util;
 
 
@@ -1101,6 +1141,176 @@ end;
 procedure TTestGraphUtil.TestThemeColorButtonFace_NoCrash;
 begin
   Assert.AreEqual(Integer(ColorToRGB(clBtnFace)), Integer(ThemeColorButtonFace), 'Windows style: ThemeColorButtonFace must be the RGB of clBtnFace');
+end;
+
+
+{ The contract in the interface: "if cl= clNone then UseDefaultColor". The old code returned a pink when there is no theme }
+procedure TTestGraphUtil.TestThemeGetPanelElementColor_NoPinkFallback;
+begin
+  Assert.AreNotEqual(Integer($F255FF), Integer(ThemeGetPanelElementColor(ecFillColor)), 'Pink ($F255FF, clPink of LightCore.Colors) is not a panel color');
+  if NOT StyleServices.Enabled
+  then Assert.AreEqual(Integer(clNone), Integer(ThemeGetPanelElementColor(ecFillColor)), 'Without themes the answer must be clNone');
+end;
+
+
+{ System colors and colors with a marked top byte }
+
+procedure TTestGraphUtil.TestComplementaryColor_SystemColor;
+var
+  Face: TColor;
+begin
+  Face:= ColorToRGB(clBtnFace);
+  AssertRGB(ComplementaryColor(clBtnFace), 255 - GetRValue(Face), 255 - GetGValue(Face), 255 - GetBValue(Face), 'The complement of a system color');
+  Assert.IsTrue(ComplementaryColor(clBtnFace) >= 0, 'The result must be a plain RGB color, not another system color');
+end;
+
+
+{ TBitmap.TransparentColor returns the color with $02 in the top byte }
+procedure TTestGraphUtil.TestColorToHtml_IgnoresTopByte;
+begin
+  Assert.AreEqual('112233', ColorToHtml(TColor($02332211)), 'R = $11, G = $22, B = $33');
+end;
+
+
+procedure TTestGraphUtil.TestReplaceColor_SystemColors;
+var
+  Window, Face: TColor;
+begin
+  Window:= ColorToRGB(clWindow);
+  Face  := ColorToRGB(clBtnFace);
+
+  { Both colors are system colors }
+  CreateSolidBitmap24(4, 4, GetRValue(Window), GetGValue(Window), GetBValue(Window));
+  ReplaceColor(FBitmap, clWindow, clBtnFace);
+  AssertPixel24(1, 1, GetRValue(Face), GetGValue(Face), GetBValue(Face), 'Exact overload');
+
+  CreateSolidBitmap24(4, 4, GetRValue(Window), GetGValue(Window), GetBValue(Window));
+  ReplaceColor(FBitmap, clWindow, clBtnFace, 1, 1, 1);
+  AssertPixel24(1, 1, GetRValue(Face), GetGValue(Face), GetBValue(Face), 'Tolerance overload');
+end;
+
+
+procedure TTestGraphUtil.TestReplaceColorTolerance_LimitIsIncluded;
+begin
+  { Tolerance 0 = exact match. With "less than" nothing at all was replaced }
+  CreateSolidBitmap24(4, 4, 200, 100, 50);
+  SetPixel24(1, 0, 201, 100, 50);
+  ReplaceColor(FBitmap, RGB(200, 100, 50), RGB(10, 20, 30), 0, 0, 0);
+  AssertPixel24(0, 0, 10, 20, 30,   'Tolerance 0 must replace the exact color');
+  AssertPixel24(1, 0, 201, 100, 50, 'Tolerance 0 must leave a color that is 1 away');
+
+  { Exactly at the limit }
+  CreateSolidBitmap24(4, 4, 210, 80, 80);
+  ReplaceColor(FBitmap, RGB(200, 100, 50), RGB(10, 20, 30), 10, 20, 30);
+  AssertPixel24(0, 0, 10, 20, 30, 'A difference equal to the tolerance must match');
+end;
+
+
+{ The only row has number 0, which the fast mode used to skip. The answer was black }
+procedure TTestGraphUtil.TestGetAverageColor_FastMode_OneRow;
+begin
+  CreateSolidBitmap24(10, 1, 200, 100, 50);
+  AssertRGB(GetAverageColor(FBitmap, True), 200, 100, 50, 'Fast mode, one row');
+end;
+
+
+{ AntialisedLine Tests }
+
+{ A horizontal line at Y = -0.25 covers row -1 with 25% and row 0 with 75%.
+  Row 0: 100 * 25% + 20 * 75% = 25 + 15 = 40.
+  With System.Frac the weight of row 0 was -0.25: 100 * 1.25 - 20 * 0.25 = 120 }
+procedure TTestGraphUtil.TestAntialisedLine_PartlyAboveTheCanvas;
+begin
+  CreateSolidBitmap24(20, 5, 100, 100, 100);
+  AntialisedLine(FBitmap.Canvas, 0, -0.25, 19, -0.25, RGB(20, 20, 20));
+  AssertPixel24(10, 0, 40, 40, 40,    'Row 0 gets 75% of the line');
+  AssertPixel24(10, 1, 100, 100, 100, 'Row 1 is not touched');
+end;
+
+
+procedure TTestGraphUtil.TestAntialisedLine_SystemColor;
+var
+  Face: TColor;
+begin
+  Face:= ColorToRGB(clBtnFace);
+  CreateSolidBitmap24(20, 5, 0, 0, 0);
+  AntialisedLine(FBitmap.Canvas, 0, 2, 19, 2, clBtnFace);
+  AssertPixel24(10, 2, GetRValue(Face), GetGValue(Face), GetBValue(Face), 'The line must have the RGB value of the system color');
+end;
+
+
+{ DrawBorder Tests }
+
+{ DrawBorder took a DC from Windows and never gave it back: one GDI object lost per call.
+  The form is never shown: a handle is enough }
+procedure TTestGraphUtil.TestDrawBorder_LeaksNoDC;
+CONST
+  CALLS = 50;
+var
+  Form: TForm;
+  Panel: TPanel;
+  Before, After: Integer;
+  i: Integer;
+begin
+  Form:= TForm.CreateNew(NIL);
+  TRY
+    Panel:= TPanel.Create(Form);
+    Panel.Parent:= Form;
+    Panel.SetBounds(10, 10, 100, 50);
+    Form.HandleNeeded;
+
+    DrawBorder(Panel);     { The first call creates handles that stay (brush cache) }
+    Before:= GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+    for i:= 1 to CALLS do
+      DrawBorder(Panel);
+    After:= GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+
+    Assert.IsTrue(Before > 0, 'Precondition: GetGuiResources must work');
+    Assert.IsTrue(After - Before < CALLS DIV 2, 'GDI objects before: ' + IntToStr(Before) + ', after: ' + IntToStr(After));
+  FINALLY
+    FreeAndNil(Form);
+  END;
+end;
+
+
+{ CombinePixels Tests. The result holds one byte per channel, in the order of the pixel bytes }
+
+{ Channel by channel: 2*a + 3*b - 1*c }
+procedure TTestGraphUtil.TestCombinePixels_WeightedSum;
+CONST
+  Pixels : array[0..11] of Byte   = (1, 2, 3, 4,   10, 20, 30, 40,   5, 0, 90, 28);
+  Weights: array[0..2]  of Integer= (2, 3, -1);
+begin
+  { 2+30-5 = 27 = $1B;  4+60-0 = 64 = $40;  6+90-90 = 6 = $06;  8+120-28 = 100 = $64 }
+  Assert.AreEqual(Integer($6406401B), CombinePixels(PByte(@Pixels[0]), PInteger(@Weights[0]), 3));
+end;
+
+
+procedure TTestGraphUtil.TestCombinePixels_LimitsToByte;
+CONST
+  Pixels: array[0..3] of Byte= (0, 1, 2, 255);
+VAR
+  Weight: Integer;
+begin
+  Weight:= 200;      { 0, 200, 400, 51000 }
+  Assert.AreEqual(Integer($FFFFC800), CombinePixels(PByte(@Pixels[0]), @Weight, 1), 'Over 255');
+
+  Weight:= -5;
+  Assert.AreEqual(0, CombinePixels(PByte(@Pixels[0]), @Weight, 1), 'Negative');
+
+  Weight:= MaxInt;   { Over MaxInt the asm gave 0 instead of 255 }
+  Assert.AreEqual(Integer($FFFFFF00), CombinePixels(PByte(@Pixels[0]), @Weight, 1), 'Over MaxInt');
+end;
+
+
+{ The x86 asm ran 2^32 times for Size = 0: access violation }
+procedure TTestGraphUtil.TestCombinePixels_SizeZero;
+VAR
+  Pixel, Weight: Integer;
+begin
+  Pixel := -1;
+  Weight:= 1;
+  Assert.AreEqual(0, CombinePixels(PByte(@Pixel), @Weight, 0));
 end;
 
 

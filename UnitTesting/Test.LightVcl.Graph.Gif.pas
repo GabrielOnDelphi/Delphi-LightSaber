@@ -63,6 +63,9 @@ type
     [Test]
     procedure TestGifLoader_SaveFrames_WithoutOpen;
 
+    [Test]
+    procedure TestGifLoader_SaveFrames_FolderWithoutBackslash;
+
     { IsAnimated Tests }
     [Test]
     procedure TestIsAnimated_NonExistentFile;
@@ -303,6 +306,40 @@ end;
 
 
 { TGifLoader.SaveFrames Tests }
+
+{ The three frames must land inside the folder, also when its path has no backslash at the end }
+procedure TTestGraphGif.TestGifLoader_SaveFrames_FolderWithoutBackslash;
+var
+  Loader: TGifLoader;
+  OutFolder: string;
+  Frame: TBitmap;
+begin
+  OutFolder:= FTestFolder + 'Frames';
+  ForceDirectoriesE(OutFolder);
+
+  Loader:= TGifLoader.Create;
+  TRY
+    Assert.IsTrue(Loader.Open(FAnimatedGifPath), 'Precondition: the 3-frame GIF opens');
+    Assert.IsTrue(Loader.SaveFrames(OutFolder), 'SaveFrames must report success');
+  FINALLY
+    FreeAndNil(Loader);
+  END;
+
+  Assert.IsTrue(FileExists(OutFolder + '\test_animated000000.bmp'), 'Frame 0 must be in the folder');
+  Assert.IsTrue(FileExists(OutFolder + '\test_animated000001.bmp'), 'Frame 1 must be in the folder');
+  Assert.IsTrue(FileExists(OutFolder + '\test_animated000002.bmp'), 'Frame 2 must be in the folder');
+  Assert.IsFalse(FileExists(OutFolder + 'test_animated000000.bmp'), 'No frame may land beside the folder');
+
+  Frame:= TBitmap.Create;
+  TRY
+    Frame.LoadFromFile(OutFolder + '\test_animated000001.bmp');
+    Assert.AreEqual(GifWidth, Frame.Width, 'A saved frame has the width of the GIF');
+    Assert.AreEqual(Integer(clBlue), Integer(Frame.Canvas.Pixels[GifWidth DIV 2, GifHeight DIV 2]), 'Frame 1 is the blue one');
+  FINALLY
+    FreeAndNil(Frame);
+  END;
+end;
+
 
 procedure TTestGraphGif.TestGifLoader_SaveFrames_WithoutOpen;
 var

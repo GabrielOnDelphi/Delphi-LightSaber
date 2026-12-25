@@ -74,7 +74,142 @@ type
     procedure TestResize_LongText;
   end;
 
+
+  { The control on a form that is never shown: the handles exist, but no window comes on screen }
+  [TestFixture]
+  TTestRichEditResizeNoWindow = class
+  private
+    FForm: TForm;
+    FPanel: TPanel;
+    FRichEdit: TRichEditResize;
+  public
+    [Setup]
+    procedure Setup;
+
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure TestResize_AllLinesFit;
+
+    [Test]
+    procedure TestResize_FontNotInWholePoints_AllLinesFit;
+
+    [Test]
+    procedure TestResize_LargerTextInside_AllLinesFit;
+  end;
+
 implementation
+
+
+procedure TTestRichEditResizeNoWindow.Setup;
+begin
+  FForm:= TForm.CreateNew(nil);
+  FForm.Width:= 400;
+  FForm.Height:= 400;
+
+  FPanel:= TPanel.Create(FForm);
+  FPanel.Parent:= FForm;
+  FPanel.Align:= alTop;
+
+  FRichEdit:= TRichEditResize.Create(FForm);
+  FRichEdit.Parent:= FPanel;
+  FRichEdit.Width:= 300;
+  FRichEdit.HandleNeeded;     { Creates the handles of the control and of its parents; the form stays hidden }
+end;
+
+
+procedure TTestRichEditResizeNoWindow.TearDown;
+begin
+  FreeAndNil(FRichEdit);
+  FreeAndNil(FPanel);
+  FreeAndNil(FForm);
+end;
+
+
+{ Adds a text line and its line break at the end of the text.
+  Not Lines.Add: TRichEditStrings.Insert ends with WM_VSCROLL SB_BOTTOM (c:\Delphi\Delphi 13\source\vcl\Vcl.ComCtrls.pas), and in a rich edit that was never shown this scrolls the text up although it fits
+  (measured: 30 lines, client height 466, the first line at -380). The checks below would then pass on a control that is too low. }
+procedure AppendLine(RichEdit: TRichEditResize; CONST s: string);
+begin
+  RichEdit.SelStart:= RichEdit.GetTextLen;
+  RichEdit.SelText := s + #13;
+end;
+
+
+{ The control has no scroll bar, so a line below its bottom edge cannot be read.
+  The height is checked against the positions the rich edit reports for its lines, not against the font metrics the control uses. }
+procedure TTestRichEditResizeNoWindow.TestResize_AllLinesFit;
+CONST
+  Total = 30;
+var
+  First, Second, Last: TPoint;
+  i, LastBottom: Integer;
+begin
+  FRichEdit.MinHeight:= 10;
+  for i:= 1 to Total do
+    AppendLine(FRichEdit, 'Line ' + IntToStr(i));
+  Assert.AreEqual(Total, FRichEdit.Lines.Count, 'Precondition: one screen line per text line');
+
+  SendMessage(FRichEdit.Handle, EM_POSFROMCHAR, WPARAM(@First),  SendMessage(FRichEdit.Handle, EM_LINEINDEX, 0, 0));
+  SendMessage(FRichEdit.Handle, EM_POSFROMCHAR, WPARAM(@Second), SendMessage(FRichEdit.Handle, EM_LINEINDEX, 1, 0));
+  SendMessage(FRichEdit.Handle, EM_POSFROMCHAR, WPARAM(@Last),   SendMessage(FRichEdit.Handle, EM_LINEINDEX, Total - 1, 0));
+  Assert.IsTrue(Second.Y > First.Y, 'Precondition: the rich edit reports its line positions');
+  LastBottom:= Last.Y + (Second.Y - First.Y);
+
+  Assert.IsTrue(First.Y >= 0, 'The first line must not be scrolled out of view. Its top: ' + IntToStr(First.Y));
+  Assert.IsTrue(LastBottom <= FRichEdit.ClientHeight, 'The last line must fit. Its bottom: ' + IntToStr(LastBottom) + ', client height: ' + IntToStr(FRichEdit.ClientHeight));
+end;
+
+
+{ The bottom edge of the last text line, in client pixels.
+  AppendLine leaves a line break at the end of the text, so the empty line after it starts exactly there. }
+function TextBottom(RichEdit: TRichEditResize): Integer;
+var
+  FirstLine, EmptyLine: TPoint;
+  CharIndex: Integer;
+begin
+  SendMessage(RichEdit.Handle, EM_POSFROMCHAR, WPARAM(@FirstLine), 0);
+  Assert.IsTrue(FirstLine.Y >= 0, 'The first line must not be scrolled out of view. Its top: ' + IntToStr(FirstLine.Y));
+
+  CharIndex:= SendMessage(RichEdit.Handle, EM_LINEINDEX, RichEdit.Lines.Count, 0);
+  Assert.IsTrue(CharIndex > 0, 'Precondition: an empty line follows the last text line');
+  SendMessage(RichEdit.Handle, EM_POSFROMCHAR, WPARAM(@EmptyLine), CharIndex);
+  Result:= EmptyLine.Y;
+end;
+
+
+{ The VCL gives the rich edit the font size in whole points. At 96 PPI a Height of -14 is 10.5 points, which becomes 11: the lines are then higher than those of Font.Handle.
+  Such heights are usual on a screen at 125 %. With 60 lines a fault of 1 pixel per line is far more than the empty last line can hide. }
+procedure TTestRichEditResizeNoWindow.TestResize_FontNotInWholePoints_AllLinesFit;
+var i: Integer;
+begin
+  FRichEdit.MinHeight:= 10;
+  FRichEdit.Font.Height:= -14;
+  for i:= 1 to 60 do
+    AppendLine(FRichEdit, 'Line ' + IntToStr(i));
+  Assert.AreEqual(60, FRichEdit.Lines.Count, 'Precondition: one screen line per text line');
+
+  Assert.IsTrue(TextBottom(FRichEdit) <= FRichEdit.ClientHeight, 'The last line must fit. Its bottom: ' + IntToStr(TextBottom(FRichEdit)) + ', client height: ' + IntToStr(FRichEdit.ClientHeight));
+end;
+
+
+{ The user can format the text: lines with a larger font are higher than a line of the control's own font }
+procedure TTestRichEditResizeNoWindow.TestResize_LargerTextInside_AllLinesFit;
+var i: Integer;
+begin
+  FRichEdit.MinHeight:= 10;
+  for i:= 1 to 5 do
+    AppendLine(FRichEdit, 'Line ' + IntToStr(i));
+
+  FRichEdit.SelStart := 0;
+  FRichEdit.SelLength:= 12;                   { 'Line 1', its break and part of 'Line 2' }
+  FRichEdit.SelAttributes.Size:= 40;
+  AppendLine(FRichEdit, 'Last');              { Change triggers the resize }
+  Assert.AreEqual(6, FRichEdit.Lines.Count, 'Precondition: one screen line per text line');
+
+  Assert.IsTrue(TextBottom(FRichEdit) <= FRichEdit.ClientHeight, 'The last line must fit. Its bottom: ' + IntToStr(TextBottom(FRichEdit)) + ', client height: ' + IntToStr(FRichEdit.ClientHeight));
+end;
 
 
 procedure TTestRichEditResize.Setup;
@@ -285,5 +420,6 @@ end;
 
 initialization
   TDUnitX.RegisterTestFixture(TTestRichEditResize);
+  TDUnitX.RegisterTestFixture(TTestRichEditResizeNoWindow);
 
 end.

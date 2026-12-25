@@ -178,14 +178,180 @@ type
     [Test]
     procedure TestBtnRunClick_RaisesOnMissingFile;
 
+    { Layout Tests }
+    [Test]
+    procedure TestBtnRun_CaptionFitsInButton;
+
+    [Test]
+    procedure TestLblInterval_TextFitsInTimerGroup;
+
+    [Test]
+    procedure TestSpnTime_DoesNotCoverTheLabel;
+
+    [Test]
+    procedure TestEdtPath_TextIsNotCut;
+
+    { Missing file Tests }
+    [Test]
+    procedure TestTimeUp_MissingFile_DoesNotRaise_RepeatGoesOn;
+
+    { Saved settings Tests }
+    [Test]
+    procedure TestSettings_AreRemembered_TimerStaysOff;
+
   end;
 
 implementation
 
 uses
+  System.StrUtils,
   LightCore.AppData,
   LightVcl.Visual.AppData,
   FormReminder;
+
+CONST
+  RunPrefix = 'LightSaberTest_';   { The AppName of the saved settings test starts with it, and so does the name of its folder }
+
+type
+  { Gives the fixture write access to the protected class vars TAppDataCore.FAppName and FInitializing }
+  TAppDataCoreAccess = class(TAppDataCore);
+
+  { Gives the fixture access to the protected method DoShow }
+  TReminderAccess = class(TfrmReminder);
+
+
+{ BioniX creates the window with TfrmReminder.Create and Initialize, hides it at each close and frees it at the end.
+  The window is opened and closed twice: the settings of the second opening must be on disk.
+  No window appears: DoShow is what the VCL calls when a form is shown, CloseQuery is what it calls when the user closes it.
+  AppName gets a value unique to the run, so the INI file goes into a folder that only this test created.
+  Initializing stays TRUE in a test runner, and a TLightForm saves nothing while it is TRUE, so the test ends it for its own duration. }
+procedure TTestFormReminder.TestSettings_AreRemembered_TimerStaysOff;
+CONST
+  SomeFile = 'C:\Some folder\Wake up.mp3';
+VAR
+  OldAppName, Folder, IniPath: string;
+  WasInitializing: Boolean;
+  Form, Reloaded: TfrmReminder;
+begin
+  OldAppName     := TAppDataCore.AppName;
+  WasInitializing:= TAppDataCore.Initializing;
+  Folder  := '';
+  IniPath := '';
+  Form    := NIL;
+  Reloaded:= NIL;
+  TAppDataCoreAccess.FAppName:= RunPrefix+ StringReplace(StringReplace(TGUID.NewGuid.ToString, '{', '', []), '}', '', []);
+  TRY
+    VAR RunFolder:= IncludeTrailingPathDelimiter(TAppDataCore.AppDataFolder);
+    Assert.IsFalse(DirectoryExists(RunFolder), 'Precondition: the folder of the run must not exist yet: '+ RunFolder);
+    Assert.IsTrue(ForceDirectories(RunFolder), 'Precondition: the test must be able to create its folder: '+ RunFolder);
+    Folder := RunFolder;   { Set only now: the cleanup deletes only inside a folder that this run created }
+    IniPath:= TAppDataCore.IniFile;
+    Assert.IsTrue(StartsText(Folder, IniPath), 'Precondition: the INI file must lie in the folder of the run: '+ IniPath);
+    TAppDataCoreAccess.FInitializing:= FALSE;
+
+    Form:= TfrmReminder.Create(NIL);
+    Form.Initialize(NIL, NIL);
+    Assert.AreEqual(60, Form.spnTime.Value, 'With no saved settings the interval keeps its default');
+    Assert.IsTrue(Form.radSleep.Checked   , 'With no saved settings the action keeps its default');
+
+    { First session. The form is freed before the next one is created: a second live form gets the name frmReminder_1, and so another section in the INI file }
+    TReminderAccess(Form).DoShow;
+    Form.spnTime.Value:= 25;
+    Form.radShutDown.Checked:= TRUE;
+    Assert.IsTrue(Form.CloseQuery, 'Precondition: the window accepts the close');
+    FreeAndNil(Form);
+
+    { Second session, after "Shutdown computer": the PC must not go off by itself }
+    Form:= TfrmReminder.Create(NIL);
+    Form.Initialize(NIL, NIL);
+    Assert.AreEqual(25, Form.spnTime.Value , 'The interval must be remembered');
+    Assert.IsTrue (Form.radShutDown.Checked, 'The action "Shutdown computer" must be remembered');
+    Assert.IsFalse(Form.radSleep.Checked   , 'Only one action can be active');
+    Assert.IsFalse(Form.Timer.Enabled      , 'The countdown must not start by itself');
+
+    { The user opens and closes the window twice in this session }
+    TReminderAccess(Form).DoShow;
+    Form.spnTime.Value:= 12;
+    Assert.IsTrue(Form.CloseQuery, 'Precondition: the window accepts the first close');
+    TReminderAccess(Form).DoShow;
+    Form.spnTime.Value:= 7;
+    Form.radRunFile.Checked:= TRUE;
+    Form.edtPath.Path:= SomeFile;
+    Form.chkMakeNoise.Checked:= FALSE;
+    Form.chkRunOnce.Checked:= FALSE;
+    Assert.IsTrue(Form.CloseQuery, 'Precondition: the window accepts the second close');
+    FreeAndNil(Form);
+
+    { Third session }
+    Reloaded:= TfrmReminder.Create(NIL);
+    Reloaded.Initialize(NIL, NIL);
+    Assert.AreEqual(7, Reloaded.spnTime.Value      , 'The second close must save the interval');
+    Assert.IsTrue (Reloaded.radRunFile.Checked     , 'The action "Execute a file" must be remembered');
+    Assert.IsFalse(Reloaded.radShutDown.Checked    , 'Only one action can be active');
+    Assert.AreEqual(SomeFile, Reloaded.edtPath.Path, 'The file must be remembered');
+    Assert.IsTrue (Reloaded.grpExecute.Enabled     , 'The file box must be usable when "Execute a file" is active');
+    Assert.IsFalse(Reloaded.chkMakeNoise.Checked   , '"Make beep" must be remembered');
+    Assert.IsFalse(Reloaded.chkRunOnce.Checked     , '"Run only once" must be remembered');
+    Assert.IsFalse(Reloaded.Timer.Enabled          , 'The countdown must not start by itself');
+  FINALLY
+    { Freed before AppName comes back: a form that was not saved yet saves itself when it is freed }
+    FreeAndNil(Reloaded);
+    FreeAndNil(Form);
+    TAppDataCoreAccess.FInitializing:= WasInitializing;
+    TAppDataCoreAccess.FAppName:= OldAppName;
+
+    { Deletes only the INI file and the folder of this run: the folder name must carry the prefix of this test }
+    if (Folder <> '')
+    AND (Pos(PathDelim+ RunPrefix, Folder) > 0) then
+      begin
+        if FileExists(IniPath)
+        AND StartsText(Folder, IniPath)
+        then System.SysUtils.DeleteFile(IniPath);
+        RemoveDir(Folder);    { Removes the folder only when it is empty, so nothing the test did not write can go }
+      end;
+  END;
+end;
+
+
+{ The timer calls TimerTimer with no try..except on the way, so an exception here reaches the user as a crash box, at each interval in repeat mode.
+  The preconditions keep this PC on: radSleep is checked in the DFM, and a tick with radSleep or radShutDown checked would put the PC to sleep or shut it down. }
+procedure TTestFormReminder.TestTimeUp_MissingFile_DoesNotRaise_RepeatGoesOn;
+var
+  Form: TfrmReminder;
+  MissingFile: string;
+begin
+  Form:= TfrmReminder.Create(NIL);
+  FTestForm:= Form;
+  Form.Initialize(NIL, OnTimeUpHandler);
+
+  MissingFile:= 'C:\NonExistent_' + TGUID.NewGuid.ToString + '\File.txt';
+  Assert.IsFalse(FileExists(MissingFile), 'Precondition: the file must not exist');
+
+  Form.edtPath.Path:= MissingFile;
+  Form.chkMakeNoise.Checked:= FALSE;
+  Form.chkRunOnce.Checked  := FALSE;    { Repeat mode }
+  Form.radRunFile.Checked  := TRUE;
+  Form.radSleep.Checked    := FALSE;
+  Form.radShutDown.Checked := FALSE;
+  Form.spnTime.Value       := 5;
+  Form.Timer.Enabled       := TRUE;
+  Form.TimeLeft            := 1;        { The next tick reaches zero }
+
+  Assert.IsTrue (Form.radRunFile.Checked , 'Precondition: the action is "Execute a file"');
+  Assert.IsFalse(Form.radSleep.Checked   , 'Precondition: the tick must not put the PC to sleep');
+  Assert.IsFalse(Form.radShutDown.Checked, 'Precondition: the tick must not shut down the PC');
+  Assert.IsTrue (TAppDataCore.Unattended , 'Precondition: no message box, it would block the run');
+
+  Assert.WillNotRaise(
+    procedure
+    begin
+      Form.TimerTimer(Form);
+    end);
+
+  Assert.AreEqual(1, FTimeUpCount, 'OnTimeUp must be called');
+  Assert.IsTrue(Form.Timer.Enabled, 'In repeat mode the timer must go on after a missing file');
+  Assert.AreEqual(300, Form.TimeLeft, 'The next cycle must start with the whole interval');
+end;
 
 
 procedure TTestFormReminder.Setup;
@@ -773,6 +939,110 @@ begin
       Form.btnRunClick(Form);
     end,
     Exception);
+end;
+
+
+{ Layout Tests }
+
+{ The text is measured in the font that the button has at run time: the form has ParentFont = True, so the font is Application.DefaultFont, not the font of the DFM designer.
+  The Finnish caption is the longest one in the language files of BioniX. }
+procedure TTestFormReminder.TestBtnRun_CaptionFitsInButton;
+const
+  TextMargin      = 8;                   { Room for the button frame, left and right together, at 96 PPI }
+  LongestCaption  = 'Juokse nyt pois';
+var
+  Form: TfrmReminder;
+  Bmp: TBitmap;
+  Needed, NeededLongest: Integer;
+begin
+  Form:= TfrmReminder.Create(NIL);
+  FTestForm:= Form;
+
+  Bmp:= TBitmap.Create;
+  try
+    Bmp.Canvas.Font:= Form.btnRun.Font;
+    Needed       := Bmp.Canvas.TextWidth(Form.btnRun.Caption) + TextMargin;
+    NeededLongest:= Bmp.Canvas.TextWidth(LongestCaption)      + TextMargin;
+  finally
+    FreeAndNil(Bmp);
+  end;
+
+  Assert.IsTrue(Needed <= Form.btnRun.Width, 'The caption of btnRun needs ' + IntToStr(Needed) + ' px, the button has ' + IntToStr(Form.btnRun.Width));
+  Assert.IsTrue(NeededLongest <= Form.btnRun.Width, 'The longest translation needs ' + IntToStr(NeededLongest) + ' px, the button has ' + IntToStr(Form.btnRun.Width));
+end;
+
+
+{ The label is inside grpTimer, which cuts what does not fit: the s of "minutes" was lost.
+  The Portuguese text is the longest one in the language files of BioniX. }
+procedure TTestFormReminder.TestLblInterval_TextFitsInTimerGroup;
+const
+  FrameMargin = 4;                       { Frame of the group box at the right, at 96 PPI }
+  LongestText = 'Vou lembrar-me disso daqui a alguns minutos.';
+var
+  Form: TfrmReminder;
+
+  procedure checkFits;
+  begin
+    Assert.IsTrue(Form.lblInterval.Left + Form.lblInterval.Width + FrameMargin <= Form.grpTimer.Width,
+      'The text "' + Form.lblInterval.Caption + '" ends at ' + IntToStr(Form.lblInterval.Left + Form.lblInterval.Width) + ' px, the group box is ' + IntToStr(Form.grpTimer.Width) + ' px wide');
+  end;
+
+begin
+  Form:= TfrmReminder.Create(NIL);
+  FTestForm:= Form;
+
+  checkFits;
+  Form.lblInterval.Caption:= LongestText;      { AutoSize gives the label its new width }
+  checkFits;
+end;
+
+
+{ The number box once stood over spaces typed into the text, so a translation ran under it. }
+procedure TTestFormReminder.TestSpnTime_DoesNotCoverTheLabel;
+var
+  Form: TfrmReminder;
+begin
+  Form:= TfrmReminder.Create(NIL);
+  FTestForm:= Form;
+
+  Assert.AreEqual(0, Pos('  ', Form.lblInterval.Caption), 'No padding spaces in the caption');
+  Assert.IsTrue(Form.spnTime.Left >= Form.lblInterval.Left + Form.lblInterval.Width, 'The number box covers the label');
+
+  Form.lblInterval.Caption:= 'Vou lembrar-me disso daqui a alguns minutos.';
+  Form.FormCreate(Form);                       { Places the box again, as after a translation }
+  Assert.IsTrue(Form.spnTime.Left >= Form.lblInterval.Left + Form.lblInterval.Width, 'The number box covers a long translation');
+  Assert.IsTrue(Form.spnTime.Left + Form.spnTime.Width <= Form.grpTimer.Width, 'The number box leaves the group box');
+end;
+
+
+{ The edit box fills the path control. With a path control that is too low, the lower part of the text was cut. }
+procedure TTestFormReminder.TestEdtPath_TextIsNotCut;
+var
+  Form: TfrmReminder;
+  Edit: TControl;
+  Bmp: TBitmap;
+  Needed, i: Integer;
+begin
+  Form:= TfrmReminder.Create(NIL);
+  FTestForm:= Form;
+  Form.HandleNeeded;
+  Form.edtPath.HandleNeeded;                   { Aligns the controls inside the path control }
+
+  Edit:= NIL;
+  for i:= 0 to Form.edtPath.ControlCount - 1 do
+    if Form.edtPath.Controls[i] is TCustomEdit
+    then Edit:= Form.edtPath.Controls[i];
+  Assert.IsNotNull(Edit, 'edtPath has no edit box');
+
+  Bmp:= TBitmap.Create;
+  try
+    Bmp.Canvas.Font:= Form.edtPath.Font;
+    Needed:= Bmp.Canvas.TextHeight('Wgj') + 2; { 2 = border, top and bottom }
+  finally
+    FreeAndNil(Bmp);
+  end;
+
+  Assert.IsTrue(Needed <= Edit.Height, 'The text needs ' + IntToStr(Needed) + ' px, the edit box is ' + IntToStr(Edit.Height) + ' px high');
 end;
 
 

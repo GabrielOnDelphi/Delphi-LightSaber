@@ -394,11 +394,11 @@ begin
 end;
 
 
-{ Values that differ from the defaults (TRUE, TRUE, 80), so a load that does nothing is caught. }
+{ Values that differ from the defaults (TRUE, FALSE, 80), so a load that does nothing is caught. }
 procedure TTestPowerSettingsIni.setNonDefaults(Settings: TPowerSettings);
 begin
   Settings.CheckBatteries   := FALSE;
-  Settings.NotifyPowerChange:= FALSE;
+  Settings.NotifyPowerChange:= TRUE;
   Settings.HighCpuThreshold := 50;
 end;
 
@@ -418,7 +418,7 @@ begin
     FreeAndNil(Saved);
   END;
 
-  VAR Loaded:= TPowerSettings.Create;   { Starts with the defaults TRUE, TRUE, 80 }
+  VAR Loaded:= TPowerSettings.Create;   { Starts with the defaults TRUE, FALSE, 80 }
   TRY
     VAR Ini:= TIniFileEx.Create(TestSection, FIniPath);
     TRY
@@ -427,7 +427,7 @@ begin
       FreeAndNil(Ini);
     END;
     Assert.IsFalse(Loaded.CheckBatteries,    'CheckBatteries not read back');
-    Assert.IsFalse(Loaded.NotifyPowerChange, 'NotifyPowerChange not read back');
+    Assert.IsTrue (Loaded.NotifyPowerChange, 'NotifyPowerChange not read back');
     Assert.AreEqual(50, Loaded.HighCpuThreshold, 'HighCpuThreshold not read back');
   FINALLY
     FreeAndNil(Loaded);
@@ -448,8 +448,8 @@ begin
     FINALLY
       FreeAndNil(Ini);
     END;
-    Assert.IsTrue(Settings.CheckBatteries,    'Missing key must give the default TRUE');
-    Assert.IsTrue(Settings.NotifyPowerChange, 'Missing key must give the default TRUE');
+    Assert.IsTrue (Settings.CheckBatteries,    'Missing key must give the default TRUE');
+    Assert.IsFalse(Settings.NotifyPowerChange, 'Missing key must give the default FALSE');
     Assert.AreEqual(80, Settings.HighCpuThreshold, 'Missing key must give the default 80');
   FINALLY
     FreeAndNil(Settings);
@@ -477,7 +477,7 @@ begin
   TRY
     Assert.AreEqual(50, Raw.ReadInteger(TestSection, 'PowerSettings.HighCpuThreshold', -1));
     Assert.IsFalse(Raw.ReadBool(TestSection, 'PowerSettings.CheckBatteries', TRUE));
-    Assert.IsFalse(Raw.ReadBool(TestSection, 'PowerSettings.NotifyPowerChange', TRUE));
+    Assert.IsTrue (Raw.ReadBool(TestSection, 'PowerSettings.NotifyPowerChange', FALSE));
   FINALLY
     FreeAndNil(Raw);
   END;

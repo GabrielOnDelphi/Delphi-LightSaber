@@ -114,6 +114,22 @@ type
     [Test]
     procedure Test_WriteReadComp_ComboBox;
 
+    { Splitter tests }
+    [Test]
+    [TestCase('Left',   '3')]
+    [TestCase('Right',  '4')]
+    [TestCase('Top',    '1')]
+    [TestCase('Bottom', '2')]
+    procedure Test_Splitter_RestoresPanelSize(Side: Integer);
+    [Test]
+    procedure Test_Splitter_KeepsOrderOfPanels;
+    [Test]
+    procedure Test_Splitter_OldIniFile_KeepsDesignSize;
+    [Test]
+    procedure Test_Splitter_PanelLargerThanForm_SplitterStaysInside;
+    [Test]
+    procedure Test_Splitter_CollapsedPanel_KeepsLastSavedSize;
+
     { Font tests }
     [Test]
     procedure Test_WriteFont_EmptyIdent_ShouldRaise;
@@ -393,6 +409,180 @@ begin
     Splitter:= TSplitter.Create(Form);
     Splitter.Parent:= Form;
     Assert.IsTrue(Ini.IsSupported(Splitter));
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+CONST
+  DesignSize = 200;
+  Sides: array[1..4] of TAlignLayout = (TAlignLayout.Top, TAlignLayout.Bottom, TAlignLayout.Left, TAlignLayout.Right);
+
+
+{ A form that is never shown, 700 x 600, with a panel and its splitter }
+function newSplitterForm(Align: TAlignLayout; PanelSize: Single; OUT Panel: TPanel; OUT Splitter: TSplitter): TForm;
+begin
+  Result:= TForm.CreateNew(NIL);
+  Result.Name:= 'TestForm';
+  Result.ClientWidth := 700;
+  Result.ClientHeight:= 600;
+
+  Panel:= TPanel.Create(Result);
+  Panel.Width := PanelSize;
+  Panel.Height:= PanelSize;
+  Panel.Align := Align;
+  Panel.Parent:= Result;
+
+  Splitter:= TSplitter.Create(Result);
+  Splitter.Name:= 'Splitter';
+  Splitter.Align:= Align;
+  case Align of                               { On the inner side of the panel }
+    TAlignLayout.Left  : Splitter.Position.X:= PanelSize + 1;
+    TAlignLayout.Right : Splitter.Position.X:= 700 - PanelSize - Splitter.Width - 1;
+    TAlignLayout.Top   : Splitter.Position.Y:= PanelSize + 1;
+    TAlignLayout.Bottom: Splitter.Position.Y:= 600 - PanelSize - Splitter.Height - 1;
+  end;
+  Splitter.Parent:= Result;
+end;
+
+
+function sizeOf(Panel: TPanel): Single;
+begin
+  if Panel.Align in [TAlignLayout.Left, TAlignLayout.Right]
+  then Result:= Panel.Width
+  else Result:= Panel.Height;
+end;
+
+
+procedure TTestFmxIniFileApp.Test_Splitter_RestoresPanelSize(Side: Integer);
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= NIL;
+  TRY
+    { The user made the panel larger, then closed the program }
+    Form:= newSplitterForm(Sides[Side], 300, Panel, Splitter);
+    Ini.WriteComp(Splitter);
+    FreeAndNil(Form);
+
+    { The next start: the panel has its design size }
+    Form:= newSplitterForm(Sides[Side], DesignSize, Panel, Splitter);
+    Assert.AreEqual(Double(DesignSize), Double(sizeOf(Panel)), 0.01, 'Precondition');
+    Ini.ReadComp(Splitter);
+    Assert.AreEqual(Double(300), Double(sizeOf(Panel)), 0.01, 'The panel gets the size it had');
+
+    { The splitter lies on the inner edge of the panel, and the panel on the edge of the form }
+    case Sides[Side] of
+      TAlignLayout.Left  : begin Assert.AreEqual(Double(0), Double(Panel.Position.X), 0.01); Assert.AreEqual(Double(300), Double(Splitter.Position.X), 0.01); end;
+      TAlignLayout.Top   : begin Assert.AreEqual(Double(0), Double(Panel.Position.Y), 0.01); Assert.AreEqual(Double(300), Double(Splitter.Position.Y), 0.01); end;
+      TAlignLayout.Right : begin Assert.AreEqual(Double(400), Double(Panel.Position.X), 0.01); Assert.AreEqual(Double(400), Double(Splitter.Position.X + Splitter.Width),  0.01); end;
+      TAlignLayout.Bottom: begin Assert.AreEqual(Double(300), Double(Panel.Position.Y), 0.01); Assert.AreEqual(Double(300), Double(Splitter.Position.Y + Splitter.Height), 0.01); end;
+    end;
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ Two panels side by side. FMX places the controls in the order of their position }
+procedure TTestFmxIniFileApp.Test_Splitter_KeepsOrderOfPanels;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel, Second: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=300'#13#10'Splitter.PanelSize=300'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= newSplitterForm(TAlignLayout.Left, DesignSize, Panel, Splitter);
+  TRY
+    Second:= TPanel.Create(Form);
+    Second.Width:= 50;
+    Second.Position.X:= Splitter.Position.X + Splitter.Width + 1;
+    Second.Align := TAlignLayout.Left;
+    Second.Parent:= Form;
+    Ini.ReadComp(Splitter);
+    Assert.AreEqual(Double(300), Double(Panel.Width), 0.01, 'The panel gets the size it had');
+    Assert.AreEqual(Double(300), Double(Splitter.Position.X), 0.01, 'The splitter lies beside its panel');
+    Assert.AreEqual(Double(300 + Splitter.Width), Double(Second.Position.X), 0.01, 'The second panel lies after the splitter');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ An INI file without the size of the panel holds only the position of the splitter }
+procedure TTestFmxIniFileApp.Test_Splitter_OldIniFile_KeepsDesignSize;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=300'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= newSplitterForm(TAlignLayout.Left, DesignSize, Panel, Splitter);
+  TRY
+    Ini.ReadComp(Splitter);
+    Assert.AreEqual(Double(DesignSize), Double(Panel.Width), 0.01);
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ The form is smaller than on the day of the save. The user must still reach the splitter }
+procedure TTestFmxIniFileApp.Test_Splitter_PanelLargerThanForm_SplitterStaysInside;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  TFile.WriteAllText(FTestIniPath, '[TestForm]'#13#10'Splitter=5000'#13#10'Splitter.PanelSize=5000'#13#10);
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= newSplitterForm(TAlignLayout.Left, DesignSize, Panel, Splitter);
+  TRY
+    Ini.ReadComp(Splitter);
+    Assert.IsTrue(Panel.Width > DesignSize, 'The panel grows as far as the form allows');
+    Assert.IsTrue(Splitter.Position.X + Splitter.Width <= Form.ClientWidth, 'The splitter must stay inside the form');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+procedure TTestFmxIniFileApp.Test_Splitter_CollapsedPanel_KeepsLastSavedSize;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+  Splitter: TSplitter;
+begin
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= NIL;
+  TRY
+    Form:= newSplitterForm(TAlignLayout.Left, 300, Panel, Splitter);
+    Ini.WriteComp(Splitter);
+    FreeAndNil(Form);
+
+    Form:= newSplitterForm(TAlignLayout.Left, 0, Panel, Splitter);
+    Ini.WriteComp(Splitter);
+    FreeAndNil(Form);
+
+    Form:= newSplitterForm(TAlignLayout.Left, DesignSize, Panel, Splitter);
+    Ini.ReadComp(Splitter);
+    Assert.AreEqual(Double(300), Double(Panel.Width), 0.01);
   FINALLY
     FreeAndNil(Form);
     FreeAndNil(Ini);

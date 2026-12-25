@@ -354,7 +354,7 @@ begin
     FreeAndNil(Server);
   end;
 
-  Assert.AreEqual(Length(Body), Length(Content), 'One character per byte. Got: ' + Content);
+  Assert.AreEqual(Integer(Length(Body)), Integer(Length(Content)), 'One character per byte. Got: ' + Content);
   Assert.AreEqual(0, Pos(#$FFFD, Content), 'No replacement character. Got: ' + Content);
   Assert.AreEqual('Gr', Copy(Content, 1, 2), 'The ASCII bytes must stay as they are');
   Assert.AreEqual('e', Copy(Content, 5, 1), 'The ASCII bytes must stay as they are');
@@ -420,11 +420,11 @@ begin
   { The guard for an empty or blank URL returns ERROR_INTERNET_UNRECOGNIZED_SCHEME = INTERNET_ERROR_BASE + 6 = 12000 + 6 (c:\Delphi\Delphi 13\source\rtl\win\Winapi.WinInet.pas:2426, :2438) before WinINet is called }
   ErrorCode:= DownloadBytes('', '', Data);
   Assert.AreEqual(Cardinal(12006), ErrorCode, 'Empty URL must return ERROR_INTERNET_UNRECOGNIZED_SCHEME');
-  Assert.AreEqual(0, Length(Data), 'A failed download must return no data');
+  Assert.AreEqual(0, Integer(Length(Data)), 'A failed download must return no data');
 
   ErrorCode:= DownloadBytes('   ', '', Data);
   Assert.AreEqual(Cardinal(12006), ErrorCode, 'A blank URL must return ERROR_INTERNET_UNRECOGNIZED_SCHEME');
-  Assert.AreEqual(0, Length(Data), 'A failed download must return no data');
+  Assert.AreEqual(0, Integer(Length(Data)), 'A failed download must return no data');
 end;
 
 
@@ -466,7 +466,7 @@ begin
   end;
 
   Assert.AreEqual(Cardinal(404), ErrorCode, 'A 404 answer must return the HTTP status 404');
-  Assert.AreEqual(0, Length(Data), 'The error page must not be returned as the downloaded data');
+  Assert.AreEqual(0, Integer(Length(Data)), 'The error page must not be returned as the downloaded data');
 end;
 
 
@@ -585,7 +585,7 @@ begin
 
   if (ErrorCode <> ERROR_SUCCESS) AND NOT CanConnect('example.com', 443, ProbeError) then
     begin
-      Assert.AreEqual(0, Length(Data), 'A failed download must return no data');
+      Assert.AreEqual(0, Integer(Length(Data)), 'A failed download must return no data');
       Assert.Pass('No network for this EXE. DownloadBytes error ' + IntToStr(ErrorCode) + '; probe: ' + ProbeError);
     end;
 

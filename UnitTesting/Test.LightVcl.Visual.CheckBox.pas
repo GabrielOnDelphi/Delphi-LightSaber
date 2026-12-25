@@ -77,6 +77,16 @@ type
     [Test]
     procedure TestFontChange_WithoutAutoSize_NoWidthChange;
 
+    { T169: with a bigger font the height stayed, so g and p lost their last pixels }
+    [Test]
+    procedure TestFontChange_WithAutoSize_HeightFitsText;
+    [Test]
+    procedure TestFontChange_WithoutAutoSize_NoHeightChange;
+    [Test]
+    procedure TestHeight_TallerThanText_Stays;
+    [Test]
+    procedure TestHeight_ScaleAndBack_Stays;
+
     { PageControl Inactive Tab Tests }
     [Test]
     procedure TestPageControl_InactiveTab_StillWorks;
@@ -98,6 +108,10 @@ type
 
     [Test]
     procedure TestLiveSkinChange_FormWithoutHandle;
+
+    { T150: a control with its own StyleName was measured with the global style, so the end of the caption was cut }
+    [Test]
+    procedure TestOwnStyleName_AutoWidthFollowsOwnStyle;
   end;
 
 implementation
@@ -478,6 +492,74 @@ begin
 end;
 
 
+{ The height of one text line in the font of the control, measured on a canvas of our own }
+function LineHeight(Font: TFont): Integer;
+var BMP: TBitmap;
+begin
+  BMP:= TBitmap.Create;
+  try
+    BMP.Canvas.Font:= Font;
+    Result:= BMP.Canvas.TextHeight('gp');
+  finally
+    FreeAndNil(BMP);
+  end;
+end;
+
+
+procedure TTesTLightCheckBox.TestFontChange_WithAutoSize_HeightFitsText;
+var OldHeight: Integer;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FTestForm.Font.Name:= 'Segoe UI';
+  FTestForm.Font.Size:= 9;
+  FCheckBox:= newAutoSizeBox('Wrap long paragraphs');
+  OldHeight:= FCheckBox.Height;
+
+  FTestForm.Font.Size:= 12;    { The control takes the font of the form }
+  Assert.IsTrue(LineHeight(FCheckBox.Font) > OldHeight, 'Precondition: the new font does not fit the old height');
+  Assert.IsTrue(FCheckBox.Height >= LineHeight(FCheckBox.Font),
+     'The height is ' + IntToStr(FCheckBox.Height) + ' px, the text needs ' + IntToStr(LineHeight(FCheckBox.Font)) + ' px');
+end;
+
+
+procedure TTesTLightCheckBox.TestFontChange_WithoutAutoSize_NoHeightChange;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FCheckBox:= TLightCheckBox.Create(FTestForm);
+  FCheckBox.Parent:= FTestForm;
+  FCheckBox.Height:= 17;
+  FCheckBox.Font.Size:= 24;
+  Assert.AreEqual(17, FCheckBox.Height, 'Height should not change when AutoSize is FALSE');
+end;
+
+
+{ A height that the designer chose bigger than the text is part of the layout }
+procedure TTesTLightCheckBox.TestHeight_TallerThanText_Stays;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FCheckBox:= newAutoSizeBox('Wrap long paragraphs');
+  FCheckBox.Height:= 60;
+  FCheckBox.Caption:= 'Another page';
+  Assert.AreEqual(60, FCheckBox.Height);
+end;
+
+
+{ A trip to a 200 % monitor and back must not leave the control taller }
+procedure TTesTLightCheckBox.TestHeight_ScaleAndBack_Stays;
+var OldHeight: Integer;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FTestForm.Font.Name:= 'Segoe UI';
+  FTestForm.Font.Size:= 9;
+  FCheckBox:= newAutoSizeBox('Wrap long paragraphs');
+  OldHeight:= FCheckBox.Height;
+  FTestForm.ScaleForPPI(192);
+  Assert.IsTrue(FCheckBox.Height >= LineHeight(FCheckBox.Font), 'At 192 PPI the text must fit');
+  FTestForm.ScaleForPPI(96);
+  Assert.AreEqual(OldHeight, FCheckBox.Height);
+end;
+
+
 { PageControl Inactive Tab Tests }
 
 procedure TTesTLightCheckBox.TestPageControl_InactiveTab_StillWorks;
@@ -638,6 +720,37 @@ begin
   Assert.AreNotEqual(SystemWidth, Ref.Width, 'Precondition: under the test skin the auto width must differ from the Windows style, or this test proves nothing');
   Assert.AreEqual(Ref.Width, Live.Width, 'A control whose window is created after a skin change must measure the glyph of the new skin');
   FCheckBox:= Live;
+end;
+
+
+{ T150. VCL uses the StyleName of a control only while the global style is a skin (StyleServices in Vcl.Themes.pas), so the test runs under a skin.
+  The own style is the Windows one, whose glyph is narrower: no skin with a wider glyph is in this repository. }
+procedure TTesTLightCheckBox.TestOwnStyleName_AutoWidthFollowsOwnStyle;
+CONST
+  Caption = 'Roger Waters';
+var
+  Box: TCheckBox;
+  SkinWidth, SystemWidth: Integer;
+begin
+  activateSystemStyle;
+  FTestForm:= TUnownedForm.CreateNew(NIL);
+  FTestForm.HandleNeeded;
+  Box:= newAutoSizeBox(Caption);
+  SystemWidth:= Box.Width;
+
+  activateTestSkin;
+  SkinWidth:= Box.Width;
+  Assert.IsTrue(SystemWidth < SkinWidth, 'Precondition: the glyph of the skin must be wider than the one of Windows, or this test proves nothing');
+
+  { TWinControl.DoStyleElementsChanged does nothing for a control without a window, and the skin change took the window away }
+  Box.HandleNeeded;
+  Box.StyleName:= TStyleManager.SystemStyleName;
+  Assert.AreEqual(TStyleManager.SystemStyleName, StyleServices(Box).Name, 'Precondition: the control is painted with its own style');
+  Assert.AreEqual(SystemWidth, Box.Width, 'The auto width must follow the glyph of the own style');
+
+  Box.StyleName:= '';
+  Assert.AreEqual(SkinWidth, Box.Width, 'Without its own style the control has the width of the global style again');
+  FCheckBox:= Box;
 end;
 
 

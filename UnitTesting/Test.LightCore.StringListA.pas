@@ -139,19 +139,19 @@ end;
 
 procedure TTestAnsiStringList.TestCreate_Empty;
 begin
-  Assert.AreEqual(0, FASL.Count);
+  Assert.AreEqual(0, Integer(FASL.Count));
   Assert.AreEqual(AnsiString(''), FASL.Text, 'An empty list must give an empty Text');
 
   { Text written back into the new list must leave it empty }
   FASL.Text:= FASL.Text;
-  Assert.AreEqual(0, FASL.Count);
+  Assert.AreEqual(0, Integer(FASL.Count));
 end;
 
 
 procedure TTestAnsiStringList.TestAdd_SingleItem;
 begin
   FASL.Add('Test');
-  Assert.AreEqual(1, FASL.Count);
+  Assert.AreEqual(1, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('Test'), FASL[0]);
   Assert.AreEqual(AnsiString('Test'#13#10), FASL.Text, 'GetTextStr must write the added item and a CRLF');
 end;
@@ -162,7 +162,7 @@ begin
   FASL.Add('First');
   FASL.Add('Second');
   FASL.Add('Third');
-  Assert.AreEqual(3, FASL.Count);
+  Assert.AreEqual(3, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('First'), FASL[0]);
   Assert.AreEqual(AnsiString('Second'), FASL[1]);
   Assert.AreEqual(AnsiString('Third'), FASL[2]);
@@ -173,24 +173,24 @@ end;
 procedure TTestAnsiStringList.TestClear;
 begin
   FASL.Text:= 'Item1'#13#10'Item2';
-  Assert.AreEqual(2, FASL.Count);
+  Assert.AreEqual(2, Integer(FASL.Count));
   FASL.Clear;
-  Assert.AreEqual(0, FASL.Count);
+  Assert.AreEqual(0, Integer(FASL.Count));
   Assert.AreEqual(AnsiString(''), FASL.Text, 'A cleared list must give an empty Text');
 end;
 
 
 procedure TTestAnsiStringList.TestCount;
 begin
-  Assert.AreEqual(0, FASL.Count);
+  Assert.AreEqual(0, Integer(FASL.Count));
   FASL.Text:= 'A'#13#10'B';
-  Assert.AreEqual(2, FASL.Count);
+  Assert.AreEqual(2, Integer(FASL.Count));
   FASL.Add('C');
-  Assert.AreEqual(3, FASL.Count);
+  Assert.AreEqual(3, Integer(FASL.Count));
 
   { Setting Text replaces the items, it does not append }
   FASL.Text:= 'D';
-  Assert.AreEqual(1, FASL.Count);
+  Assert.AreEqual(1, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('D'), FASL[0]);
 end;
 
@@ -204,14 +204,14 @@ begin
   FASL.Add('Old2');
 
   FASL.Text:= '';
-  Assert.AreEqual(0, FASL.Count, 'Setting an empty Text must remove the old items');
+  Assert.AreEqual(0, Integer(FASL.Count), 'Setting an empty Text must remove the old items');
 end;
 
 
 procedure TTestAnsiStringList.TestSetText_SingleLine;
 begin
   FASL.Text:= 'SingleLine';
-  Assert.AreEqual(1, FASL.Count);
+  Assert.AreEqual(1, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('SingleLine'), FASL[0]);
 end;
 
@@ -219,7 +219,7 @@ end;
 procedure TTestAnsiStringList.TestSetText_MultipleLines_CRLF;
 begin
   FASL.Text:= 'Line1'#13#10'Line2'#13#10'Line3';
-  Assert.AreEqual(3, FASL.Count);
+  Assert.AreEqual(3, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('Line1'), FASL[0]);
   Assert.AreEqual(AnsiString('Line2'), FASL[1]);
   Assert.AreEqual(AnsiString('Line3'), FASL[2]);
@@ -229,7 +229,7 @@ end;
 procedure TTestAnsiStringList.TestSetText_MultipleLines_LF;
 begin
   FASL.Text:= 'Line1'#10'Line2'#10'Line3';
-  Assert.AreEqual(3, FASL.Count);
+  Assert.AreEqual(3, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('Line1'), FASL[0]);
   Assert.AreEqual(AnsiString('Line2'), FASL[1]);
   Assert.AreEqual(AnsiString('Line3'), FASL[2]);
@@ -239,7 +239,7 @@ end;
 procedure TTestAnsiStringList.TestSetText_MultipleLines_CR;
 begin
   FASL.Text:= 'Line1'#13'Line2'#13'Line3';
-  Assert.AreEqual(3, FASL.Count);
+  Assert.AreEqual(3, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('Line1'), FASL[0]);
   Assert.AreEqual(AnsiString('Line2'), FASL[1]);
   Assert.AreEqual(AnsiString('Line3'), FASL[2]);
@@ -249,7 +249,7 @@ end;
 procedure TTestAnsiStringList.TestSetText_MixedLineEndings;
 begin
   FASL.Text:= 'CRLF'#13#10'LF'#10'CR'#13'End';
-  Assert.AreEqual(4, FASL.Count);
+  Assert.AreEqual(4, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('CRLF'), FASL[0]);
   Assert.AreEqual(AnsiString('LF'), FASL[1]);
   Assert.AreEqual(AnsiString('CR'), FASL[2]);
@@ -260,7 +260,7 @@ end;
 procedure TTestAnsiStringList.TestSetText_EmptyLines;
 begin
   FASL.Text:= 'First'#13#10#13#10'Third';
-  Assert.AreEqual(3, FASL.Count);
+  Assert.AreEqual(3, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('First'), FASL[0]);
   Assert.AreEqual(AnsiString(''), FASL[1]);
   Assert.AreEqual(AnsiString('Third'), FASL[2]);
@@ -277,14 +277,14 @@ begin
     stops (TAnsiTSL.SetTextStr against TStrings.SetTextStr, c:\Delphi\Delphi 13\source\rtl\common\System.Classes.pas).
     The check below runs the same text through the RTL TStringList so the two can never drift. }
   FASL.Text:= 'Line1'#13#10'Line2'#13#10;
-  Assert.AreEqual(2, FASL.Count);
+  Assert.AreEqual(2, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('Line1'), FASL[0]);
   Assert.AreEqual(AnsiString('Line2'), FASL[1]);
 
   Rtl:= TStringList.Create;
   try
     Rtl.Text:= 'Line1'#13#10'Line2'#13#10;
-    Assert.AreEqual(Rtl.Count, FASL.Count, 'TAnsiTSL must split text exactly like the RTL TStringList');
+    Assert.AreEqual(Rtl.Count, Integer(FASL.Count), 'TAnsiTSL must split text exactly like the RTL TStringList');
   finally
     FreeAndNil(Rtl);
   end;
@@ -333,7 +333,7 @@ var
 begin
   Original:= 'Test line';
   FASL.Text:= Original;
-  Assert.AreEqual(1, FASL.Count);
+  Assert.AreEqual(1, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('Test line'), FASL[0]);
 
   { GetTextStr gives the line back, with a trailing CRLF }
@@ -353,7 +353,7 @@ begin
   FASL.Text:= Text;
 
   { The trailing CRLF does not create an empty item (see TestSetText_TrailingLineBreak) }
-  Assert.AreEqual(3, FASL.Count);
+  Assert.AreEqual(3, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('Alpha'), FASL[0]);
   Assert.AreEqual(AnsiString('Beta'), FASL[1]);
   Assert.AreEqual(AnsiString('Gamma'), FASL[2]);
@@ -377,7 +377,7 @@ begin
 
   { SetTextStr splits only at CR and LF: a #0 is a character of the line, as in the RTL TStrings.SetTextStr (c:\Delphi\Delphi 13\source\rtl\common\System.Classes.pas:7462-7470) }
   FASL.Text:= Text;
-  Assert.AreEqual(3, FASL.Count, 'The #0 must not end the text');
+  Assert.AreEqual(3, Integer(FASL.Count), 'The #0 must not end the text');
   Assert.AreEqual('84 97 98 58 9 104 101 114 101', ByteCodes(FASL[0]), 'Tab line');
   Assert.AreEqual('78 117 108 108 58 0 104 101 114 101', ByteCodes(FASL[1]), 'Null line');
   Assert.AreEqual(AnsiString('After'), FASL[2]);
@@ -399,7 +399,7 @@ begin
   Assert.AreEqual(AnsiString('Hello World!'#13#10'0123456789'#13#10'!@#$%^&*()'#13#10), FASL.Text, 'GetTextStr must write the ASCII lines unchanged');
 
   FASL.Text:= 'Hello World!'#13#10'0123456789'#13#10'!@#$%^&*()';
-  Assert.AreEqual(3, FASL.Count);
+  Assert.AreEqual(3, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('!@#$%^&*()'), FASL[2], 'SetTextStr must read the ASCII lines unchanged');
 end;
 
@@ -425,7 +425,7 @@ begin
   { Through the class's own Text routines, both ways }
   Assert.AreEqual('128 129 130 13 10 255 13 10', ByteCodes(FASL.Text), 'GetTextStr must copy the high bytes unchanged');
   FASL.Text:= FASL.Text;
-  Assert.AreEqual(2, FASL.Count);
+  Assert.AreEqual(2, Integer(FASL.Count));
   Assert.AreEqual('128 129 130', ByteCodes(FASL[0]), 'SetTextStr must copy the high bytes unchanged');
   Assert.AreEqual('255', ByteCodes(FASL[1]));
 end;
@@ -444,14 +444,14 @@ begin
 
   FASL.Add(LongLine);
 
-  Assert.AreEqual(1, FASL.Count);
-  Assert.AreEqual(10000, Length(FASL[0]));
+  Assert.AreEqual(1, Integer(FASL.Count));
+  Assert.AreEqual(10000, Integer(Length(FASL[0])));
   Assert.AreEqual(LongLine, FASL[0]);
 
   { Through the class's own Text routines, both ways }
   Assert.AreEqual(LongLine + #13#10, FASL.Text, 'GetTextStr must write the whole long line and a CRLF');
   FASL.Text:= LongLine;
-  Assert.AreEqual(1, FASL.Count);
+  Assert.AreEqual(1, Integer(FASL.Count));
   Assert.AreEqual(LongLine, FASL[0], 'SetTextStr must read the whole long line');
 end;
 
@@ -468,14 +468,14 @@ begin
       Expected:= Expected + AnsiString('Line' + IntToStr(i)) + #13#10;
     end;
 
-  Assert.AreEqual(1000, FASL.Count);
+  Assert.AreEqual(1000, Integer(FASL.Count));
   Assert.AreEqual(AnsiString('Line1'), FASL[0]);
   Assert.AreEqual(AnsiString('Line1000'), FASL[999]);
 
   { Through the class's own Text routines, both ways }
   Assert.AreEqual(Expected, FASL.Text, 'GetTextStr must write all 1000 lines');
   FASL.Text:= Expected;
-  Assert.AreEqual(1000, FASL.Count, 'SetTextStr must read back all 1000 lines');
+  Assert.AreEqual(1000, Integer(FASL.Count), 'SetTextStr must read back all 1000 lines');
   Assert.AreEqual(AnsiString('Line500'), FASL[499]);
   Assert.AreEqual(AnsiString('Line1000'), FASL[999]);
 end;

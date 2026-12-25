@@ -328,8 +328,8 @@ begin
   Expected:= OldGuiSettingsBytes(TRUE, $12345678);
   Actual  := TFile.ReadAllBytes(testFile('GUISettings.bin'));
 
-  Assert.AreEqual(91, Length(Expected), 'Size of the old format');
-  Assert.AreEqual(Length(Expected), Length(Actual), 'File size');
+  Assert.AreEqual(91, Integer(Length(Expected)), 'Size of the old format');
+  Assert.AreEqual(Integer(Length(Expected)), Integer(Length(Actual)), 'File size');
   for i:= 0 to High(Expected) do
     Assert.AreEqual(Expected[i], Actual[i], 'Byte ' + IntToStr(i));
 end;

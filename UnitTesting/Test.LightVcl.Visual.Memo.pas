@@ -195,7 +195,79 @@ type
     procedure TestRandomize;
   end;
 
+
+  { Keys, and lines that WordWrap breaks into several rows. The form is never shown. }
+  [TestFixture]
+  TTestLightMemoHidden = class
+  private
+    FForm: TForm;
+    FMemo: TLightMemo;
+    procedure setWrappedText(CONST aText: string);
+  public
+    [Setup]
+    procedure Setup;
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure TestCtrlA_SelectsAll;
+    [Test]
+    procedure TestAltGrA_SelectsNothing;
+
+    [Test]
+    procedure TestOverwrite_ReplacesNextChar;
+    [Test]
+    procedure TestOverwrite_BackspaceDeletesPreviousChar;
+    [Test]
+    procedure TestOverwrite_EndOfLineKeepsLineBreak;
+
+    [Test]
+    procedure TestOverwrite_ReplacesWholeEmoji;
+
+    [Test]
+    procedure TestLineUp_FollowsTheLine;
+    [Test]
+    procedure TestLineDown_FollowsTheLine;
+    [Test]
+    procedure TestLineUpDown_AtTheEnds;
+    [Test]
+    procedure TestLineUpDown_WrappedLineStaysWhole;
+    [Test]
+    procedure TestRandomize_WrappedLineStaysWhole;
+    [Test]
+    procedure TestKeepFirstLines_WrappedLineStaysWhole;
+    [Test]
+    procedure TestRemoveLines_LastLineLeavesLineBreak;
+    [Test]
+    procedure TestCursorToChar_Above65535;
+
+    [Test]
+    procedure TestSortLines_WrappedLineStaysWhole;
+    [Test]
+    procedure TestTrim_WrappedLineStaysWhole;
+    [Test]
+    procedure TestRemoveDuplicates_WrappedLineStaysWhole;
+    [Test]
+    procedure TestRemoveLines_WrappedLineIsRemovedWhole;
+    [Test]
+    procedure TestRemoveLines_AllLines;
+    [Test]
+    procedure TestKeepLines_WrappedLineStaysWhole;
+    [Test]
+    procedure TestCountNonEmptyLines_WrappedLineCountsOnce;
+  end;
+
 implementation
+
+uses
+  System.Types,        { Point }
+  System.StrUtils;     { DupeString }
+
+type
+  TLightMemoAccess = class(TLightMemo);   { Opens the protected KeyDown }
+
+const
+  LongLine = 'needle one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen';   { Too long for one row of the 100 pixel memo of TTestLightMemoHidden }
 
 { TTesTLightMemo }
 
@@ -790,7 +862,275 @@ begin
 end;
 
 
+{ TTestLightMemoHidden }
+
+procedure TTestLightMemoHidden.Setup;
+begin
+  FForm:= TForm.Create(nil);
+  FForm.Width:= 400;
+  FForm.Height:= 300;
+
+  FMemo:= TLightMemo.Create(FForm);
+  FMemo.Parent:= FForm;
+  FMemo.SetBounds(0, 0, 100, 200);
+  FMemo.HandleNeeded;
+end;
+
+
+procedure TTestLightMemoHidden.TearDown;
+begin
+  FreeAndNil(FMemo);
+  FreeAndNil(FForm);
+end;
+
+
+procedure TTestLightMemoHidden.setWrappedText(CONST aText: string);
+begin
+  FMemo.WordWrap:= TRUE;
+  FMemo.Text:= aText;
+  Assert.IsTrue(FMemo.Perform(EM_GETLINECOUNT, 0, 0) > 4, 'Test prerequisite: the long line must be wrapped');
+end;
+
+
+{ Keys }
+
+procedure TTestLightMemoHidden.TestCtrlA_SelectsAll;
+var
+  Key: Word;
+begin
+  FMemo.Text:= 'one two';
+  FMemo.SelStart:= 3;
+  Key:= Ord('A');
+  TLightMemoAccess(FMemo).KeyDown(Key, [ssCtrl]);
+  Assert.AreEqual(7, FMemo.SelLength, 'Ctrl+A selects the whole text');
+end;
+
+
+{ Windows reports AltGr as Ctrl+Alt. On a Polish keyboard AltGr+A types a letter, and the letter would replace the selected text. }
+procedure TTestLightMemoHidden.TestAltGrA_SelectsNothing;
+var
+  Key: Word;
+begin
+  FMemo.Text:= 'one two';
+  FMemo.SelStart:= 3;
+  Key:= Ord('A');
+  TLightMemoAccess(FMemo).KeyDown(Key, [ssCtrl, ssAlt]);
+  Assert.AreEqual(0, FMemo.SelLength, 'AltGr+A must not select the text');
+  Assert.AreEqual(3, FMemo.SelStart, 'AltGr+A must not move the caret');
+end;
+
+
+procedure TTestLightMemoHidden.TestOverwrite_ReplacesNextChar;
+begin
+  FMemo.Text:= 'abcd';
+  FMemo.TypeMode:= tmOverwrite;
+  FMemo.SelStart:= 1;
+  FMemo.Perform(WM_CHAR, Ord('X'), 0);
+  Assert.AreEqual('aXcd', string(FMemo.Text));
+end;
+
+
+procedure TTestLightMemoHidden.TestOverwrite_BackspaceDeletesPreviousChar;
+begin
+  FMemo.Text:= 'abcd';
+  FMemo.TypeMode:= tmOverwrite;
+  FMemo.SelStart:= 2;
+  FMemo.Perform(WM_CHAR, 8, 0);
+  Assert.AreEqual('acd', string(FMemo.Text), 'Backspace deletes the character before the caret, also in overwrite mode');
+end;
+
+
+procedure TTestLightMemoHidden.TestOverwrite_EndOfLineKeepsLineBreak;
+begin
+  FMemo.Text:= 'ab'#13#10'cd';
+  FMemo.TypeMode:= tmOverwrite;
+  FMemo.SelStart:= 2;
+  FMemo.Perform(WM_CHAR, Ord('X'), 0);
+  Assert.AreEqual('abX'#13#10'cd', string(FMemo.Text), 'Typing at the end of a line must not join it with the next line');
+end;
+
+
+{ An emoji is two Chars. Half of it must not stay behind. }
+procedure TTestLightMemoHidden.TestOverwrite_ReplacesWholeEmoji;
+begin
+  FMemo.Text:= 'a'#$D83D#$DE00'b';
+  FMemo.TypeMode:= tmOverwrite;
+  FMemo.SelStart:= 1;
+  FMemo.Perform(WM_CHAR, Ord('X'), 0);
+  Assert.AreEqual('aXb', string(FMemo.Text));
+end;
+
+
+{ Move lines }
+
+procedure TTestLightMemoHidden.TestLineUp_FollowsTheLine;
+begin
+  FMemo.Text:= 'a'#13#10'b'#13#10'c'#13#10'd';
+  FMemo.SelStart:= 9;      { On 'd' }
+  FMemo.LineUp;
+  Assert.AreEqual('a'#13#10'b'#13#10'd'#13#10'c', string(FMemo.Text));
+  FMemo.LineUp;
+  Assert.AreEqual('a'#13#10'd'#13#10'b'#13#10'c', string(FMemo.Text), 'The second LineUp must move the same line');
+end;
+
+
+procedure TTestLightMemoHidden.TestLineDown_FollowsTheLine;
+begin
+  FMemo.Text:= 'a'#13#10'b'#13#10'c'#13#10'd';
+  FMemo.SelStart:= 0;      { On 'a' }
+  FMemo.LineDown;
+  Assert.AreEqual('b'#13#10'a'#13#10'c'#13#10'd', string(FMemo.Text));
+  FMemo.LineDown;
+  Assert.AreEqual('b'#13#10'c'#13#10'a'#13#10'd', string(FMemo.Text), 'The second LineDown must move the same line');
+end;
+
+
+procedure TTestLightMemoHidden.TestLineUpDown_AtTheEnds;
+const
+  Lines = 'a'#13#10'b'#13#10;
+begin
+  FMemo.Text:= Lines;
+  FMemo.SelStart:= 0;
+  FMemo.LineUp;
+  Assert.AreEqual(Lines, string(FMemo.Text), 'The first line cannot go up');
+
+  FMemo.SelStart:= 3;      { On 'b'. The empty row below it is not a line }
+  FMemo.LineDown;
+  Assert.AreEqual(Lines, string(FMemo.Text), 'The last line cannot go down');
+
+  FMemo.SelStart:= 6;      { After the last line break }
+  FMemo.LineUp;
+  Assert.AreEqual(Lines, string(FMemo.Text), 'There is no line to move after the last line break');
+end;
+
+
+procedure TTestLightMemoHidden.TestLineUpDown_WrappedLineStaysWhole;
+begin
+  setWrappedText('abc'#13#10 + LongLine + #13#10'def');
+  FMemo.SelStart:= 5 + 40;      { In the middle of the long line, not on its first row }
+  Assert.IsTrue(FMemo.CurrentLine > 1, 'Test prerequisite: the caret is not on the first row of the long line');
+
+  FMemo.LineUp;
+  Assert.AreEqual(LongLine + #13#10'abc'#13#10'def', string(FMemo.Text));
+  FMemo.LineDown;
+  Assert.AreEqual('abc'#13#10 + LongLine + #13#10'def', string(FMemo.Text));
+  FMemo.LineDown;
+  Assert.AreEqual('abc'#13#10'def'#13#10 + LongLine, string(FMemo.Text));
+end;
+
+
+procedure TTestLightMemoHidden.TestRandomize_WrappedLineStaysWhole;
+var
+  s: string;
+begin
+  setWrappedText(LongLine + #13#10'abc');
+  FMemo.Randomize;
+  s:= FMemo.Text;
+  Assert.IsTrue((s = LongLine + #13#10'abc') or (s = 'abc'#13#10 + LongLine), 'Only the order of the two lines may change: ' + s);
+end;
+
+
+procedure TTestLightMemoHidden.TestKeepFirstLines_WrappedLineStaysWhole;
+begin
+  setWrappedText(LongLine + #13#10'abc'#13#10'def');
+  FMemo.KeepFirstLines(2);
+  Assert.AreEqual(LongLine + #13#10'abc'#13#10, string(FMemo.Text));
+end;
+
+
+{ The same text that TMemo.Lines.Delete leaves }
+procedure TTestLightMemoHidden.TestRemoveLines_LastLineLeavesLineBreak;
+begin
+  FMemo.Text:= 'abc'#13#10'bad';
+  Assert.AreEqual(1, FMemo.RemoveLines('bad', TRUE));
+  Assert.AreEqual('abc'#13#10, string(FMemo.Text), 'The last line was removed');
+
+  FMemo.Text:= 'bad'#13#10'abc';
+  Assert.AreEqual(1, FMemo.RemoveLines('bad', TRUE));
+  Assert.AreEqual('abc', string(FMemo.Text), 'The last line stays, so no line break is added');
+end;
+
+
+{ 800 lines of 98 characters plus the line break: line N starts at character N * 100 }
+procedure TTestLightMemoHidden.TestCursorToChar_Above65535;
+var
+  FirstRow: Integer;
+begin
+  FMemo.WordWrap:= FALSE;
+  FMemo.HandleNeeded;      { WordWrap destroys the window, and on a form that is not shown the VCL does not create it again }
+  FMemo.Text:= DupeString(StringOfChar('x', 98) + #13#10, 800);
+  FMemo.Perform(EM_LINESCROLL, 0, 700);
+  FirstRow:= FMemo.Perform(EM_GETFIRSTVISIBLELINE, 0, 0);
+  Assert.IsTrue(FirstRow * 100 > 65535, 'Test prerequisite: the memo is scrolled down');
+
+  Assert.AreEqual(FirstRow * 100, FMemo.CursorToChar(Point(0, 4)));
+  Assert.AreEqual(0, FMemo.CursorToChar(Point(0, 5000)), 'A point outside the control');
+end;
+
+
+{ Wrapped lines }
+
+procedure TTestLightMemoHidden.TestSortLines_WrappedLineStaysWhole;
+begin
+  setWrappedText(LongLine + #13#10'abc');
+  FMemo.SortLines;
+  Assert.AreEqual('abc'#13#10 + LongLine + #13#10, string(FMemo.Text));
+end;
+
+
+procedure TTestLightMemoHidden.TestTrim_WrappedLineStaysWhole;
+begin
+  setWrappedText('  ' + LongLine + '  '#13#10' abc ');
+  FMemo.Trim;
+  Assert.AreEqual(LongLine + #13#10'abc'#13#10, string(FMemo.Text));
+end;
+
+
+procedure TTestLightMemoHidden.TestRemoveDuplicates_WrappedLineStaysWhole;
+begin
+  setWrappedText(LongLine + #13#10'abc'#13#10'ABC');
+  Assert.AreEqual(1, FMemo.RemoveDuplicates);
+  Assert.AreEqual(LongLine + #13#10'abc'#13#10, string(FMemo.Text));
+end;
+
+
+procedure TTestLightMemoHidden.TestRemoveLines_WrappedLineIsRemovedWhole;
+begin
+  setWrappedText('abc'#13#10 + LongLine + #13#10'def');
+  Assert.AreEqual(1, FMemo.RemoveLines('needle', TRUE), 'One line holds the word');
+  Assert.AreEqual('abc'#13#10'def', string(FMemo.Text), 'The whole line must go, not only its first row');
+
+  setWrappedText('abc'#13#10 + LongLine + #13#10'def');
+  Assert.AreEqual(1, FMemo.RemoveLines(LongLine, FALSE), 'The exact match must see the whole line');
+  Assert.AreEqual('abc'#13#10'def', string(FMemo.Text));
+end;
+
+
+procedure TTestLightMemoHidden.TestRemoveLines_AllLines;
+begin
+  FMemo.Text:= 'abc'#13#10'abcd';
+  Assert.AreEqual(2, FMemo.RemoveLines('abc', TRUE));
+  Assert.AreEqual('', string(FMemo.Text));
+end;
+
+
+procedure TTestLightMemoHidden.TestKeepLines_WrappedLineStaysWhole;
+begin
+  setWrappedText('abc'#13#10 + LongLine + #13#10'def');
+  Assert.AreEqual(2, FMemo.KeepLines('needle'));
+  Assert.AreEqual(LongLine + #13#10, string(FMemo.Text), 'The whole line must stay, not only its first row');
+end;
+
+
+procedure TTestLightMemoHidden.TestCountNonEmptyLines_WrappedLineCountsOnce;
+begin
+  setWrappedText('abc'#13#10#13#10 + LongLine);
+  Assert.AreEqual(2, FMemo.CountNonEmptyLines);
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTesTLightMemo);
+  TDUnitX.RegisterTestFixture(TTestLightMemoHidden);
 
 end.

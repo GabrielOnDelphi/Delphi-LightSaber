@@ -5,7 +5,7 @@ unit Test.LightVcl.Common.ExecuteShell;
    Tests ShellExecute-based process execution functions.
 
    Note: These tests execute real processes.
-   Some functions (ExecuteURL, ExecuteSendEmail) are not tested as they open external apps.
+   ExecuteSendEmail is not tested, and ExecuteURL only with a text that it refuses, because they open external apps.
    Everything launched by default is hidden (cmd.exe with SW_HIDE) or is a raise-path, so
    the suite can run unattended. The one test that would open a VISIBLE window
    (Test_ExecuteExplorerSelect_ValidFile) is behind the INTERACTIVE_TESTS define.
@@ -58,6 +58,12 @@ type
 
     [Test]
     procedure Test_ExecuteFileAndWait_SimpleCommand;
+
+    [Test]
+    procedure Test_ExecuteFileAndWait_TimeLimitHoldsWhileMessagesArrive;
+
+    [Test]
+    procedure Test_ExecuteURL_RefusedTextIsLogged;
 
     { ExecuteAsAdmin tests - limited due to UAC }
     [Test]
@@ -213,6 +219,30 @@ begin
 end;
 
 
+{ The timer posts a WM_TIMER message to this thread every 50 ms, and each message interrupts the wait.
+  The command runs about 4 seconds (ping -n 5 on the loopback address), the limit is half a second. No window is needed: the timer belongs to the thread. }
+procedure TTestExecuteFile.Test_ExecuteFileAndWait_TimeLimitHoldsWhileMessagesArrive;
+VAR
+  Success: Boolean;
+  TimerID: UIntPtr;
+  StartTick, ElapsedMs: UInt64;
+begin
+  TimerID:= SetTimer(0, 0, 50, NIL);
+  Assert.IsTrue(TimerID <> 0, 'Precondition: SetTimer');
+  TRY
+    StartTick:= GetTickCount64;
+    Success:= ExecuteFileAndWait(CmdExePath, '/c ping -n 5 127.0.0.1 >nul', TRUE, 500);
+    ElapsedMs:= GetTickCount64 - StartTick;
+  FINALLY
+    KillTimer(0, TimerID);
+  END;
+
+  Assert.IsTrue(Success, 'A wait that times out still returns TRUE');
+  Assert.IsTrue(ElapsedMs >= 450, 'The wait must last until the limit. Elapsed: ' + IntToStr(ElapsedMs) + ' ms');
+  Assert.IsTrue(ElapsedMs < 2500, 'The wait must end at the limit of 500 ms, also while messages arrive. Elapsed: ' + IntToStr(ElapsedMs) + ' ms');
+end;
+
+
 { ExecuteAsAdmin tests }
 
 procedure TTestExecuteFile.Test_ExecuteAsAdmin_EmptyPath;
@@ -283,6 +313,19 @@ begin
   {$ELSE}
   Assert.Pass('Skipped: opens a real Explorer window and steals keyboard focus. Compile with INTERACTIVE_TESTS to run it.');
   {$ENDIF}
+end;
+
+
+{ The name does not exist, so this test starts nothing even when ExecuteURL does not refuse it }
+procedure TTestExecuteFile.Test_ExecuteURL_RefusedTextIsLogged;
+CONST
+  NoProgram = 'LightSaber-no-such-program.qqq';
+VAR
+  Before: Integer;
+begin
+  Before:= AppDataCore.RamLog.Count(TRUE, lvWarnings);
+  ExecuteURL(NoProgram);
+  Assert.AreEqual(Before + 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'One warning in the log');
 end;
 
 

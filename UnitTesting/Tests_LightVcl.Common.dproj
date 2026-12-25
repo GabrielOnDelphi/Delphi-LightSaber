@@ -122,7 +122,7 @@
         <DCC_N>false</DCC_N>
         <DCC_S>false</DCC_S>
         <SanitizedProjectName>Tests_LightVcl_Common</SanitizedProjectName>
-        <DCC_DcuOutput>$(Platform)_$(Config)</DCC_DcuOutput>
+        <DCC_DcuOutput>$(Platform)_$(Config)\Tests_LightVcl.Common</DCC_DcuOutput>
         <DCC_ExeOutput>.\</DCC_ExeOutput>
         <DCC_Namespace>Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell;System;Xml;Data;Datasnap;Web;Soap;$(DCC_Namespace)</DCC_Namespace>
         <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
@@ -219,6 +219,14 @@
         <DCCReference Include="..\External\MonitorHelper.pas"/>
         <DCCReference Include="Test.LightVcl.Common.WindowMetrics.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Common.WindowMetrics.pas"/>
+        <DCCReference Include="Test.LightVcl.Common.MemoInputBox.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Common.MemoInputBox.pas"/>
+        <DCCReference Include="Test.LightVcl.Common.Reports.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Common.Reports.pas"/>
+        <DCCReference Include="Test.LightVcl.Common.KeybShortcuts.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Common.KeybShortcuts.pas"/>
+        <DCCReference Include="Test.LightVcl.Common.SystemSecurity.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Common.SystemSecurity.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

@@ -25,6 +25,13 @@ uses
   Vcl.Imaging.PngImage;
 
 type
+  { Records every Update: V = the control was visible at that moment, h = it was hidden }
+  TUpdateRecorder = class(TControl)
+  public
+    Updates: string;
+    procedure Update; override;
+  end;
+
   [TestFixture]
   TTestVclUtils = class
   private
@@ -64,9 +71,15 @@ type
     [Test]
     procedure TestShowControlState_NilRaisesException;
 
+    [Test]
+    procedure TestShowControlState_NewFlags;
+
     { ShowComponentState Tests }
     [Test]
     procedure TestShowComponentState_ReturnsStateString;
+
+    [Test]
+    procedure TestShowComponentState_Destroying;
 
     [Test]
     procedure TestShowComponentState_NilRaisesException;
@@ -83,6 +96,15 @@ type
 
     [Test]
     procedure TestCanFocus_InvisibleReturnsFalse;
+
+    [Test]
+    procedure TestCanFocus_FrameReturnsTrue;
+
+    [Test]
+    procedure TestCanFocus_EmbeddedForm_HiddenTopFormReturnsFalse;
+
+    [Test]
+    procedure TestCanFocus_EmbeddedForm_FollowsTheTopForm;
 
     { SetFocus Tests }
     [Test]
@@ -151,6 +173,9 @@ type
 
     [Test]
     procedure TestCreateControl_NilParentRaisesException;
+
+    [Test]
+    procedure TestCreateControl_DuplicateName_LeavesNoControl;
 
     { HasAction Tests }
     [Test]
@@ -231,6 +256,9 @@ type
     [Test]
     procedure TestBlinkControl_NilRaisesException;
 
+    [Test]
+    procedure TestBlinkControl_PaintsEveryStep;
+
     { SetChildVisibility Tests }
     [Test]
     procedure TestSetChildVisibility_SetsVisibility;
@@ -243,6 +271,26 @@ implementation
 
 uses
   LightVcl.Common.VclUtils;
+
+
+{ TUpdateRecorder }
+
+procedure TUpdateRecorder.Update;
+begin
+  inherited Update;
+  if Visible
+  then Updates:= Updates + 'V'
+  else Updates:= Updates + 'h';
+end;
+
+
+{ Sets Form.Visible to TRUE without a window on screen: with csReadingState the VCL creates no window for a visible form (TWinControl.UpdateShowing) }
+procedure MakeVisibleWithoutWindow(Form: TForm);
+begin
+  Form.ControlState:= Form.ControlState + [csReadingState];
+  Form.Visible:= TRUE;
+  Assert.IsFalse(Form.HandleAllocated, 'Precondition: the form has no window');
+end;
 
 
 procedure TTestVclUtils.Setup;
@@ -345,6 +393,26 @@ begin
 end;
 
 
+{ The two flags that Delphi 12 added }
+procedure TTestVclUtils.TestShowControlState_NewFlags;
+var
+  Before, After: string;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  FButton:= TButton.Create(FTestForm);
+  FButton.Parent:= FTestForm;
+
+  Before:= ShowControlState(FButton);
+  FButton.ControlState:= FButton.ControlState + [csReadingProps, csDPIIsolated];
+  After:= ShowControlState(FButton);
+  FButton.ControlState:= FButton.ControlState - [csReadingProps, csDPIIsolated];
+
+  Assert.AreEqual(0, Pos('csReadingProps', Before), 'The flag is not set yet: ' + Before);
+  Assert.IsTrue(Pos('csReadingProps', After) > 0, 'csReadingProps is missing: ' + After);
+  Assert.IsTrue(Pos('csDPIIsolated',  After) > 0, 'csDPIIsolated is missing: '  + After);
+end;
+
+
 { ShowComponentState Tests }
 
 procedure TTestVclUtils.TestShowComponentState_ReturnsStateString;
@@ -370,6 +438,25 @@ begin
 end;
 
 
+procedure TTestVclUtils.TestShowComponentState_Destroying;
+var
+  Component: TComponent;
+  Before, After: string;
+begin
+  Component:= TComponent.Create(NIL);
+  TRY
+    Before:= ShowComponentState(Component);
+    Component.Destroying;               { Sets csDestroying, as the destructor does first }
+    After:= ShowComponentState(Component);
+  FINALLY
+    FreeAndNil(Component);
+  END;
+
+  Assert.AreEqual(0, Pos('csDestroying', Before), 'The flag is not set yet: ' + Before);
+  Assert.IsTrue(Pos('csDestroying', After) > 0, 'csDestroying is missing: ' + After);
+end;
+
+
 { CanFocus Tests }
 
 procedure TTestVclUtils.TestCanFocus_NilReturnsFalse;
@@ -381,7 +468,7 @@ end;
 procedure TTestVclUtils.TestCanFocus_VisibleEnabledReturnsTrue;
 begin
   FTestForm:= TForm.CreateNew(NIL);
-  FTestForm.Visible:= TRUE;
+  MakeVisibleWithoutWindow(FTestForm);
   FButton:= TButton.Create(FTestForm);
   FButton.Parent:= FTestForm;
   FButton.Visible:= TRUE;
@@ -412,6 +499,66 @@ begin
   FButton.Enabled:= TRUE;
 
   Assert.IsFalse(LightVcl.Common.VclUtils.CanFocus(FButton), 'Invisible button should not be focusable');
+end;
+
+
+procedure TTestVclUtils.TestCanFocus_FrameReturnsTrue;
+var
+  Frame: TFrame;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  MakeVisibleWithoutWindow(FTestForm);
+  Frame:= TFrame.Create(FTestForm);     { FTestForm frees it }
+  Frame.Parent:= FTestForm;
+  FButton:= TButton.Create(FTestForm);
+  FButton.Parent:= Frame;
+
+  Assert.IsTrue(LightVcl.Common.VclUtils.CanFocus(FButton), 'A button on a visible frame of a visible form should be focusable');
+
+  Frame.Enabled:= FALSE;
+  Assert.IsFalse(LightVcl.Common.VclUtils.CanFocus(FButton), 'A button on a disabled frame should not be focusable');
+end;
+
+
+{ The main form of a tray program is hidden, and a visible form is embedded in it }
+procedure TTestVclUtils.TestCanFocus_EmbeddedForm_HiddenTopFormReturnsFalse;
+var
+  Embedded: TForm;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  Embedded:= TForm.CreateNew(FTestForm);   { FTestForm frees it }
+  Embedded.Parent:= FTestForm;
+  Embedded.Visible:= TRUE;                 { No window: the form that holds it is hidden }
+  FButton:= TButton.Create(FTestForm);
+  FButton.Parent:= Embedded;
+  Assert.IsTrue(FButton.CanFocus, 'Precondition: the CanFocus of the VCL does not test the top form');
+
+  Assert.IsFalse(LightVcl.Common.VclUtils.CanFocus(FButton), 'The top form is hidden, so its button cannot get the focus');
+  Assert.WillNotRaiseAny(
+    procedure
+    begin
+      LightVcl.Common.VclUtils.SetFocus(FButton);
+    end,
+    'SetFocus must not raise "Cannot focus a disabled or invisible window"');
+end;
+
+
+procedure TTestVclUtils.TestCanFocus_EmbeddedForm_FollowsTheTopForm;
+var
+  Embedded: TForm;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  MakeVisibleWithoutWindow(FTestForm);
+  Embedded:= TForm.CreateNew(FTestForm);   { FTestForm frees it }
+  Embedded.Parent:= FTestForm;
+  Embedded.Visible:= TRUE;
+  FButton:= TButton.Create(FTestForm);
+  FButton.Parent:= Embedded;
+
+  Assert.IsTrue(LightVcl.Common.VclUtils.CanFocus(FButton), 'Everything is visible and enabled');
+
+  FTestForm.Enabled:= FALSE;
+  Assert.IsFalse(LightVcl.Common.VclUtils.CanFocus(FButton), 'The top form is disabled');
 end;
 
 
@@ -790,6 +937,24 @@ begin
 end;
 
 
+procedure TTestVclUtils.TestCreateControl_DuplicateName_LeavesNoControl;
+begin
+  FTestForm:= TForm.CreateNew(NIL);
+  CreateControl(TButton, 'TestButton', FTestForm, 10, 20, 100, 30);
+  Assert.AreEqual(1, FTestForm.ControlCount, 'Precondition: one control on the form');
+
+  Assert.WillRaise(
+    procedure
+    begin
+      CreateControl(TButton, 'TestButton', FTestForm, 10, 60, 100, 30);
+    end,
+    EComponentError);
+
+  Assert.AreEqual(1, FTestForm.ControlCount,   'The refused control must not stay on the form');
+  Assert.AreEqual(1, FTestForm.ComponentCount, 'The refused control must be freed');
+end;
+
+
 { HasAction Tests }
 
 procedure TTestVclUtils.TestHasAction_ReturnsFalseForNil;
@@ -1128,6 +1293,22 @@ begin
       BlinkControl(NIL);
     end,
     Exception);
+end;
+
+
+{ BlinkControl sleeps after each step, so a step without an Update never reaches the screen. The last step needs none: the program paints it after the return. }
+procedure TTestVclUtils.TestBlinkControl_PaintsEveryStep;
+var
+  Control: TUpdateRecorder;
+begin
+  Control:= TUpdateRecorder.Create(NIL);
+  TRY
+    BlinkControl(Control);
+    Assert.AreEqual('hVhVh', Control.Updates, 'Each change of Visible before a Sleep must be painted');
+    Assert.IsTrue(Control.Visible, 'The control must be visible again at the end');
+  FINALLY
+    FreeAndNil(Control);
+  END;
 end;
 
 

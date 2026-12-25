@@ -148,7 +148,8 @@ end;
   20 retries over 1 second, and a visible WS_EX_NOACTIVATE window did not change it. In one full run the call WITH
   SWP_NOACTIVATE worked while the same call WITHOUT it did not.
   So the test first asks Windows with a probe window, straight through the API and with the same flags as the routine under test,
-  and skips when Windows refuses. }
+  and skips when Windows refuses.
+  The answer can change between two calls, so the test of SetWindowPosToFront asks again when its window did not become topmost. }
 function OsAllowsTopmost(Flags: UINT): Boolean;
 VAR Probe: HWND;
 begin
@@ -300,15 +301,29 @@ end;
 
 { SetWindowPos Tests }
 
+{ Ends the test as passed, although it checked nothing. The runner is in quiet mode and the XML file holds no message of a passed test,
+  so this line in the console output is the only sign of the skip. }
+procedure passAsSkipped(CONST TestName, Reason: string);
+begin
+  if IsConsole
+  then Writeln('SKIPPED ', TestName, ': ', Reason);
+  Assert.Pass(Reason);
+end;
+
+
 { The window under test is created AFTER the probe, not taken from Setup. Measured in the full Tests_LightCore run:
   the window that Setup created stayed refused (SetWindowPos TRUE, GetLastError 0, WS_EX_TOPMOST clear, also without
   SWP_NOACTIVATE), while a window created after the probe became topmost through SetWindowPosToFront every time.
-  The run that shows it: Test.LightCore.Pascal .. Test.LightCore.Win.WinVersionApi without the two Test.LightCore.System fixtures. }
+  The run that shows it: Test.LightCore.Pascal .. Test.LightCore.Win.WinVersionApi without the two Test.LightCore.System fixtures.
+  When the window is not topmost after SetWindowPosToFront, a second probe decides: refused = Windows refuses now, the test skips;
+  allowed = SetWindowPosToFront is broken, the test fails. }
 procedure TTestWindow.Test_SetWindowPosToFront_ValidHandle_MakesTopmost;
+CONST
+  Flags = SWP_NOMOVE OR SWP_NOSIZE OR SWP_NOACTIVATE;   { The flags SetWindowPosToFront passes }
 VAR Wnd: HWND;
 begin
-  if NOT OsAllowsTopmost(SWP_NOMOVE OR SWP_NOSIZE OR SWP_NOACTIVATE)   { The flags SetWindowPosToFront passes }
-  then Assert.Pass('Windows refuses to make a window of this process topmost right now (see OsAllowsTopmost)');
+  if NOT OsAllowsTopmost(Flags)
+  then passAsSkipped('Test_SetWindowPosToFront_ValidHandle_MakesTopmost', 'Windows refuses to make a window of this process topmost right now (see OsAllowsTopmost)');
 
   Wnd:= AllocateHWnd(NIL);
   if Wnd = 0
@@ -320,6 +335,10 @@ begin
 
     SetWindowPosToFront(Wnd);
 
+    if NOT IsTopmost(Wnd)
+    AND NOT OsAllowsTopmost(Flags)
+    then passAsSkipped('Test_SetWindowPosToFront_ValidHandle_MakesTopmost', 'Windows refuses to make a window of this process topmost since the first probe (see OsAllowsTopmost)');
+
     Assert.IsTrue(IsTopmost(Wnd), 'SetWindowPosToFront must make the window topmost. ExStyle=' + IntToHex(GetWindowLong(Wnd, GWL_EXSTYLE), 8));
   FINALLY
     DeallocateHWnd(Wnd);
@@ -327,16 +346,32 @@ begin
 end;
 
 
+{ The window is created after the probe, for the reason given above Test_SetWindowPosToFront_ValidHandle_MakesTopmost }
 procedure TTestWindow.Test_SetWindowPosToBack_ValidHandle_ClearsTopmost;
+CONST
+  Flags = SWP_NOMOVE OR SWP_NOSIZE OR SWP_NOACTIVATE;
+VAR Wnd: HWND;
 begin
-  if NOT SetWindowPos(FTestWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE OR SWP_NOSIZE OR SWP_NOACTIVATE)
+  if NOT OsAllowsTopmost(Flags)
+  then passAsSkipped('Test_SetWindowPosToBack_ValidHandle_ClearsTopmost', 'Windows refuses to make a window of this process topmost right now (see OsAllowsTopmost)');
+
+  Wnd:= AllocateHWnd(NIL);
+  if Wnd = 0
   then RaiseLastOSError;
-  if NOT IsTopmost(FTestWnd)
-  then Assert.Pass('Windows refuses to make a window of this process topmost right now (see OsAllowsTopmost)');
+  TRY
+    if NOT SetWindowPos(Wnd, 0, 0, 0, 100, 100, SWP_NOMOVE OR SWP_NOZORDER OR SWP_NOACTIVATE)
+    then RaiseLastOSError;
+    if NOT SetWindowPos(Wnd, HWND_TOPMOST, 0, 0, 0, 0, Flags)
+    then RaiseLastOSError;
+    if NOT IsTopmost(Wnd)
+    then passAsSkipped('Test_SetWindowPosToBack_ValidHandle_ClearsTopmost', 'Windows did not make the test window topmost, although it allowed the probe window (see OsAllowsTopmost)');
 
-  SetWindowPosToBack(FTestWnd);
+    SetWindowPosToBack(Wnd);
 
-  Assert.IsFalse(IsTopmost(FTestWnd), 'SetWindowPosToBack must clear the topmost flag');
+    Assert.IsFalse(IsTopmost(Wnd), 'SetWindowPosToBack must clear the topmost flag');
+  FINALLY
+    DeallocateHWnd(Wnd);
+  END;
 end;
 
 

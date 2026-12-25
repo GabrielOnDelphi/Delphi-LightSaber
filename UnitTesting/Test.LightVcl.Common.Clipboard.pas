@@ -134,6 +134,25 @@ type
     procedure TestMonitor_SecondInstanceWorks;
   end;
 
+
+  { A clipboard that another program holds open, for ever. It never opens the clipboard of Windows }
+  TBusyClipboard = class(TClipboard)
+  public
+    OpenCount: Integer;
+    LastOpen : Cardinal;    { GetTickCount of the last try }
+    procedure Open; override;
+  end;
+
+
+  { Has no Setup and no TearDown, and changes nothing on the clipboard of the user.
+    The name must not start with TTestClipboard: --run would then run this fixture together with that one }
+  [TestFixture]
+  TTestBusyClipboard = class
+  public
+    [Test]
+    procedure TestStringFromClipboard_KeepsTheTimeLimit;
+  end;
+
 implementation
 
 uses
@@ -759,7 +778,59 @@ begin
 end;
 
 
+{-------------------------------------------------------------------------------------------------------------
+   A clipboard that cannot be opened
+-------------------------------------------------------------------------------------------------------------}
+
+procedure TBusyClipboard.Open;
+begin
+  Inc(OpenCount);
+  LastOpen:= GetTickCount;
+  raise EClipboardException.Create('Another program holds the clipboard');
+end;
+
+
+{ The waits are 30, 60, 120, 240 and 480 ms, together 930. The next one would be 960 ms and end at 1890.
+  It must be cut to the time that is left, and one more read must follow it. }
+procedure TTestBusyClipboard.TestStringFromClipboard_KeepsTheTimeLimit;
+CONST
+  Limit = 1000;
+VAR
+  Busy: TBusyClipboard;
+  Saved: TClipboard;
+  Text: string;
+  Start, Elapsed: Cardinal;
+begin
+  { HasFormat asks Windows, so the routine reaches its loop only while some text is on the clipboard }
+  if NOT Clipboard.HasFormat(CF_UNICODETEXT) then
+    begin
+      Assert.Pass('Skipped: no text on the clipboard now');
+      EXIT;
+    end;
+
+  Busy := TBusyClipboard.Create;
+  Saved:= SetClipboard(Busy);
+  TRY
+    Start:= GetTickCount;
+    Text:= StringFromClipboard(Limit);
+    Elapsed:= GetTickCount - Start;
+  FINALLY
+    SetClipboard(Saved);
+  END;
+
+  TRY
+    Assert.AreEqual('', Text, 'No text could be read');
+    Assert.IsTrue(Busy.OpenCount > 1, 'It must try again');
+    Assert.IsTrue(Elapsed < Limit + 500, 'It took ' + IntToStr(Elapsed) + ' ms');
+    Assert.IsTrue(Busy.LastOpen - Start >= Limit, 'The last read came after ' + IntToStr(Busy.LastOpen - Start) + ' ms');
+  FINALLY
+    FreeAndNil(Busy);
+  END;
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestClipboard);
+  TDUnitX.RegisterTestFixture(TTestBusyClipboard);
 
 end.

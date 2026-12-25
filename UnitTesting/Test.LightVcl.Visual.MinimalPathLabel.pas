@@ -108,11 +108,43 @@ type
 
     [Test]
     procedure TestCaptionMin_BeforeParented;
+
+    [Test]
+    procedure TestCaptionMin_PanelWithoutParent;
+
+    { Font and paint tests }
+    [Test]
+    procedure TestLargeFont_SetBeforePath;
+
+    [Test]
+    procedure TestLargeFont_SetAfterPath;
+
+    [Test]
+    procedure TestAmpersand_IsMeasuredAsShown;
+
+    { DFM }
+    [Test]
+    procedure TestEmptyCaptionMin_SurvivesDfm;
+
+    [Test]
+    procedure TestAutoSize_OffByDefault_LongPathAfterShortPath;
+
+    [Test]
+    [TestCase('No line', ',False')]
+    [TestCase('False',   '  AutoSize = False,False')]
+    [TestCase('True',    '  AutoSize = True,True')]
+    procedure TestAutoSize_OldDfmLoads(CONST Line: string; Expected: Boolean);
+
+    [Test]
+    [TestCase('On',  'True')]
+    [TestCase('Off', 'False')]
+    procedure TestAutoSize_SurvivesDfm(Value: Boolean);
   end;
 
 implementation
 
 uses
+  Vcl.ExtCtrls,
   LightVcl.Visual.MinimalPathLabel;
 
 
@@ -124,6 +156,21 @@ procedure SetWidthToText(Lbl: TMinimalPathLabel; CONST Shown: string);
 begin
   Lbl.AutoSize:= FALSE;
   Lbl.Width:= Lbl.Canvas.TextWidth(Shown);
+end;
+
+
+{ Measured on a bitmap, not on the canvas of the label: that canvas may hold another font than the label }
+function TextWidthOf(CONST Text: string; aFont: TFont): Integer;
+var
+  Bmp: TBitmap;
+begin
+  Bmp:= TBitmap.Create;
+  try
+    Bmp.Canvas.Font:= aFont;
+    Result:= Bmp.Canvas.TextWidth(Text);
+  finally
+    FreeAndNil(Bmp);
+  end;
 end;
 
 
@@ -192,7 +239,7 @@ begin
   ShortPath:= 'C:\Test.txt';
   Lbl:= TMinimalPathLabel.Create(FForm);
   Lbl.Parent:= FForm;
-  { AutoSize must go off FIRST. TLabel autosizes by default, so TCustomLabel.AdjustBounds would
+  { AutoSize must be off, and set FIRST. With AutoSize on, TCustomLabel.AdjustBounds would
     shrink the label back to the width of its text and the 400 below would never take effect. }
   Lbl.AutoSize:= FALSE;
   Lbl.Width:= 400;
@@ -631,6 +678,191 @@ begin
     Assert.AreEqual(TestPath, Lbl.CaptionMin, 'Path should be stored even before parenting');
   finally
     FreeAndNil(Lbl);
+  end;
+end;
+
+
+{ The label has a parent, but that panel has none yet, so no window can be created }
+procedure TTestMinimalPathLabel.TestCaptionMin_PanelWithoutParent;
+var
+  Panel: TPanel;
+  Lbl: TMinimalPathLabel;
+begin
+  Panel:= TPanel.Create(FForm);
+  Lbl:= TMinimalPathLabel.Create(FForm);
+  Lbl.AutoSize:= FALSE;
+  Lbl.Width:= 400;
+  Lbl.Parent:= Panel;
+
+  Assert.WillNotRaiseAny(
+    procedure
+    begin
+      Lbl.CaptionMin:= 'C:\Test\File.txt';
+    end);
+  Assert.AreEqual('C:\Test\File.txt', Lbl.Caption);
+end;
+
+
+{ Font and paint tests }
+
+procedure TTestMinimalPathLabel.TestLargeFont_SetBeforePath;
+var
+  Lbl: TMinimalPathLabel;
+begin
+  Lbl:= TMinimalPathLabel.Create(FForm);
+  Lbl.Parent:= FForm;
+  Lbl.AutoSize:= FALSE;
+  Lbl.Font.Size:= 24;
+  Lbl.Width:= TextWidthOf('C:\...\Source\MainForm.pas', Lbl.Font) + 2;
+
+  Lbl.CaptionMin:= 'C:\Projects\Delphi\MyApp\Source\MainForm.pas';
+  Assert.AreEqual('C:\...\Source\MainForm.pas', Lbl.Caption, 'The path must be measured with the font of the label');
+end;
+
+
+procedure TTestMinimalPathLabel.TestLargeFont_SetAfterPath;
+var
+  Lbl: TMinimalPathLabel;
+  BigFont: TFont;
+begin
+  Lbl:= TMinimalPathLabel.Create(FForm);
+  Lbl.Parent:= FForm;
+  Lbl.AutoSize:= FALSE;
+
+  BigFont:= TFont.Create;
+  try
+    BigFont.Assign(Lbl.Font);
+    BigFont.Size:= 24;
+    Lbl.Width:= TextWidthOf('C:\...\Source\MainForm.pas', BigFont) + 2;
+    Lbl.CaptionMin:= 'C:\Projects\Delphi\MyApp\Source\MainForm.pas';
+    Assert.AreEqual('C:\Projects\Delphi\MyApp\Source\MainForm.pas', Lbl.Caption, 'Precondition: the whole path fits with the small font');
+
+    Lbl.Font:= BigFont;
+    Assert.AreEqual('C:\...\Source\MainForm.pas', Lbl.Caption, 'A larger font must cut the path again');
+  finally
+    FreeAndNil(BigFont);
+  end;
+end;
+
+
+{ With ShowAccelChar = TRUE the ampersand is not painted, so AutoSize makes the label narrower than the file name }
+procedure TTestMinimalPathLabel.TestAmpersand_IsMeasuredAsShown;
+var
+  Lbl: TMinimalPathLabel;
+begin
+  Lbl:= TMinimalPathLabel.Create(FForm);
+  Lbl.Parent:= FForm;
+  Lbl.AutoSize:= TRUE;
+  Lbl.CaptionMin:= 'R&D.txt';
+  Assert.IsTrue(Lbl.Width >= TextWidthOf('R&D.txt', Lbl.Font) - 1,
+    'The label is ' + IntToStr(Lbl.Width) + ' px wide, the file name needs ' + IntToStr(TextWidthOf('R&D.txt', Lbl.Font)) + ' px');
+end;
+
+
+{ DFM }
+
+{ An empty string property is not written to the DFM. The label must stay empty at run time, also after a resize }
+procedure TTestMinimalPathLabel.TestEmptyCaptionMin_SurvivesDfm;
+var
+  Lbl: TMinimalPathLabel;
+  Stream: TMemoryStream;
+begin
+  Stream:= TMemoryStream.Create;
+  try
+    Lbl:= TMinimalPathLabel.Create(FForm);
+    Lbl.Parent:= FForm;
+    Lbl.CaptionMin:= '';
+    Stream.WriteComponent(Lbl);
+    FreeAndNil(Lbl);
+
+    Stream.Position:= 0;
+    Lbl:= TMinimalPathLabel.Create(FForm);
+    Lbl.Parent:= FForm;
+    Stream.ReadComponent(Lbl);
+    Lbl.Width:= Lbl.Width + 100;
+    Assert.AreEqual('', Lbl.Caption, 'The sample text of the form designer must not appear');
+    Assert.AreEqual('', Lbl.CaptionMin);
+  finally
+    FreeAndNil(Stream);
+  end;
+end;
+
+
+{ With AutoSize on, a short path shrinks the label, and the next path is then cut although the form has room for it }
+procedure TTestMinimalPathLabel.TestAutoSize_OffByDefault_LongPathAfterShortPath;
+CONST
+  LongPath = 'C:\Folder\Sub folder\File.txt';
+var
+  Lbl: TMinimalPathLabel;
+begin
+  Lbl:= TMinimalPathLabel.Create(FForm);
+  Lbl.Parent:= FForm;
+  Lbl.Width:= 400;
+  Assert.IsTrue(TextWidthOf(LongPath, Lbl.Font) < 400, 'Precondition: the long path fits into 400 pixels');
+
+  Lbl.CaptionMin:= 'C:\a.txt';
+  Assert.AreEqual(400, Lbl.Width, 'A short path does not shrink the label');
+  Lbl.CaptionMin:= LongPath;
+  Assert.AreEqual(LongPath, Lbl.Caption, 'The next path fits, so it is shown whole');
+end;
+
+
+{ The DFM text of a form saved before AutoSize was off by default }
+procedure TTestMinimalPathLabel.TestAutoSize_OldDfmLoads(CONST Line: string; Expected: Boolean);
+var
+  Lbl: TMinimalPathLabel;
+  Bin: TMemoryStream;
+  Txt: TStringStream;
+  Dfm: string;
+begin
+  Dfm:= 'object lblPath: TMinimalPathLabel'#13#10'  Width = 300'#13#10;
+  if Line <> ''
+  then Dfm:= Dfm + Line + #13#10;
+  Dfm:= Dfm + '  CaptionMin = ''C:\Test.txt'''#13#10'end'#13#10;
+
+  Bin:= TMemoryStream.Create;
+  Txt:= TStringStream.Create(Dfm);
+  try
+    ObjectTextToBinary(Txt, Bin);
+    Bin.Position:= 0;
+    Lbl:= TMinimalPathLabel.Create(FForm);
+    Lbl.Parent:= FForm;
+    Bin.ReadComponent(Lbl);
+    Assert.AreEqual(Expected, Lbl.AutoSize);
+    Assert.AreEqual('C:\Test.txt', Lbl.CaptionMin);
+    if NOT Expected then
+     begin
+      Assert.AreEqual(300, Lbl.Width, 'The width of the DFM stays');
+      Assert.AreEqual('C:\Test.txt', Lbl.Caption, 'The path fits, so it is shown whole');
+     end;
+  finally
+    FreeAndNil(Txt);
+    FreeAndNil(Bin);
+  end;
+end;
+
+
+{ What the form designer saves comes back }
+procedure TTestMinimalPathLabel.TestAutoSize_SurvivesDfm(Value: Boolean);
+var
+  Lbl: TMinimalPathLabel;
+  Stream: TMemoryStream;
+begin
+  Stream:= TMemoryStream.Create;
+  try
+    Lbl:= TMinimalPathLabel.Create(FForm);
+    Lbl.Parent:= FForm;
+    Lbl.AutoSize:= Value;
+    Stream.WriteComponent(Lbl);
+    FreeAndNil(Lbl);
+
+    Stream.Position:= 0;
+    Lbl:= TMinimalPathLabel.Create(FForm);
+    Lbl.Parent:= FForm;
+    Stream.ReadComponent(Lbl);
+    Assert.AreEqual(Value, Lbl.AutoSize);
+  finally
+    FreeAndNil(Stream);
   end;
 end;
 

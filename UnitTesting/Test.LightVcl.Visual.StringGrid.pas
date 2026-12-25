@@ -5,8 +5,11 @@ unit Test.LightVcl.Visual.StringGrid;
    Unit tests for LightVcl.Visual.StringGrid.pas
 
    TTestEnhStrGridPaste tests TEnhStrGrid.PasteText, the routine behind PasteFromClipboard, with literal text.
-   No test touches the clipboard: the clipboard belongs to the person at the computer.
+   No test writes to the clipboard: the clipboard belongs to the person at the computer.
+   The two Ctrl+V tests let the grid read it, but no test shows or logs what it holds.
    The grid sits on a form that is never shown, so no window comes on screen.
+
+   TTestEnhStrGridBehavior tests what TEnhStrGrid and its ancestor TBaseStrGrid do with rows, sizes, sorting and searching.
 =============================================================================================================}
 
 interface
@@ -18,6 +21,7 @@ uses
   Vcl.Forms,
   Vcl.Controls,
   Vcl.Grids,
+  LightVcl.Visual.StringGridBase,
   LightVcl.Visual.StringGrid;
 
 type
@@ -54,6 +58,56 @@ type
 
     [Test]
     procedure TestPasteText_EmptyString_ChangesNothing;
+
+    [Test]
+    procedure TestCtrlV_EditingOff_ChangesNothing;
+
+    [Test]
+    procedure TestCtrlV_EditingOn_WritesTheCell;
+  end;
+
+
+  [TestFixture]
+  TTestEnhStrGridBehavior = class
+  private
+    FForm: TForm;
+    FGrid: TEnhStrGrid;
+  public
+    [Setup]
+    procedure Setup;
+
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure TestSizes_SurviveTheCreationOfTheWindow;
+
+    [Test]
+    procedure TestClear_OldTextAndObjectsDoNotComeBack;
+
+    [Test]
+    procedure TestAddRowAndFocus_OldObjectDoesNotComeBack;
+
+    [Test]
+    procedure TestDeleteCurrentRow_ForceKeepHeaders_KeepsTheHeader;
+
+    [Test]
+    procedure TestFindNext_VisitsEveryRowThenStartsAgain;
+
+    [Test]
+    procedure TestFindNext_OneDataRow_DoesNotRaise;
+
+    [Test]
+    procedure TestFindNext_NotFound_CursorDoesNotMove;
+
+    [Test]
+    procedure TestSortColumn_SetsTheSortDirection;
+
+    [Test]
+    procedure TestMouseOnSortPos_AfterHorizontalScroll;
+
+    [Test]
+    procedure TestResizeToFitAll_FillsTheGridExactly;
   end;
 
 implementation
@@ -88,6 +142,34 @@ end;
 procedure TTestEnhStrGridPaste.paste(CONST Text: string);
 begin
   TEnhStrGridAccess(FGrid).PasteText(Text);
+end;
+
+
+{ A text that the clipboard of the user cannot hold, so every paste changes it }
+CONST
+  Sentinel = 'TTestEnhStrGridPaste sentinel';
+
+procedure TTestEnhStrGridPaste.TestCtrlV_EditingOff_ChangesNothing;
+var
+  Key: Word;
+begin
+  Assert.IsFalse(goEditing in FGrid.Options, 'Precondition: a new grid cannot be edited');
+  FGrid.Cells[0, 0]:= Sentinel;
+  Key:= Ord('V');
+  TEnhStrGridAccess(FGrid).KeyDown(Key, [ssCtrl]);
+  Assert.IsTrue(FGrid.Cells[0, 0] = Sentinel, 'Ctrl+V must not write into a grid that the user cannot edit');   { IsTrue, not AreEqual: a failure must not print the clipboard }
+end;
+
+
+procedure TTestEnhStrGridPaste.TestCtrlV_EditingOn_WritesTheCell;
+var
+  Key: Word;
+begin
+  FGrid.Options:= FGrid.Options - [goRowSelect] + [goEditing];
+  FGrid.Cells[0, 0]:= Sentinel;
+  Key:= Ord('V');
+  TEnhStrGridAccess(FGrid).KeyDown(Key, [ssCtrl]);
+  Assert.IsFalse(FGrid.Cells[0, 0] = Sentinel, 'Ctrl+V writes the text of the clipboard into the cell');
 end;
 
 
@@ -189,7 +271,193 @@ begin
 end;
 
 
+
+
+{ TTestEnhStrGridBehavior }
+
+{ Three columns, one header row, three data rows }
+procedure TTestEnhStrGridBehavior.Setup;
+begin
+  FForm:= TForm.CreateNew(NIL);
+  FGrid:= TEnhStrGrid.Create(FForm);
+  FGrid.Parent:= FForm;
+  FGrid.FixedCols:= 0;
+  FGrid.ColCount:= 3;
+  FGrid.RowCount:= 4;
+  FGrid.FixedRows:= 1;
+end;
+
+
+procedure TTestEnhStrGridBehavior.TearDown;
+begin
+  FreeAndNil(FGrid);
+  FreeAndNil(FForm);
+end;
+
+
+{ A DFM sets these values before the window of the grid exists }
+procedure TTestEnhStrGridBehavior.TestSizes_SurviveTheCreationOfTheWindow;
+begin
+  FGrid.DefaultRowHeight:= 32;
+  FGrid.DefaultColWidth := 90;
+  FGrid.ColWidths[1]    := 123;
+  FGrid.RowHeights[0]   := 45;
+  Assert.IsFalse(FGrid.HandleAllocated, 'Precondition: no window yet');
+
+  FGrid.HandleNeeded;
+
+  Assert.AreEqual(32,  FGrid.DefaultRowHeight, 'DefaultRowHeight');
+  Assert.AreEqual(90,  FGrid.DefaultColWidth,  'DefaultColWidth');
+  Assert.AreEqual(123, FGrid.ColWidths[1],     'Width of one column');
+  Assert.AreEqual(45,  FGrid.RowHeights[0],    'Height of the header');
+end;
+
+
+procedure TTestEnhStrGridBehavior.TestClear_OldTextAndObjectsDoNotComeBack;
+begin
+  FGrid.Cells  [0, 0]:= 'header';
+  FGrid.Cells  [1, 2]:= 'old text';
+  FGrid.Objects[0, 2]:= FForm;
+
+  FGrid.Clear;
+  Assert.AreEqual(1, FGrid.RowCount, 'Clear keeps only the header');
+  FGrid.RowCount:= 4;
+
+  Assert.AreEqual('header', FGrid.Cells[0, 0], 'Clear keeps the header text');
+  Assert.AreEqual('', FGrid.Cells[1, 2], 'The text of a cleared row came back');
+  Assert.IsTrue(FGrid.Objects[0, 2] = NIL, 'The object of a cleared row came back');
+end;
+
+
+procedure TTestEnhStrGridBehavior.TestAddRowAndFocus_OldObjectDoesNotComeBack;
+begin
+  FGrid.Cells  [1, 3]:= 'old text';
+  FGrid.Objects[0, 3]:= FForm;
+  FGrid.RowCount:= 3;                 { TStringGrid keeps the text and the object of the removed row }
+
+  FGrid.AddRowAndFocus;
+
+  Assert.AreEqual(4, FGrid.RowCount);
+  Assert.AreEqual(3, FGrid.Row, 'The cursor stands on the new row');
+  Assert.AreEqual('', FGrid.Cells[1, 3]);
+  Assert.IsTrue(FGrid.Objects[0, 3] = NIL, 'The object of the removed row came back');
+end;
+
+
+{ With only the header left, the cursor stands on row 0 }
+procedure TTestEnhStrGridBehavior.TestDeleteCurrentRow_ForceKeepHeaders_KeepsTheHeader;
+begin
+  FGrid.Cells[0, 0]:= 'header';
+  FGrid.RowCount:= 1;
+  Assert.AreEqual(0, FGrid.Row, 'Precondition: the cursor is on the header row');
+
+  FGrid.ForceKeepHeaders:= TRUE;
+  FGrid.DeleteCurrentRow;
+  Assert.AreEqual('header', FGrid.Cells[0, 0]);
+
+  FGrid.ForceKeepHeaders:= FALSE;
+  FGrid.DeleteCurrentRow;
+  Assert.AreEqual('', FGrid.Cells[0, 0], 'Without ForceKeepHeaders the row is emptied');
+end;
+
+
+procedure TTestEnhStrGridBehavior.TestFindNext_VisitsEveryRowThenStartsAgain;
+begin
+  Assert.IsTrue(goRowSelect in FGrid.Options, 'Precondition: TBaseStrGrid selects whole rows');
+  FGrid.Cells[2, 1]:= 'abc';
+  FGrid.Cells[0, 3]:= 'xABCx';
+  FGrid.Row:= 1;
+
+  Assert.IsTrue(FGrid.FindNext('abc', FALSE));
+  Assert.AreEqual(3, FGrid.Row, 'The next row with the text');
+
+  Assert.IsTrue(FGrid.FindNext('abc', FALSE));
+  Assert.AreEqual(1, FGrid.Row, 'After the last row the search starts from the beginning');
+
+  Assert.IsTrue(FGrid.FindNext('abc', TRUE));
+  Assert.AreEqual(1, FGrid.Row, 'Case sensitive: only row 1 has the text');
+end;
+
+
+procedure TTestEnhStrGridBehavior.TestFindNext_OneDataRow_DoesNotRaise;
+begin
+  FGrid.Options := FGrid.Options - [goRowSelect];
+  FGrid.RowCount:= 2;
+  FGrid.Cells[0, 1]:= 'abc';
+  FGrid.Row:= 1;
+  FGrid.Col:= 2;                      { The last cell of the grid }
+
+  Assert.IsTrue(FGrid.FindNext('abc', FALSE));
+  Assert.AreEqual(1, FGrid.Row);
+  Assert.AreEqual(0, FGrid.Col);
+end;
+
+
+procedure TTestEnhStrGridBehavior.TestFindNext_NotFound_CursorDoesNotMove;
+begin
+  FGrid.Options:= FGrid.Options - [goRowSelect];
+  FGrid.Cells[0, 0]:= 'abc';          { The header is not searched }
+  FGrid.Row:= 3;
+  FGrid.Col:= 2;
+
+  Assert.IsFalse(FGrid.FindNext('abc', FALSE));
+  Assert.AreEqual(3, FGrid.Row);
+  Assert.AreEqual(2, FGrid.Col);
+end;
+
+
+{ DrawChevron draws the arrow of the sorted column from SortDirection. The first sort is Z..A, the second A..Z }
+procedure TTestEnhStrGridBehavior.TestSortColumn_SetsTheSortDirection;
+begin
+  FGrid.Cells[0, 1]:= 'b';
+  FGrid.Cells[0, 2]:= 'a';
+  FGrid.Cells[0, 3]:= 'c';
+
+  FGrid.SortColumn(0);
+  Assert.AreEqual('c', FGrid.Cells[0, 1]);
+  Assert.IsTrue(TEnhStrGridAccess(FGrid).SortDirection = sdZA, 'Z..A');
+
+  FGrid.SortColumn(0);
+  Assert.AreEqual('a', FGrid.Cells[0, 1]);
+  Assert.IsTrue(TEnhStrGridAccess(FGrid).SortDirection = sdAZ, 'A..Z');
+end;
+
+
+{ Column 3 is the first visible column, so its header starts at the left edge of the grid }
+procedure TTestEnhStrGridBehavior.TestMouseOnSortPos_AfterHorizontalScroll;
+begin
+  FGrid.Width:= 200;
+  FGrid.ColCount:= 6;
+  FGrid.DefaultColWidth:= 80;
+  FGrid.HandleNeeded;
+  FGrid.LeftCol:= 3;
+
+  Assert.IsTrue (TEnhStrGridAccess(FGrid).MouseOnSortPos(40, 3), 'The middle of the header cell');
+  Assert.IsFalse(TEnhStrGridAccess(FGrid).MouseOnSortPos(78, 3), 'Near the border the user resizes the column');
+end;
+
+
+{ Every column is followed by one grid line. The last column must end at the right edge of the grid: more shows a horizontal scroll bar. }
+procedure TTestEnhStrGridBehavior.TestResizeToFitAll_FillsTheGridExactly;
+VAR
+  i, Total: Integer;
+begin
+  FGrid.Width:= 500;
+  for i:= 0 to FGrid.ColCount-1 do
+    FGrid.Cells[i, 0]:= 'Head';
+  FGrid.HandleNeeded;
+
+  FGrid.ResizeToFitAll;
+
+  Total:= 0;
+  for i:= 0 to FGrid.ColCount-1 do
+    Total:= Total + FGrid.ColWidths[i] + FGrid.ActualGridLineWidth;
+  Assert.AreEqual(FGrid.ClientWidth, Total);
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestEnhStrGridPaste);
+  TDUnitX.RegisterTestFixture(TTestEnhStrGridBehavior);
 
 end.

@@ -58,7 +58,7 @@
         <VerInfo_Keys>CompanyName=;FileDescription=;FileVersion=1.0.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProductName=;ProductVersion=1.0.0.0;Comments=;CFBundleName=</VerInfo_Keys>
         <DCC_GenerateStackFrames>true</DCC_GenerateStackFrames>
         <DCC_Define>TESTINSIGHT_;$(DCC_Define)</DCC_Define>
-        <DCC_DcuOutput>$(Platform)_$(Config)</DCC_DcuOutput>
+        <DCC_DcuOutput>$(Platform)_$(Config)\Tests_LightVcl.Forms</DCC_DcuOutput>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win32)'!=''">
         <DCC_Namespace>Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win;Bde;$(DCC_Namespace)</DCC_Namespace>
@@ -103,10 +103,16 @@
         <DCCReference Include="Test.FormProxyList.pas"/>
         <DCCReference Include="Test.FormReminder.pas"/>
         <DCCReference Include="Test.FormRichLog.pas"/>
+        <DCCReference Include="Test.FormSettingsBase.pas"/>
+        <DCCReference Include="..\FrameVCL\FormSettingsBase.pas"/>
         <DCCReference Include="Test.FormSkinsDisk.pas"/>
         <DCCReference Include="Test.FormSkinsRes.pas"/>
         <DCCReference Include="Test.FormSplashScreen.pas"/>
+        <DCCReference Include="Test.FormTranslatorIniEditor.pas"/>
+        <DCCReference Include="Test.FormTranslEditorBaseline.pas"/>
         <DCCReference Include="Test.FormTranslSelector.pas"/>
+        <DCCReference Include="Test.FormUpdaterNotifier.pas"/>
+        <DCCReference Include="Test.FormUpdaterRecEditor.pas"/>
         <DCCReference Include="Test.FormUniversalEula.pas"/>
         <DCCReference Include="Test.FrameExplorer.pas"/>
         <DCCReference Include="Test.LightVcl.Common.Translate.pas"/>
@@ -123,6 +129,8 @@
         <DCCReference Include="..\FrameVCL\FormSkinsRes.pas"/>
         <DCCReference Include="..\FrameVCL\FormSplashScreen.pas"/>
         <DCCReference Include="..\FrameVCL\AutoTranslator\FormTranslSelector.pas"/>
+        <DCCReference Include="..\FrameVCL\FormUpdaterNotifier.pas"/>
+        <DCCReference Include="..\FrameVCL\FormUpdaterRecEditor.pas"/>
         <DCCReference Include="..\FrameVCL\FormUniversalEula.pas"/>
         <DCCReference Include="..\FrameVCL\FrameExplorer.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Common.Translate.pas"/>

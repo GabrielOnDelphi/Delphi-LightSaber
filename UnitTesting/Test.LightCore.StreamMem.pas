@@ -630,7 +630,7 @@ begin
   FStream.Position:= 0;
   FStream.ReadIntegers(ReadBack);
 
-  Assert.AreEqual(Length(Original), Length(ReadBack), 'Array length should match');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(ReadBack)), 'Array length should match');
   for i:= 0 to High(Original) do
     Assert.AreEqual(Original[i], ReadBack[i], Format('Element %d should match', [i]));
 end;
@@ -648,7 +648,7 @@ begin
   FStream.Position:= 0;
   FStream.ReadDoubles(ReadBack);
 
-  Assert.AreEqual(Length(Original), Length(ReadBack), 'Array length should match');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(ReadBack)), 'Array length should match');
   for i:= 0 to High(Original) do
     Assert.AreEqual(Original[i], ReadBack[i], 0.0001, Format('Element %d should match', [i]));
 end;
@@ -865,7 +865,7 @@ begin
   TestData:= 'TestData';
   FStream.WriteChars(TestData);
   Bytes:= FStream.AsBytes;
-  Assert.AreEqual(Length(TestData), Length(Bytes), 'Length should match');
+  Assert.AreEqual(Integer(Length(TestData)), Integer(Length(Bytes)), 'Length should match');
 end;
 
 procedure TTestStreamMem.TestAsBytes_Empty;
@@ -873,7 +873,7 @@ var
   Bytes: TBytes;
 begin
   Bytes:= FStream.AsBytes;
-  Assert.AreEqual(0, Length(Bytes), 'Empty stream should return empty bytes');
+  Assert.AreEqual(0, Integer(Length(Bytes)), 'Empty stream should return empty bytes');
 end;
 
 procedure TTestStreamMem.TestAsString;
@@ -910,7 +910,7 @@ begin
   FStream.PushData(TestBytes);
   ReadBytes:= FStream.AsBytes;
 
-  Assert.AreEqual(Length(TestBytes), Length(ReadBytes), 'Length should match');
+  Assert.AreEqual(Integer(Length(TestBytes)), Integer(Length(ReadBytes)), 'Length should match');
   Assert.AreEqual(TestBytes[0], ReadBytes[0], 'First byte should match');
   Assert.AreEqual(TestBytes[4], ReadBytes[4], 'Last byte should match');
 end;
@@ -943,7 +943,7 @@ begin
   FStream.PushBytes(TestBytes);
   ReadBytes:= FStream.AsBytes;
 
-  Assert.AreEqual(Length(TestBytes), Length(ReadBytes), 'Length should match');
+  Assert.AreEqual(Integer(Length(TestBytes)), Integer(Length(ReadBytes)), 'Length should match');
   for i:= 0 to High(TestBytes) do
     Assert.AreEqual(TestBytes[i], ReadBytes[i], Format('Byte %d should match', [i]));
 end;
@@ -974,7 +974,7 @@ begin
   FStream.Position:= 0;
   ReadBack:= FStream.ReadByteChunk;
 
-  Assert.AreEqual(Length(Original), Length(ReadBack), 'Length should match');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(ReadBack)), 'Length should match');
   for i:= 0 to High(Original) do
     Assert.AreEqual(Original[i], ReadBack[i], Format('Byte %d should match', [i]));
 end;
@@ -986,7 +986,7 @@ begin
   FStream.WriteCardinal(0);  // Write count of 0
   FStream.Position:= 0;
   ReadBack:= FStream.ReadByteChunk;
-  Assert.AreEqual(0, Length(ReadBack), 'Empty chunk should return empty array');
+  Assert.AreEqual(0, Integer(Length(ReadBack)), 'Empty chunk should return empty array');
 end;
 
 { A damaged length prefix: 104 bytes claimed, 4 present. Must be refused before the allocation. }

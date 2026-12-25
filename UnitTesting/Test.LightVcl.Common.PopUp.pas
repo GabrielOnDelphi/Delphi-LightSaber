@@ -12,6 +12,8 @@ interface
 
 uses
   DUnitX.TestFramework,
+  Winapi.Windows,
+  Winapi.Messages,
   System.SysUtils,
   System.Classes,
   Vcl.Menus,
@@ -22,6 +24,9 @@ type
   TTestPopupUpMenu = class
   private
     FPopupMenu: TPopupUpMenu;
+    FEvents: string;   { P = OnPopup, C = OnClose, in the order they came }
+    procedure menuPopup(Sender: TObject);
+    procedure menuClose(Sender: TObject);
   public
     [Setup]
     procedure Setup;
@@ -71,14 +76,31 @@ type
     { OnPopup event test }
     [Test]
     procedure TestOnPopupEventAssignment;
+
+    { Popup test }
+    [Test]
+    procedure TestPopup_DoesNotCancelItsOwnMenu;
   end;
 
 implementation
 
 
+procedure TTestPopupUpMenu.menuPopup(Sender: TObject);
+begin
+  FEvents:= FEvents + 'P';
+end;
+
+
+procedure TTestPopupUpMenu.menuClose(Sender: TObject);
+begin
+  FEvents:= FEvents + 'C';
+end;
+
+
 procedure TTestPopupUpMenu.Setup;
 begin
   FPopupMenu:= TPopupUpMenu.Create(nil);
+  FEvents:= '';
 end;
 
 
@@ -218,6 +240,23 @@ begin
   { TNotifyEvent requires 'of object' so we can't use anonymous methods.
     We just verify the event property is assignable by checking it's nil initially. }
   Assert.IsFalse(Assigned(FPopupMenu.OnPopup), 'OnPopup event should be nil initially');
+end;
+
+
+{ A WM_CANCELMODE posted to the owner window of the menu closes a menu that opens afterwards.
+  The menu here has no items: TrackPopupMenu then returns at once and shows nothing, so such a message would still be in the queue. }
+procedure TTestPopupUpMenu.TestPopup_DoesNotCancelItsOwnMenu;
+var
+  Msg: TMsg;
+begin
+  FPopupMenu.OnPopup:= menuPopup;
+  FPopupMenu.OnClose:= menuClose;
+  Assert.AreEqual(0, FPopupMenu.Items.Count, 'Precondition: an empty menu, which never appears on screen');
+
+  FPopupMenu.Popup(100, 100);
+
+  Assert.IsFalse(PeekMessage(Msg, PopupList.Window, WM_CANCELMODE, WM_CANCELMODE, PM_REMOVE), 'Popup must not post WM_CANCELMODE: it closes the menu at the moment it opens');
+  Assert.AreEqual('PC', FEvents, 'OnPopup fires before the menu, OnClose after it');
 end;
 
 

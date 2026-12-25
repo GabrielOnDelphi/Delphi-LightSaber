@@ -170,7 +170,7 @@ end;
 procedure TTestSearchResult.TestCreate_InitializesEmptyPositions;
 begin
   Assert.IsNotNull(FSearchResult.Positions);
-  Assert.AreEqual(0, FSearchResult.Positions.Count);
+  Assert.AreEqual(0, Integer(FSearchResult.Positions.Count));
 end;
 
 
@@ -384,7 +384,7 @@ begin
 
   { A list taken BEFORE the add sees the add: it is the object's own list, not a copy }
   FSearchResult.AddNewPos(7, 3, 'code');
-  Assert.AreEqual(1, List.Count, 'The list read earlier must see the new position');
+  Assert.AreEqual(1, Integer(List.Count), 'The list read earlier must see the new position');
   Assert.AreEqual(7, List[0].LinePos);
 
   { A change made through the reference reaches the object }
@@ -401,7 +401,7 @@ var
 begin
   Fresh:= TSearchResults.Create;
   try
-    Assert.AreEqual(0, Fresh.Count, 'A new collection must be empty');
+    Assert.AreEqual(0, Integer(Fresh.Count), 'A new collection must be empty');
     { TSearchResults declares no constructor, so it keeps the one of TObjectList<T>, which owns its items }
     Assert.IsTrue(Fresh.OwnsObjects, 'A new collection must own the results it holds');
   finally
@@ -419,7 +419,7 @@ begin
 
   FSearchResults.Add(SR);
 
-  Assert.AreEqual(1, FSearchResults.Count);
+  Assert.AreEqual(1, Integer(FSearchResults.Count));
   Assert.AreEqual('File1.pas', FSearchResults[0].FileName);
   Assert.AreEqual(1, FSearchResults[0].Count);
 end;
@@ -466,7 +466,7 @@ begin
     FSearchResults.Add(SR);
     FSearchResults.Clear;
 
-    Assert.AreEqual(0, FSearchResults.Count);
+    Assert.AreEqual(0, Integer(FSearchResults.Count));
     { The owner must have freed the result: its destructor wrote its FileName into the log }
     Assert.AreEqual(1, DestroyLog.Count, 'Clear must free the result the collection owns');
     Assert.AreEqual('Test.pas', DestroyLog[0]);

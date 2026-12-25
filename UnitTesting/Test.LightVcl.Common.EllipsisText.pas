@@ -83,6 +83,9 @@ type
     [Test]
     procedure TestGetEllipsisText_MaxWidth_EmptyString;
 
+    [Test]
+    procedure TestGetEllipsisText_MaxWidth_OnlyMiddleCharCut;
+
     { GetEllipsisText Tests - HDC overload }
     [Test]
     procedure TestGetEllipsisText_Handle_CutsToTheWidth;
@@ -331,7 +334,7 @@ begin
 end;
 
 
-{ The MaxWidth overload keeps the most characters from both ends whose width stays within MaxWidth minus the width of '...'.
+{ The MaxWidth overload returns the biggest cut text that fits: the most characters from both ends whose width, with the '...', stays within MaxWidth.
   The test checks the shape, the fit, and that one more character on each side would not fit. }
 procedure TTestEllipsisText.TestGetEllipsisText_MaxWidth_NoException;
 CONST
@@ -339,7 +342,7 @@ CONST
   MaxWidth = 50;
 var
   Result: string;
-  I, Kept, Limit: Integer;
+  I, Kept: Integer;
 begin
   Assert.IsTrue(FCanvas.TextWidth(Input) > MaxWidth, 'Precondition: the input is wider than MaxWidth');
 
@@ -355,10 +358,24 @@ begin
     then Kept:= I;
   Assert.IsTrue(Kept >= 0, 'The result must be "start...end" of the input. Got: ' + Result);
 
-  Limit:= MaxWidth - FCanvas.TextWidth('...');
-  if Kept > 0
-  then Assert.IsTrue(FCanvas.TextWidth(Result) <= Limit, 'The result must fit in ' + IntToStr(Limit) + ' pixels. Got: ' + Result);
-  Assert.IsTrue(FCanvas.TextWidth(MiddleEllipsis(Input, Kept + 1)) > Limit, 'One more character on each side would still fit, so the result is too short: ' + Result);
+  Assert.IsTrue(FCanvas.TextWidth(Result) <= MaxWidth, 'The result must fit in ' + IntToStr(MaxWidth) + ' pixels. Got: ' + Result);
+  Assert.IsTrue(FCanvas.TextWidth(MiddleEllipsis(Input, Kept + 1)) > MaxWidth, 'One more character on each side would still fit, so the result is too short: ' + Result);
+end;
+
+
+{ 'iWi': the text does not fit, but it does when the wide middle character is replaced by the narrower '...'. No longer candidate exists, so the search ends without finding one that is too wide. }
+procedure TTestEllipsisText.TestGetEllipsisText_MaxWidth_OnlyMiddleCharCut;
+CONST
+  Input = 'iWi';
+var
+  Limit: Integer;
+begin
+  FCanvas.Font.Size:= 40;   { Large, so that the rounding of the character widths does not hide that W is wider than the ellipsis }
+  Limit:= FCanvas.TextWidth(MiddleEllipsis(Input, 1));
+  Assert.IsTrue(FCanvas.TextWidth(Input) > Limit, 'Precondition: W is wider than the ellipsis');
+
+  Assert.AreEqual('i...i', GetEllipsisText(Input, FCanvas, Limit), 'The cut text has exactly the allowed width');
+  Assert.AreEqual('...',   GetEllipsisText('W', FCanvas, 1), 'One character that does not fit becomes the ellipsis, not an empty text');
 end;
 
 

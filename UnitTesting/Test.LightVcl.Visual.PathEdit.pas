@@ -15,6 +15,7 @@ uses
   System.Classes,
   System.IOUtils,
   Vcl.Controls,
+  Vcl.Graphics,
   Vcl.ExtCtrls,
   Vcl.Forms,
   LightVcl.Visual.PathEdit;
@@ -29,6 +30,7 @@ type
     FTestFile: string;
     function ChildControl(Owner: TComponent; CONST aName: string): TControl;
     function EditBox(PathEdit: TlightPathEdit): TButtonedEdit;
+    procedure DirectoryChange(Sender: TObject);
   public
     [Setup]
     procedure Setup;
@@ -54,6 +56,9 @@ type
 
     [Test]
     procedure TestHiDpi_EditMarginsScaleAt144;
+
+    [Test]
+    procedure TestDefaultHeight_TextIsNotCut;
 
     { Path Property Tests - Folder Mode }
     [Test]
@@ -102,6 +107,9 @@ type
     [Test]
     procedure TestInputType_SwitchToFolder;
 
+    [Test]
+    procedure TestColor_StyleDoesNotHideIt;
+
     { Button Visibility Tests }
     [Test]
     procedure TestShowCreateBtn_True;
@@ -138,18 +146,71 @@ type
     { GetFiles Tests }
     [Test]
     procedure TestGetFiles_ListsMatchingFiles;
+
+    { Typing in the edit box }
+    [Test]
+    [TestCase('Folder', 'itFolder')]
+    [TestCase('File', 'itFile')]
+    procedure TestOnlySpaces_IsEmptyPath(InputType: TInputType);
+
+    [Test]
+    procedure TestEnter_ExistingFileInUse;
+
+    [Test]
+    procedure TestLinkedDirectory_KeepsOnChange_WhenItRaises;
+
+    { Network paths }
+    [Test]
+    procedure TestNetwork_OnlineFolder_TurnsGreenAndSyncsTheLists;
+    [Test]
+    procedure TestNetwork_MissingFolder_TurnsRed;
+    [Test]
+    procedure TestNetwork_ClickDoesNotEnableApplyAgain;
+    [Test]
+    procedure TestNetwork_NoCreateBeforeTheShareAnswers;
+    [Test]
+    procedure TestNetwork_MissingShare_CreateStaysDisabled;
+    [Test]
+    procedure TestNetwork_ReadyAnswerIsDroppedWhenTheTextChanges;
+    [Test]
+    procedure TestNetwork_OfflineServer_NeverFreezes;
+    [Test]
+    [TestCase('Normal',   '')]
+    [TestCase('Extended', '\\?\')]
+    procedure TestLocalPath_IsCheckedAtOnce(CONST Prefix: string);
   end;
 
 implementation
 
 uses
   Winapi.Windows,
+  Winapi.Messages,
+  Vcl.FileCtrl,
+  Vcl.StdCtrls,
   LightCore.Colors,
   LightCore.IO,
   Test.RunFolder;
 
 CONST
   RunPrefix = 'TestVclPathEdit';
+
+TYPE
+  { Raises while it changes its folder, as TDirectoryListBox does for a folder that exists but cannot be opened.
+    No real folder is refused on every account, so the failure is made here. }
+  TFailingDirList = class(TDirectoryListBox)
+  protected
+    procedure Change; override;
+  public
+    Fail: Boolean;
+  end;
+
+
+procedure TFailingDirList.Change;
+begin
+  if Fail
+  then raise EInOutError.Create('Access denied');
+  inherited;
+end;
 
 
 procedure TTesTlightPathEdit.Setup;
@@ -251,7 +312,7 @@ var
 begin
   PathEdit:= TlightPathEdit.Create(FForm);
   try
-    Assert.AreEqual(41, PathEdit.Height, 'Default Height should be 41');
+    Assert.AreEqual(49, PathEdit.Height, 'Default Height should be 49');
     Assert.AreEqual(350, PathEdit.Width, 'Default Width should be 350');
   finally
     FreeAndNil(PathEdit);
@@ -289,6 +350,32 @@ begin
   finally
     FreeAndNil(Form);
   end;
+end;
+
+
+{ A path control dropped on a new form, with the font of the application }
+procedure TTesTlightPathEdit.TestDefaultHeight_TextIsNotCut;
+VAR
+  PathEdit: TlightPathEdit;
+  Edit: TButtonedEdit;
+  Bmp: Vcl.Graphics.TBitmap;
+  Needed: Integer;
+begin
+  FForm.Font:= Application.DefaultFont;
+  PathEdit:= TlightPathEdit.Create(FForm);   { Freed by FForm }
+  PathEdit.Parent:= FForm;
+  PathEdit.HandleNeeded;                     { Aligns the controls inside the path control }
+  Edit:= EditBox(PathEdit);
+
+  Bmp:= Vcl.Graphics.TBitmap.Create;
+  try
+    Bmp.Canvas.Font:= PathEdit.Font;
+    Needed:= Bmp.Canvas.TextHeight('Wgj');
+  finally
+    FreeAndNil(Bmp);
+  end;
+
+  Assert.IsTrue(Needed <= Edit.ClientHeight, 'The text needs ' + IntToStr(Needed) + ' px, the edit box is ' + IntToStr(Edit.ClientHeight) + ' px high inside its border');
 end;
 
 
@@ -535,6 +622,34 @@ begin
 end;
 
 
+{ With seClient in StyleElements, a VCL style paints the edit box in the color of the style and ignores Color.
+  With seFont, the light text of a dark style lies on the light red. }
+procedure TTesTlightPathEdit.TestColor_StyleDoesNotHideIt;
+var
+  PathEdit: TlightPathEdit;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  try
+    Assert.IsTrue([seFont, seClient] <= EditBox(PathEdit).StyleElements, 'Precondition: the style paints the empty edit box');
+
+    PathEdit.Path:= FTestFolder;
+    Assert.AreEqual(clGreenWashed, EditBox(PathEdit).Color, 'Precondition: an existing folder is green');
+    Assert.IsTrue([seFont, seClient] * EditBox(PathEdit).StyleElements = [], 'The style must not paint over the green');
+
+    PathEdit.InputType:= itFile;
+    Assert.AreEqual(clRedFade, EditBox(PathEdit).Color, 'Precondition: a folder is red in file mode');
+    Assert.IsTrue([seFont, seClient] * EditBox(PathEdit).StyleElements = [], 'The style must not paint over the red');
+
+    PathEdit.Path:= '';
+    Assert.AreEqual(clWindow, EditBox(PathEdit).Color, 'An empty path has the normal color');
+    Assert.IsTrue([seFont, seClient] <= EditBox(PathEdit).StyleElements, 'The style must paint the empty edit box again');
+  finally
+    FreeAndNil(PathEdit);
+  end;
+end;
+
+
 procedure TTesTlightPathEdit.TestInputType_SwitchToFolder;
 var
   PathEdit: TlightPathEdit;
@@ -767,6 +882,307 @@ begin
   finally
     FreeAndNil(PathEdit);
   end;
+end;
+
+
+{ Typing in the edit box }
+
+{ One space typed into the empty box }
+procedure TTesTlightPathEdit.TestOnlySpaces_IsEmptyPath(InputType: TInputType);
+var
+  PathEdit: TlightPathEdit;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  PathEdit.InputType:= InputType;
+
+  Assert.WillNotRaiseAny(
+    procedure
+    begin
+      EditBox(PathEdit).Text:= ' ';
+    end);
+  Assert.AreEqual('The path is empty!', PathEdit.PathHasValidChars);
+  Assert.IsFalse(ChildControl(PathEdit, 'ButtonCreate').Enabled, 'Nothing to create');
+end;
+
+
+{ Enter presses the Create button. The file exists, and the test holds it open as another program would }
+procedure TTesTlightPathEdit.TestEnter_ExistingFileInUse;
+var
+  PathEdit: TlightPathEdit;
+  Lock: TFileStream;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  PathEdit.InputType:= itFile;
+  PathEdit.Path:= FTestFile;
+  Assert.IsTrue(ChildControl(PathEdit, 'ButtonCreate').Enabled, 'Precondition: Enter presses the Create button only when it is enabled');
+
+  Lock:= TFileStream.Create(FTestFile, fmOpenRead or fmShareExclusive);
+  try
+    Assert.WillNotRaiseAny(
+      procedure
+      var
+        Key: Char;
+      begin
+        Key:= #13;
+        EditBox(PathEdit).OnKeyPress(EditBox(PathEdit), Key);
+      end);
+  finally
+    FreeAndNil(Lock);
+  end;
+  Assert.AreEqual('Test content', TFile.ReadAllText(FTestFile), 'The file must not change');
+end;
+
+
+procedure TTesTlightPathEdit.DirectoryChange(Sender: TObject);
+begin
+  { Only its address is needed }
+end;
+
+
+{ The linked list box raises while it goes to the new folder. Its OnChange must survive that }
+procedure TTesTlightPathEdit.TestLinkedDirectory_KeepsOnChange_WhenItRaises;
+var
+  PathEdit: TlightPathEdit;
+  DirList: TFailingDirList;
+  SavedDir: string;
+begin
+  SavedDir:= GetCurrentDir;       { TDirectoryListBox changes the current folder of the process }
+  try
+    DirList:= TFailingDirList.Create(FForm);    { Starts in the current folder, so FTestFolder is a change }
+    DirList.Parent:= FForm;
+    DirList.OnChange:= DirectoryChange;
+
+    PathEdit:= TlightPathEdit.Create(FForm);
+    PathEdit.Parent:= FForm;
+    PathEdit.Directory:= DirList;
+
+    DirList.Fail:= TRUE;
+    Assert.WillRaise(
+      procedure
+      begin
+        PathEdit.Path:= FTestFolder;
+      end, EInOutError, 'Precondition: the list box must raise');
+    Assert.IsTrue(Assigned(DirList.OnChange), 'OnChange of the linked list box was lost');
+  finally
+    SetCurrentDir(SavedDir);
+  end;
+end;
+
+
+{ Network paths }
+
+CONST
+  AnswerTimeout = 10000;                       { ms }
+  WindowsGivesUp= 30000;                       { ms. After that no question about offlineFolder still runs. Measured: 11000 }
+
+{ Dispatches the messages of the test thread (the box uses a TTimer) until Condition is TRUE or TimeoutMs runs out }
+function PumpUntil(CONST Condition: TFunc<Boolean>; TimeoutMs: Cardinal): Boolean;
+VAR
+  StartTime: UInt64;
+  Msg: TMsg;
+begin
+  StartTime:= GetTickCount64;
+  REPEAT
+    while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) DO
+     begin
+      TranslateMessage(Msg);
+      DispatchMessage(Msg);
+     end;
+    if Condition() then EXIT(TRUE);
+    Sleep(10);
+  UNTIL GetTickCount64- StartTime > TimeoutMs;
+  Result:= Condition();
+end;
+
+
+procedure PumpFor(TimeoutMs: Cardinal);
+begin
+  PumpUntil(function: Boolean
+            begin
+              Result:= FALSE;
+            end, TimeoutMs);
+end;
+
+
+{ An address of TEST-NET-1 (RFC 5737), which no computer has.
+  A new one for each run: Windows remembers for a while that a server is off, and then it answers at once. }
+function offlineFolder: string;
+begin
+  Result:= '\\192.0.2.'+ IntToStr(1+ (GetTickCount64 div 1000) mod 254)+ '\Share\Folder\';
+end;
+
+
+{ The administrative share of this PC shows a local folder as a network path. Windows gives it only to an administrator }
+function ShareOf(CONST LocalPath: string): string;
+begin
+  Result:= '\\localhost\'+ LocalPath[1]+ '$'+ Copy(LocalPath, 3, MaxInt);
+end;
+
+
+procedure TTesTlightPathEdit.TestNetwork_OnlineFolder_TurnsGreenAndSyncsTheLists;
+var
+  PathEdit: TlightPathEdit;
+  Files: TFileListBox;
+  Folder, SavedDir: string;
+begin
+  Folder:= ShareOf(FRunFolder);
+  if NOT DirectoryExists(Folder)
+  then Assert.Pass('No administrative share on this PC - skipped');
+
+  SavedDir:= GetCurrentDir;       { TFileListBox changes the current folder of the process }
+  try
+    Files:= TFileListBox.Create(FForm);
+    Files.Parent:= FForm;
+    PathEdit:= TlightPathEdit.Create(FForm);
+    PathEdit.Parent:= FForm;
+    PathEdit.FileListBox:= Files;
+    PathEdit.Path:= Folder;
+
+    Assert.IsFalse(ChildControl(PathEdit, 'ButtonApply').Enabled, 'No answer yet, so nothing to apply');
+    Assert.IsTrue(PumpUntil(function: Boolean
+                            begin
+                              Result:= EditBox(PathEdit).Color = clGreenWashed;
+                            end, AnswerTimeout), 'The network folder exists, but the box is not green');
+    Assert.IsTrue(ChildControl(PathEdit, 'ButtonApply').Enabled,  'Apply');
+    Assert.IsTrue(ChildControl(PathEdit, 'ButtonCreate').Enabled, 'Create');
+    Assert.AreEqual(1, Files.Items.Count, 'The linked list box does not show the file of the network folder');
+    Assert.AreEqual(ExtractFileName(FTestFile), Files.Items[0]);
+  finally
+    SetCurrentDir(SavedDir);
+  end;
+end;
+
+
+procedure TTesTlightPathEdit.TestNetwork_MissingFolder_TurnsRed;
+var PathEdit: TlightPathEdit;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  PathEdit.Path:= ShareOf(FRunFolder)+ 'NoSuchFolder';
+
+  Assert.IsTrue(PumpUntil(function: Boolean
+                          begin
+                            Result:= EditBox(PathEdit).Color = clRedFade;
+                          end, AnswerTimeout), 'The network folder does not exist, but the box is not red');
+  Assert.IsFalse(ChildControl(PathEdit, 'ButtonApply').Enabled, 'Apply');
+  if DirectoryExists(ShareOf(FRunFolder))
+  then Assert.IsTrue(ChildControl(PathEdit, 'ButtonCreate').Enabled, 'The share is there, so the folder can be created');
+end;
+
+
+{ Apply disables itself when it is pressed. A click in the box checks the color again, and must not enable Apply }
+procedure TTesTlightPathEdit.TestNetwork_ClickDoesNotEnableApplyAgain;
+var PathEdit: TlightPathEdit;
+begin
+  if NOT DirectoryExists(ShareOf(FRunFolder))
+  then Assert.Pass('No administrative share on this PC - skipped');
+
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  PathEdit.Path:= ShareOf(FRunFolder);
+  Assert.IsTrue(PumpUntil(function: Boolean
+                          begin
+                            Result:= ChildControl(PathEdit, 'ButtonApply').Enabled;
+                          end, AnswerTimeout), 'Precondition: Apply is enabled for a new path');
+
+  (ChildControl(PathEdit, 'ButtonApply') as TButton).Click;
+  EditBox(PathEdit).Color:= clWindow;       { To see when the next answer comes }
+  EditBox(PathEdit).OnClick(NIL);
+  Assert.IsTrue(PumpUntil(function: Boolean
+                          begin
+                            Result:= EditBox(PathEdit).Color = clGreenWashed;
+                          end, AnswerTimeout), 'The click did not check the color again');
+  Assert.IsFalse(ChildControl(PathEdit, 'ButtonApply').Enabled, 'The click enabled Apply again, but the path did not change');
+end;
+
+
+{ Enter in the box presses Create when Create is enabled, and Create waits for the server on the main thread }
+procedure TTesTlightPathEdit.TestNetwork_NoCreateBeforeTheShareAnswers;
+var PathEdit: TlightPathEdit;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  PathEdit.Path:= FTestFolder;
+  Assert.IsTrue(ChildControl(PathEdit, 'ButtonCreate').Enabled, 'Precondition: Create is enabled for a local folder');
+
+  PathEdit.Path:= ShareOf(FRunFolder)+ 'NoSuchFolder';
+  Assert.IsFalse(ChildControl(PathEdit, 'ButtonCreate').Enabled, 'No answer yet');
+end;
+
+
+{ A server that is off gives the same answer: the root of the share does not exist }
+procedure TTesTlightPathEdit.TestNetwork_MissingShare_CreateStaysDisabled;
+var PathEdit: TlightPathEdit;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  PathEdit.Path:= '\\localhost\NoSuchShare_T285\Folder\';
+  Assert.IsTrue(PumpUntil(function: Boolean
+                          begin
+                            Result:= EditBox(PathEdit).Color = clRedFade;
+                          end, AnswerTimeout), 'The share does not exist, but the box is not red');
+  Assert.IsFalse(ChildControl(PathEdit, 'ButtonCreate').Enabled, 'No folder can be created on a share that is not there');
+end;
+
+
+{ The question runs, its answer is ready, but the timer did not read it yet when the text changes }
+procedure TTesTlightPathEdit.TestNetwork_ReadyAnswerIsDroppedWhenTheTextChanges;
+var PathEdit: TlightPathEdit;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  PathEdit.Path:= ShareOf(FRunFolder)+ 'NoSuchFolder';
+  PumpFor(550);                       { The question starts 500 ms after the change, the first look comes 100 ms later }
+  Sleep(300);                         { The answer comes, nobody reads it }
+
+  PathEdit.Path:= FTestFolder;
+  Assert.AreEqual(ColorToString(clGreenWashed), ColorToString(EditBox(PathEdit).Color), 'A local folder is checked at once');
+  PumpFor(1000);
+  Assert.AreEqual(ColorToString(clGreenWashed), ColorToString(EditBox(PathEdit).Color), 'The answer of the old path changed the color of the new one');
+  Assert.IsTrue(ChildControl(PathEdit, 'ButtonApply').Enabled, 'The answer of the old path disabled Apply');
+end;
+
+
+{ One long test, because each question about offlineFolder keeps a thread busy for 11 seconds, and it must end before the test program does }
+procedure TTesTlightPathEdit.TestNetwork_OfflineServer_NeverFreezes;
+var
+  PathEdit, Freed: TlightPathEdit;
+  StartTime, Elapsed: UInt64;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  Freed:= TlightPathEdit.Create(FForm);
+  Freed.Parent:= FForm;
+
+  StartTime:= GetTickCount64;
+  PathEdit.Path:= offlineFolder;
+  Freed.Path   := PathEdit.Path;
+  PumpFor(1000);                      { Both questions run now }
+  EditBox(PathEdit).OnClick(NIL);     { A click asks again }
+  FreeAndNil(Freed);                  { The dialog closes before the answer }
+  Elapsed:= GetTickCount64- StartTime;
+
+  Assert.IsTrue(Elapsed < 3000, 'The box froze its window for '+ IntToStr(Elapsed)+ ' ms');
+  Assert.AreEqual(ColorToString(clWindow), ColorToString(EditBox(PathEdit).Color), 'No answer yet: neutral color');
+
+  PumpFor(1000);                      { The question of the click runs too }
+  PathEdit.Path:= FTestFolder;
+  PumpFor(WindowsGivesUp);
+  Assert.AreEqual(ColorToString(clGreenWashed), ColorToString(EditBox(PathEdit).Color), 'The late answer of the old path changed the color of the new one');
+end;
+
+
+procedure TTesTlightPathEdit.TestLocalPath_IsCheckedAtOnce(CONST Prefix: string);
+var PathEdit: TlightPathEdit;
+begin
+  PathEdit:= TlightPathEdit.Create(FForm);
+  PathEdit.Parent:= FForm;
+  PathEdit.Path:= Prefix+ FTestFolder;
+  Assert.AreEqual(ColorToString(clGreenWashed), ColorToString(EditBox(PathEdit).Color), 'The folder exists');
+  PathEdit.Path:= Prefix+ FTestFolder+ '\NoSuchFolder';
+  Assert.AreEqual(ColorToString(clRedFade), ColorToString(EditBox(PathEdit).Color), 'The folder does not exist');
 end;
 
 

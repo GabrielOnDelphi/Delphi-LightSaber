@@ -144,6 +144,29 @@ type
     procedure TestCommandLinePath;
 
     [Test]
+    [TestCase('Alone'      , '--unattended')]
+    [TestCase('After file' , 'C:\Data\a.txt|--unattended')]
+    [TestCase('Before file', '--unattended|C:\Data\a.txt')]
+    [TestCase('Upper case' , '--UNATTENDED')]
+    procedure TestCmdLine_UnattendedSwitch_SetsUnattended(CONST CmdLine: string);
+
+    [Test]
+    [TestCase('Empty parameters', '|')]
+    [TestCase('Only a file'    , 'C:\Data\a.txt')]
+    [TestCase('Longer switch'  , '--unattendedMode')]
+    [TestCase('Inside a file'  , 'C:\Data\--unattended')]
+    procedure TestCmdLine_WithoutSwitch_LeavesUnattended(CONST CmdLine: string);
+
+    [Test]
+    [TestCase('No parameters', ',')]
+    [TestCase('Only a file'  , 'C:\Data\a.txt,C:\Data\a.txt')]
+    [TestCase('Switch alone' , '--unattended,')]
+    [TestCase('Switch first' , '--unattended|C:\Data\a.txt,C:\Data\a.txt')]
+    [TestCase('Switch last'  , 'C:\Data\a.txt|--unattended,C:\Data\a.txt')]
+    [TestCase('Other switch' , '--other|C:\Data\a.txt,--other')]
+    procedure TestCommandLinePath_SkipsUnattendedSwitch(CONST CmdLine, Expected: string);
+
+    [Test]
     procedure TestExtractPathFromCmdLine_Quoted;
 
     [Test]
@@ -580,6 +603,46 @@ begin
   Assert.IsTrue((CmdPath = '') OR (Length(CmdPath) > 0));
 end;
 
+{ In the test cases the character | separates two command line parameters }
+
+procedure TTestAppDataCore.TestCmdLine_UnattendedSwitch_SetsUnattended(CONST CmdLine: string);
+VAR OldUnattended: Boolean;
+begin
+  OldUnattended:= TAppDataCore.Unattended;       // The runner sets it to TRUE
+  TRY
+    TAppDataCore.Unattended:= FALSE;
+    TAppDataCoreAccess.applyCmdLine(CmdLine.Split(['|']));
+    Assert.IsTrue(TAppDataCore.Unattended, 'The switch --unattended must set Unattended. Command line: '+ CmdLine);
+  FINALLY
+    TAppDataCore.Unattended:= OldUnattended;
+  END;
+end;
+
+
+procedure TTestAppDataCore.TestCmdLine_WithoutSwitch_LeavesUnattended(CONST CmdLine: string);
+VAR OldUnattended: Boolean;
+begin
+  OldUnattended:= TAppDataCore.Unattended;
+  TRY
+    TAppDataCore.Unattended:= FALSE;
+    TAppDataCoreAccess.applyCmdLine(CmdLine.Split(['|']));
+    Assert.IsFalse(TAppDataCore.Unattended, 'Without the switch, FALSE must stay FALSE. Command line: '+ CmdLine);
+
+    TAppDataCore.Unattended:= TRUE;
+    TAppDataCoreAccess.applyCmdLine(CmdLine.Split(['|']));
+    Assert.IsTrue(TAppDataCore.Unattended, 'Without the switch, a TRUE set by the program must stay TRUE. Command line: '+ CmdLine);
+  FINALLY
+    TAppDataCore.Unattended:= OldUnattended;
+  END;
+end;
+
+
+procedure TTestAppDataCore.TestCommandLinePath_SkipsUnattendedSwitch(CONST CmdLine, Expected: string);
+begin
+  Assert.AreEqual(Expected, CommandLinePath(CmdLine.Split(['|'])), 'Command line: '+ CmdLine);
+end;
+
+
 procedure TTestAppDataCore.TestExtractPathFromCmdLine_Quoted;
 var
   Path, Params: string;
@@ -821,7 +884,7 @@ begin
 end;
 
 { A hand-edited or damaged INI can hold any Opacity. 0 made every window invisible; above 255 raised ERangeError in a Debug VCL build (AlphaBlendValue is a Byte).
-  The expected 50 is the smallest value the user can pick: Spin.MinValue of spnOpacity in Demo\VCL\Template App 3 Full\FormSettings.dfm. }
+  The expected 50 is the documented minimum of TAppDataCore.Opacity. The user cannot pick less: the box spnOpacity in FrameVCL\FormSettingsBase.dfm starts at 20 %, which gives Opacity 51. }
 procedure TTestAppDataCore.TestLoadSettings_OpacityOutOfRangeIsClamped;
 VAR Ini: TIniFileEx;
 begin

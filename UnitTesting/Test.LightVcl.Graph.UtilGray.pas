@@ -94,6 +94,15 @@ type
     [Test]
     procedure TestConvertToGrayscale_WhiteStaysWhite;
 
+    [Test]
+    procedure TestConvertToGrayscale_KeepsAllGrayLevels;
+
+    [Test]
+    procedure TestConvertToGrayscale_ColorsGetLuminance;
+
+    [Test]
+    procedure TestConvertToGrayscale_EmptyBitmap;
+
     { SetBitmapGrayPalette Tests }
     [Test]
     procedure TestSetBitmapGrayPalette_BasicCall;
@@ -433,6 +442,68 @@ begin
   ConvertToGrayscale(FBitmap);
   Line:= FBitmap.ScanLine[0];
   Assert.AreEqual(Byte(255), Line[0], 'White should convert to palette index 255');
+end;
+
+
+{ A picture that is gray already must come out unchanged: 256 levels in, the same 256 levels out.
+  When the VCL reduced the picture to 8 bit, it got the Windows halftone palette, which has only 28 grays, in a scattered order }
+procedure TTestGraphUtilGray.TestConvertToGrayscale_KeepsAllGrayLevels;
+var
+  Gray: Integer;
+  Pixel: PDWord;
+  Line: PByte;
+begin
+  FBitmap.PixelFormat:= pf32bit;
+  FBitmap.SetSize(256, 2);
+  Pixel:= FBitmap.ScanLine[1];       { The second row, so that a mix-up of the rows shows }
+  for Gray:= 0 to 255 do
+  begin
+    Pixel^:= DWord(Gray) * $010101;
+    Inc(Pixel);
+  end;
+  Pixel:= FBitmap.ScanLine[0];
+  for Gray:= 0 to 255 do
+  begin
+    Pixel^:= $646464;                { 100, 100, 100 }
+    Inc(Pixel);
+  end;
+
+  ConvertToGrayscale(FBitmap);
+
+  Assert.IsTrue(HasGrayscalePalette(FBitmap), 'The result must have a gray palette');
+  Line:= FBitmap.ScanLine[0];
+  Assert.AreEqual(100, Integer(Line[7]), 'Row 0');
+  Line:= FBitmap.ScanLine[1];
+  for Gray:= 0 to 255 do
+    Assert.AreEqual(Gray, Integer(Line[Gray]), 'Row 1, gray level ' + IntToStr(Gray));
+
+  { What the user sees }
+  Assert.AreEqual(Integer(RGB(200, 200, 200)), Integer(ColorToRGB(FBitmap.Canvas.Pixels[200, 1])), 'The palette must show index 200 as gray 200');
+end;
+
+
+{ Weights 54, 184 and 18 of 256 for R, G, B:  54*255/256 = 53.8,  184*255/256 = 183.3,  18*255/256 = 17.9, cut to whole numbers }
+procedure TTestGraphUtilGray.TestConvertToGrayscale_ColorsGetLuminance;
+var
+  Line: PByte;
+begin
+  CreateColorBitmap(3, 1, clRed);
+  FBitmap.Canvas.Pixels[1, 0]:= clLime;
+  FBitmap.Canvas.Pixels[2, 0]:= clBlue;
+  ConvertToGrayscale(FBitmap);
+
+  Line:= FBitmap.ScanLine[0];
+  Assert.AreEqual(53,  Integer(Line[0]), 'Red');
+  Assert.AreEqual(183, Integer(Line[1]), 'Green');
+  Assert.AreEqual(17,  Integer(Line[2]), 'Blue');
+end;
+
+
+procedure TTestGraphUtilGray.TestConvertToGrayscale_EmptyBitmap;
+begin
+  FBitmap.SetSize(0, 0);
+  ConvertToGrayscale(FBitmap);
+  Assert.AreEqual(0, FBitmap.Width, 'An empty bitmap stays empty');
 end;
 
 

@@ -24,6 +24,8 @@ uses
   FMX.Objects,
   FMX.Layouts,
   FMX.Forms,
+  FMX.StdCtrls,
+  FMX.Styles,
   LightFmx.Visual.AutoSizeBox,
   LightFmx.Visual.AutosizeBoxText;
 
@@ -132,6 +134,30 @@ type
 
     [Test]
     procedure TestGetParentContentWidth_NoParent;
+  end;
+
+
+  { The colour of the bubble text while a skin with its own label colour is loaded.
+    The skin is a copy of the default style whose labels are red, so the test needs no .style file (git ignores them). }
+  [TestFixture]
+  TTestBubbleTextUnderSkin = class
+  private
+    FForm: TForm;                       { Never shown. A label takes its style only inside a form }
+    procedure loadSkinWithRedLabels;
+    function  drawnText(Lbl: TLabel): TText;
+    function  labelOf(Box: TAutosizeBoxText): TLabel;
+  public
+    [Setup]
+    procedure Setup;
+
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure TestBubbleColorWinsOverSkin;
+
+    [Test]
+    procedure TestBubbleColorSurvivesSkinChange;
   end;
 
 implementation
@@ -598,7 +624,103 @@ begin
 end;
 
 
+{-------------------------------------------------------------------------------------------------------------
+   TTestBubbleTextUnderSkin
+-------------------------------------------------------------------------------------------------------------}
+CONST
+  SKIN_LABEL_COLOR = TAlphaColor($FFFF0000);
+
+
+procedure TTestBubbleTextUnderSkin.Setup;
+begin
+  FForm:= TForm.CreateNew(NIL);
+end;
+
+
+procedure TTestBubbleTextUnderSkin.TearDown;
+begin
+  FreeAndNil(FForm);
+  TStyleManager.SetStyle(NIL);   { Back to the default style for the other tests }
+end;
+
+
+procedure TTestBubbleTextUnderSkin.loadSkinWithRedLabels;
+VAR
+  Skin, LabelStyle, TextObj: TFmxObject;
+begin
+  Skin:= TStyleManager.ActiveStyle(NIL).Clone(NIL);
+  LabelStyle:= Skin.FindStyleResource('labelstyle');
+  Assert.IsNotNull(LabelStyle, 'The style must hold a labelstyle');
+  TextObj:= LabelStyle.FindStyleResource('text');
+  Assert.IsTrue(TextObj is TText, 'labelstyle must hold a TText');
+  TText(TextObj).TextSettings.FontColor:= SKIN_LABEL_COLOR;
+  TStyleManager.SetStyle(Skin);   { The style manager owns the skin from here }
+end;
+
+
+{ TText.Paint draws with the colour of this object }
+function TTestBubbleTextUnderSkin.drawnText(Lbl: TLabel): TText;
+VAR
+  Obj: TFmxObject;
+begin
+  Lbl.ApplyStyleLookup;
+  Obj:= Lbl.FindStyleResource('text');
+  Assert.IsTrue(Obj is TText, 'The style must be applied to the label');
+  Result:= TText(Obj);
+end;
+
+
+function TTestBubbleTextUnderSkin.labelOf(Box: TAutosizeBoxText): TLabel;
+VAR
+  i: Integer;
+begin
+  Result:= NIL;
+  for i:= 0 to Box.ChildrenCount - 1 do
+    if Box.Children[i] is TLabel
+    then EXIT(TLabel(Box.Children[i]));
+  Assert.Fail('The bubble has no label');
+end;
+
+
+procedure TTestBubbleTextUnderSkin.TestBubbleColorWinsOverSkin;
+VAR
+  Box: TAutosizeBoxText;
+  PlainLabel: TLabel;
+begin
+  loadSkinWithRedLabels;
+
+  { # Control: a plain label shows the colour of the skin }
+  PlainLabel:= TLabel.Create(FForm);
+  PlainLabel.Parent:= FForm;
+  PlainLabel.Text:= 'Plain';
+  Assert.AreEqual<TAlphaColor>(SKIN_LABEL_COLOR, drawnText(PlainLabel).TextSettings.FontColor, 'A plain label must take the colour of the skin');
+
+  { # The bubble }
+  Box:= TAutosizeBoxText.Create(FForm);
+  Box.Parent:= FForm;
+  Box.BoxType:= bxUser;
+  Box.Text:= 'Hello';
+  Assert.AreEqual<TAlphaColor>($FF1A1A1A, drawnText(labelOf(Box)).TextSettings.FontColor, 'The bubble must draw its own near-black text on a light skin');
+end;
+
+
+procedure TTestBubbleTextUnderSkin.TestBubbleColorSurvivesSkinChange;
+VAR
+  Box: TAutosizeBoxText;
+begin
+  Box:= TAutosizeBoxText.Create(FForm);
+  Box.Parent:= FForm;
+  Box.BoxType:= bxUser;
+  Box.Text:= 'Hello';
+  drawnText(labelOf(Box));   { Applies the default style first }
+
+  loadSkinWithRedLabels;
+  Assert.AreEqual<TAlphaColor>($FF1A1A1A, drawnText(labelOf(Box)).TextSettings.FontColor, 'The bubble must keep its own text colour after a skin change');
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestAutoSizeBox);
+  TDUnitX.RegisterTestFixture(TTestBubbleTextUnderSkin);
 
 end.

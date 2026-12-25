@@ -185,6 +185,10 @@ type
     { Save step run twice (a close whose SaveForm raised, then the next close of the user) }
     [Test]
     procedure TestSaveStepTwice_PasswordStoredEncodedOnce;
+
+    { The window is closed (hidden), shown again, changed and closed again }
+    [Test]
+    procedure TestReopenedWindow_SecondCloseSavesTheNewPassword;
   end;
 
 implementation
@@ -196,11 +200,97 @@ uses
   FormEmailServer;
 
 CONST
-  RunPrefix = 'LightSaberTest_';   { The AppName of TestSaveStepTwice_PasswordStoredEncodedOnce starts with it, and so does the name of its folder }
+  RunPrefix = 'LightSaberTest_';   { The AppName of the save tests starts with it, and so does the name of their folder }
 
 type
-  { Gives the fixture write access to the protected class var TAppDataCore.FAppName }
+  { Gives the fixture write access to the protected class vars TAppDataCore.FAppName and FInitializing }
   TAppDataCoreAccess = class(TAppDataCore);
+
+  { Gives the fixture access to the protected method DoShow }
+  TSmtpSettingsAccess = class(TfrmSmtpSettings);
+
+
+{ FormEmailComposer creates one settings window and shows it each time the user clicks "Server settings". Its close only hides it.
+  The user types a wrong password, closes, opens the same window again, corrects the password and closes: the corrected one must be on disk.
+  No window appears: DoShow is what the VCL calls when a form is shown (TCustomForm.CMShowingChanged), CloseQuery is what it calls when the user closes it.
+  AppName gets a value unique to the run, so the INI file goes into a folder that only this test created.
+  Initializing stays TRUE in a test runner, and a TLightForm saves nothing while it is TRUE, so the test ends it for its own duration. }
+procedure TTestFormEmailServer.TestReopenedWindow_SecondCloseSavesTheNewPassword;
+CONST
+  WrongPassword = 'Wrong1';
+  RightPassword = 'Right2';
+  WrongEncoded  = 'Xspoh2';   { SimpleEncode (LightCore.EncodeXOR.pas) shifts every character up by 1 }
+  RightEncoded  = 'Sjhiu3';
+VAR
+  OldAppName, Folder, IniPath: string;
+  WasInitializing: Boolean;
+  Form, Reloaded: TfrmSmtpSettings;
+
+  function StoredPassword: string;
+  VAR Ini: TMemIniFile;
+  begin
+    Ini:= TMemIniFile.Create(IniPath);
+    TRY
+      Result:= Ini.ReadString(Form.Name, Form.edtPsw.Name, '');
+    FINALLY
+      FreeAndNil(Ini);
+    END;
+  end;
+
+begin
+  OldAppName     := TAppDataCore.AppName;
+  WasInitializing:= TAppDataCore.Initializing;
+  Folder  := '';
+  IniPath := '';
+  Form    := NIL;
+  Reloaded:= NIL;
+  TAppDataCoreAccess.FAppName:= RunPrefix+ StringReplace(StringReplace(TGUID.NewGuid.ToString, '{', '', []), '}', '', []);
+  TRY
+    VAR RunFolder:= IncludeTrailingPathDelimiter(TAppDataCore.AppDataFolder);
+    Assert.IsFalse(DirectoryExists(RunFolder), 'Precondition: the folder of the run must not exist yet: '+ RunFolder);
+    Assert.IsTrue(ForceDirectories(RunFolder), 'Precondition: the test must be able to create its folder: '+ RunFolder);
+    Folder := RunFolder;   { Set only now: the cleanup deletes only inside a folder that this run created }
+    IniPath:= TAppDataCore.IniFile;
+    Assert.IsTrue(StartsText(Folder, IniPath), 'Precondition: the INI file must lie in the folder of the run: '+ IniPath);
+    TAppDataCoreAccess.FInitializing:= FALSE;
+
+    Form:= TfrmSmtpSettings.Create(NIL);
+    Form.Initialize;
+
+    { First opening: the wrong password }
+    TSmtpSettingsAccess(Form).DoShow;
+    Form.edtPsw.Text:= WrongPassword;
+    Assert.IsTrue(Form.CloseQuery, 'Precondition: the window accepts the first close');
+    Assert.AreEqual(WrongEncoded, StoredPassword(), 'Precondition: the first close saves');
+
+    { Second opening of the same window: the corrected password }
+    TSmtpSettingsAccess(Form).DoShow;
+    Form.edtPsw.Text:= RightPassword;
+    Assert.IsTrue(Form.CloseQuery, 'Precondition: the window accepts the second close');
+    Assert.AreEqual(RightEncoded, StoredPassword(), 'The second close must save the corrected password');
+    FreeAndNil(Form);
+
+    Reloaded:= TfrmSmtpSettings.Create(NIL);
+    Reloaded.Initialize;
+    Assert.AreEqual(RightPassword, Reloaded.edtPsw.Text, 'The next session must load the corrected password');
+  FINALLY
+    { Freed before AppName comes back: a form that was not saved yet saves itself when it is freed }
+    FreeAndNil(Reloaded);
+    FreeAndNil(Form);
+    TAppDataCoreAccess.FInitializing:= WasInitializing;
+    TAppDataCoreAccess.FAppName:= OldAppName;
+
+    { Deletes only the INI file and the folder of this run: the folder name must carry the prefix of this test }
+    if (Folder <> '')
+    AND (Pos(PathDelim+ RunPrefix, Folder) > 0) then
+      begin
+        if FileExists(IniPath)
+        AND StartsText(Folder, IniPath)
+        then System.SysUtils.DeleteFile(IniPath);
+        RemoveDir(Folder);    { Removes the folder only when it is empty, so nothing the test did not write can go }
+      end;
+  END;
+end;
 
 
 procedure TTestFormEmailServer.Setup;
@@ -548,7 +638,7 @@ begin
   Form.btnGMailDefClick(Form);
 
   Assert.IsTrue(Form.inetAllowLessSecure.Visible,
-    'Gmail defaults should show the "allow less secure apps" link');
+    'Gmail defaults should show the link to the app password page');
 end;
 
 

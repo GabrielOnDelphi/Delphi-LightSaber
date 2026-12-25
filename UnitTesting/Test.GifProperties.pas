@@ -66,11 +66,22 @@ type
     [Test]
     [MaxTime(5000)]
     procedure TestIsAnimatedGif_CutInsideColorTable_ReturnsFalseAtOnce;
+
+    { Files that another program holds open }
+    [Test]
+    procedure TestIsAnimatedGif_OpenForWritingElsewhere_ReturnsTrue;
+
+    [Test]
+    procedure TestIsAnimatedGif_LockedFile_ReturnsFalse;
+
+    [Test]
+    procedure TestIsAnimatedGif_MissingFile_Raises;
   end;
 
 implementation
 
 uses
+  System.Classes,
   System.Types,
   Vcl.Imaging.GIFImg,
   GifProperties,
@@ -230,6 +241,44 @@ begin
   Assert.IsTrue(BytesToFile(FileName, Data), 'Precondition: the test file was written');
 
   CheckFalseAtOnce(FileName);
+end;
+
+
+{ Files that another program holds open }
+
+{ The other program allows reading, but it has the file open for writing }
+procedure TTestGifProperties.TestIsAnimatedGif_OpenForWritingElsewhere_ReturnsTrue;
+VAR OtherProgram: TFileStream;
+begin
+  OtherProgram:= TFileStream.Create(FAnimatedGifPath, fmOpenReadWrite OR fmShareDenyNone);
+  TRY
+    Assert.IsTrue(IsAnimatedGif(FAnimatedGifPath));
+  FINALLY
+    FreeAndNil(OtherProgram);
+  END;
+end;
+
+
+procedure TTestGifProperties.TestIsAnimatedGif_LockedFile_ReturnsFalse;
+VAR OtherProgram: TFileStream;
+begin
+  OtherProgram:= TFileStream.Create(FAnimatedGifPath, fmOpenRead OR fmShareExclusive);
+  TRY
+    Assert.IsFalse(IsAnimatedGif(FAnimatedGifPath), 'The frames cannot be counted');
+  FINALLY
+    FreeAndNil(OtherProgram);
+  END;
+  Assert.IsTrue(IsAnimatedGif(FAnimatedGifPath), 'Free again');
+end;
+
+
+procedure TTestGifProperties.TestIsAnimatedGif_MissingFile_Raises;
+begin
+  Assert.WillRaise(
+    procedure
+    begin
+      IsAnimatedGif(FTestFolder + 'missing.gif');
+    end, EFOpenError);
 end;
 
 

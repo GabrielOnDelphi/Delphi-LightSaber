@@ -60,6 +60,9 @@ type
     [Test]
     procedure TestDrawShadowText_XY_NilCanvas;
 
+    [Test]
+    procedure TestDrawShadowText_XY_DrawsAmpersand;
+
     { DrawShadowText Tests - Rect overload }
     [Test]
     procedure TestDrawShadowText_Rect_BasicCall;
@@ -326,6 +329,28 @@ begin
     end,
     EAssertionFailed,
     'DrawShadowText should raise assertion for nil canvas');
+end;
+
+
+{ A file name such as 'Tom & Jerry.jpg'. Without DT_NOPREFIX Windows eats the '&', so the last W stands one '&' too far to the left }
+procedure TTestShadowText.TestDrawShadowText_XY_DrawsAmpersand;
+var
+  AmpBox, PlainBox: TRect;
+  AmpWidth: Integer;
+begin
+  PrepareCanvas(clWhite);
+  AmpWidth:= FBitmap.Canvas.TextWidth('W&W') - FBitmap.Canvas.TextWidth('WW');
+  Assert.IsTrue(AmpWidth > 5, 'Precondition: the & has a width');
+
+  DrawShadowText(FBitmap.Canvas, 'WW', 10, 10, clBlack, clGray, 2);
+  PlainBox:= ColorBox(clBlack);
+
+  PrepareCanvas(clWhite);
+  DrawShadowText(FBitmap.Canvas, 'W&W', 10, 10, clBlack, clGray, 2);
+  AmpBox:= ColorBox(clBlack);
+
+  Assert.IsTrue(PlainBox.Right >= 0, 'Precondition: the text is painted');
+  Assert.IsTrue(Abs(AmpBox.Right - (PlainBox.Right + AmpWidth)) <= 2, 'The text must end at about ' + IntToStr(PlainBox.Right + AmpWidth) + ', it ends at ' + IntToStr(AmpBox.Right));
 end;
 
 

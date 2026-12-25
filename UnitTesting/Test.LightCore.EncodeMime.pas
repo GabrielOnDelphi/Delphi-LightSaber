@@ -169,7 +169,7 @@ begin
     Original:= Original + 'ABCDEFGHIJ';
 
   Decoded:= DeMimeString(MimeString(Original));
-  Assert.AreEqual(Length(Original), Length(Decoded), 'Long string length should be preserved');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(Decoded)), 'Long string length should be preserved');
   Assert.AreEqual(Original, Decoded, 'Long string content should be preserved');
 end;
 
@@ -238,7 +238,7 @@ begin
     Original:= Original + 'ABCDEFGHIJ';
 
   Decoded:= DeMimeStringA(MimeStringA(Original));
-  Assert.AreEqual(Length(Original), Length(Decoded), 'Long AnsiString length should be preserved');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(Decoded)), 'Long AnsiString length should be preserved');
   Assert.AreEqual(string(Original), string(Decoded), 'Long AnsiString content should be preserved');
 end;
 
@@ -355,7 +355,7 @@ begin
     Original[i + 1]:= AnsiChar(128 + i);
 
   Decoded:= DeMimeStringA(MimeStringA(Original));
-  Assert.AreEqual(Length(Original), Length(Decoded), 'High-byte data length should be preserved');
+  Assert.AreEqual(Integer(Length(Original)), Integer(Length(Decoded)), 'High-byte data length should be preserved');
   Assert.AreEqual(string(Original), string(Decoded), 'High-byte data should round-trip correctly');
 end;
 
