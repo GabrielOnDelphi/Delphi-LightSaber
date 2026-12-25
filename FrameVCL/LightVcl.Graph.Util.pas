@@ -190,14 +190,21 @@ VAR
    i: Integer;
    aCanvas: TCanvas;
    ParentControl: TWinControl;
+   DC: HDC;
 begin
  Assert(Control <> NIL, 'DrawBorder: Control cannot be nil');
  ParentControl:= Control.Parent;
  Assert(ParentControl <> NIL, 'DrawBorder: Control.Parent cannot be nil');
 
- aCanvas:= TCanvas.Create; { This could be done also without creating a canvas. Just pass the canvas of a control (if you are "inside" the control) }
+ { Not GetWindowDC: Control.Left/Top count from the client area of the parent, not from its title bar and border.
+   Not GetDC: forms and panels have WS_CLIPCHILDREN, so their DC does not paint over a child control, and the whole frame lies on the control.
+   TSplitter.AllocateLineDC (Vcl.ExtCtrls) gets its DC in the same way }
+ DC:= GetDCEx(ParentControl.Handle, 0, DCX_CACHE OR DCX_CLIPSIBLINGS);
+ if DC = 0 then RaiseLastOSError;
+ aCanvas:= NIL;
  TRY
-  aCanvas.Handle:= GetWindowDC(ParentControl.Handle);
+  aCanvas:= TCanvas.Create; { This could be done also without creating a canvas. Just pass the canvas of a control (if you are "inside" the control) }
+  aCanvas.Handle:= DC;
   r:= Rect(Control.Left, Control.Top, Control.Left+ Control.Width, Control.Top+ Control.Height);
   for i:= 1 to 3 do
     begin
@@ -208,6 +215,7 @@ begin
     end;
  FINALLY
    FreeAndNil(aCanvas);
+   ReleaseDC(ParentControl.Handle, DC);   { TCanvas does not own the DC we gave it }
  END;
 end;
 
@@ -270,9 +278,16 @@ VAR Swapped: boolean;
   end;
   {$IFDEF UTIL_RANGECHECKS_ON}{$R+}{$ENDIF}
 
+  { The part of x above floor(x), always 0..1. Not System.Frac: that one is negative for a negative x (Frac(-0.25) = -0.25),
+    so a line that enters the canvas from above or from the left got a wrong color in the first row or column }
+  function fpart(const x: real): real; inline;
+  begin
+   fpart := x - floor(x);
+  end;
+
   function rfrac(const x: real): real; inline;
   begin
-   rfrac := 1 - frac(x);
+   rfrac := 1 - fpart(x);
   end;
 
   procedure swap(var a, b: real);
@@ -289,6 +304,7 @@ VAR
   x: integer;
 
 begin
+  Color := ColorToRGB(Color);    { plot splits it into R, G, B }
   x1 := AX1;
   x2 := AX2;
   y1 := AY1;
@@ -321,21 +337,21 @@ begin
   xpxl1 := xend;
   ypxl1 := floor(yend);
   plot(xpxl1, ypxl1, rfrac(yend) * xgap);
-  plot(xpxl1, ypxl1 + 1, frac(yend) * xgap);
+  plot(xpxl1, ypxl1 + 1, fpart(yend) * xgap);
   intery := yend + gradient;
 
   xend  := round(x2);
   yend  := y2 + gradient * (xend - x2);
-  xgap  := frac(x2 + 0.5);
+  xgap  := fpart(x2 + 0.5);
   xpxl2 := xend;
   ypxl2 := floor(yend);
   plot(xpxl2, ypxl2, rfrac(yend) * xgap);
-  plot(xpxl2, ypxl2 + 1, frac(yend) * xgap);
+  plot(xpxl2, ypxl2 + 1, fpart(yend) * xgap);
 
   for x := round(xpxl1) + 1 to round(xpxl2) - 1 do
    begin
     plot(x, floor(intery), rfrac(intery));
-    plot(x, floor(intery) + 1, frac(intery));
+    plot(x, floor(intery) + 1, fpart(intery));
     intery:= intery + gradient;
    end;
 end;
@@ -475,7 +491,7 @@ end;
 
 function ColorToHtml(aColor: TColor): string;  { This is total equivalent with Vcl.GraphUtil.ColorToWebColorStr. But they use a different approach }
 begin
-  aColor := ColorToRGB(aColor);                { System colors (clBtnFace etc.) are negative; IntToHex of a negative value yields 8 digits and the Copy positions below would slice the wrong bytes }
+  aColor := ColorToRGB(aColor) AND $FFFFFF;    { Exactly 6 hex digits, or the Copy positions below slice the wrong bytes. System colors (clBtnFace etc.) are negative; TBitmap.TransparentColor sets $02 in the top byte }
   Result := IntToHex(aColor, 6);
   Result := system.COPY(Result, 5, 2) + system.COPY(Result, 3, 2) + system.COPY(Result, 1, 2);     { The caler will have to add '#' in from of it to get a valid HTML color }
 end;
@@ -506,7 +522,7 @@ end;
 
 function ComplementaryColor(aColor: TColor) : TColor;
 begin
- Result:= $FFFFFF XOR aColor;
+ Result:= $FFFFFF XOR (ColorToRGB(aColor) AND $FFFFFF);
 end;
 
 
@@ -613,13 +629,8 @@ VAR
 begin
  Assert(BMP <> NIL, 'ReplaceColor: Bitmap cannot be nil');
 
- R:= GetRValue(OldColor);
- G:= GetGValue(OldColor);
- B:= GetBValue(OldColor);
-
- R_:= GetRValue(NewColor);
- G_:= GetGValue(NewColor);
- B_:= GetBValue(NewColor);
+ SplitColor2RGB(OldColor, R,  G,  B);     { Accepts system colors too }
+ SplitColor2RGB(NewColor, R_, G_, B_);
 
  BMP.PixelFormat := pf24bit;
  for y := 0 to BMP.Height - 1 do
@@ -643,7 +654,7 @@ end;
 
 
 { Replaces all pixels within tolerance of OldColor with NewColor.
-  Each RGB channel has its own tolerance value.
+  Each RGB channel has its own tolerance value: a difference of at most this much still matches (as in SimilarColor), so 0 = exact match.
   Converts bitmap to pf24bit if not already. }
 procedure ReplaceColor(BMP: TBitmap; OldColor, NewColor: TColor; ToleranceR, ToleranceG, ToleranceB: Byte);
 VAR
@@ -655,13 +666,8 @@ VAR
 begin
  Assert(BMP <> NIL, 'ReplaceColor: Bitmap cannot be nil');
 
- R:= GetRValue(OldColor);
- G:= GetGValue(OldColor);
- B:= GetBValue(OldColor);
-
- R_:= GetRValue(NewColor);
- G_:= GetGValue(NewColor);
- B_:= GetBValue(NewColor);
+ SplitColor2RGB(OldColor, R,  G,  B);     { Accepts system colors too }
+ SplitColor2RGB(NewColor, R_, G_, B_);
 
  BMP.PixelFormat := pf24bit;
  for y := 0 to BMP.Height - 1 do
@@ -671,9 +677,9 @@ begin
     begin
       aPixel := RowStart;
       Inc(aPixel, x);
-      if  (abs(aPixel^.rgbtRed  - R)< ToleranceR)
-      AND (abs(aPixel^.rgbtGreen- G)< ToleranceG)
-      AND (abs(aPixel^.rgbtBlue - B)< ToleranceB) then
+      if  (abs(aPixel^.rgbtRed  - R)<= ToleranceR)
+      AND (abs(aPixel^.rgbtGreen- G)<= ToleranceG)
+      AND (abs(aPixel^.rgbtBlue - B)<= ToleranceB) then
        begin
         aPixel^.rgbtRed   := R_;
         aPixel^.rgbtGreen := G_;
@@ -715,7 +721,7 @@ begin
  RowCount:= 0;
  for y := 0 to bmp.Height-1 do
   begin
-   if Fast AND (y mod 2 = 0) then Continue;  { Skip even rows when Fast mode }
+   if Fast AND (y mod 2 = 0) AND (bmp.Height > 1) then Continue;  { Skip even rows when Fast mode. A bitmap of one row has only an even row: skip nothing, or the average is black }
    Inc(RowCount);
    row := bmp.ScanLine[y];
    for x := 0 to bmp.Width -1 do
@@ -893,9 +899,13 @@ function CombinePixels(Pixels: PByte; Weights: PInteger; Size: Cardinal): Intege
 //x86, register calling convention - three parameters in EAX, EDX, ECX
 const
   Precision: Single = 1.0;
+  MaxByte: Single = 255.0;
 asm
   pxor XMM6, XMM6           // zero const
   pxor XMM4, XMM4           // zero accum
+
+  test ecx, ecx             // Size = 0: LOOP would decrement ECX past zero and run 2^32 times (access violation)
+  jz @@done
 
 @@cycle:
   movd XMM1, [eax]          // load color data
@@ -914,10 +924,15 @@ asm
   add edx, 4
   loop @@cycle
 
+@@done:
   movss XMM5, Precision
   shufps XMM5, XMM5, 0      // 4 x precision constant
 
   divps XMM4, XMM5          // accum/precision
+
+  movss XMM5, MaxByte
+  shufps XMM5, XMM5, 0
+  minps XMM4, XMM5          // limit to 255 before cvtps2dq, which turns a value over MaxInt into a negative number (packed as 0)
 
   cvtps2dq XMM2, XMM4       // rounding singles to ints
   packssdw XMM2, XMM2       // ints to ShortInts
@@ -928,20 +943,18 @@ end;
 {$ELSE}
 { Win64 twin of the SSE2 routine above. Same contract: for each of the 4 byte channels accumulate
   Sum(channel[i] * Weights[i]) over Size pixels, round, clamp to a byte, pack the 4 bytes into the
-  Integer result.
-  Two deliberate differences from the x86 version:
-    - The asm divides the accumulator by Precision = 1.0, which is arithmetically a no-op. Dropped.
-    - The asm loops with LOOP, so Size = 0 would decrement ECX past zero and run 2^32 times.
-      The Pascal FOR simply does nothing, which is what a caller passing 0 expects. }
+  Integer result. Size = 0 gives 0.
+  One deliberate difference from the x86 version: the asm divides the accumulator by Precision = 1.0,
+  which is arithmetically a no-op. Dropped. }
 function CombinePixels(Pixels: PByte; Weights: PInteger; Size: Cardinal): Integer;
 VAR
   Accum: array[0..3] of Single;
   Bytes: array[0..3] of Byte;
   Pixel: PByte;
   Weight: PInteger;
-  W: Single;
+  W, Product: Single;
   i: Cardinal;
-  c, V: Integer;
+  c: Integer;
 begin
  for c:= 0 to 3 DO Accum[c]:= 0;
 
@@ -951,18 +964,22 @@ begin
   begin
    W:= Weight^;                                                                                    { Widen to float BEFORE multiplying, exactly as the asm's cvtdq2ps does. Multiplying Byte*Integer first would differ from the asm on large weights, and would raise EIntOverflow under integer-overflow checking, which the Debug configs enable. }
    for c:= 0 to 3 DO
-     Accum[c]:= Accum[c] + Pixel[c] * W;                                                           { PByte has POINTERMATH on, so Pixel[c] indexes the 4 channel bytes }
+    begin
+     Product := Pixel[c] * W;                                                                      { PByte has POINTERMATH on, so Pixel[c] indexes the 4 channel bytes }
+     Accum[c]:= Accum[c] + Product;                                                                { Two statements: the product is rounded to Single before the addition, as mulps + addps do }
+    end;
    Inc(Pixel, 4);
    Inc(Weight);
   end;
 
+ { Limit BEFORE rounding, as the asm does (minps): Round of a value over MaxInt does not fit in an Integer }
  for c:= 0 to 3 DO
-  begin
-   V:= Round(Accum[c]);                                                                            { Round is round-half-to-even, matching SSE cvtps2dq's default rounding mode }
-   if V < 0   then V:= 0;
-   if V > 255 then V:= 255;                                                                        { packssdw + packuswb saturate; for in-range data this clamp is equivalent }
-   Bytes[c]:= V;
-  end;
+   if Accum[c] >= 255
+   then Bytes[c]:= 255
+   else
+     if Accum[c] <= 0
+     then Bytes[c]:= 0
+     else Bytes[c]:= Round(Accum[c]);                                                              { Round is round-half-to-even, matching SSE cvtps2dq's default rounding mode }
 
  Result:= PInteger(@Bytes)^;
 end;
@@ -1016,13 +1033,14 @@ VAR
   LStyle: TCustomStyleServices;
   LDetails: TThemedElementDetails;
 begin
-  Result:= clPink; // What should I return if not LStyle.Enabled
+  Result:= clNone;                                                    //No themes: the caller uses its default color
   LStyle := StyleServices;
   if LStyle.Enabled
   then
     begin
       LDetails := LStyle.GetElementDetails(tpPanelBackground);        //Example tpPanelBevel  tpPanelBackground
-      LStyle.GetElementColor(LDetails, Elem, Result)                  //Example: ecFillColor ecBorderColor ecEdgeDkShadowColor
+      if NOT LStyle.GetElementColor(LDetails, Elem, Result)           //Example: ecFillColor ecBorderColor ecEdgeDkShadowColor
+      then Result:= clNone;                                           //The style does not define this color
     end
 end;
 
