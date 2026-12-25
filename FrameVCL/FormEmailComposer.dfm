@@ -300,25 +300,6 @@ object frmComposer: TfrmComposer
       TabOrder = 3
       AutoSize = True
     end
-    object chkInternalSMTP: TLightCheckBox
-      AlignWithMargins = True
-      Left = 9
-      Top = 280
-      Width = 168
-      Height = 17
-      Hint = 
-        'We preconfigured a Gmail account for you.'#13#10'However, GMail is fam' +
-        'ous for blocking some messages.'#13#10'If it fails, use your own Gmail' +
-        ' account or a different email server (see the '#39'Server settings'#39' ' +
-        'button).'
-      Margins.Left = 9
-      Align = alBottom
-      Caption = 'Use internal email server'
-      TabOrder = 4
-      Visible = False
-      OnClick = chkInternalSMTPClick
-      AutoSize = True
-    end
   end
   object SMTP: TIdSMTP
     IOHandler = SSLIOHandler

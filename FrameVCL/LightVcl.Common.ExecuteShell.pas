@@ -105,7 +105,7 @@ function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND =
 
 { ShellExecute utility functions }
 
-{ The same as OpenURL in LightCore.Internet: opens a http, https, mailto or claude link and refuses any other text, with a warning in AppDataCore's log. }
+{ The same as OpenURL in LightCore.Internet: opens a http, https, mailto or claude link, or a text that starts with 'www.' (as http). Refuses any other text, with a warning in AppDataCore's log. }
 procedure ExecuteURL(URL: string);
 procedure ExecuteSendEmail(EmailAddress: string);
 procedure ExecuteExplorer(Path: string);

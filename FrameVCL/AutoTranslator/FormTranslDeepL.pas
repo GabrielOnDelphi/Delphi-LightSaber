@@ -1,7 +1,7 @@
 UNIT FormTranslDeepL;
 
 {=============================================================================================================
-   2026.01.31
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    DEEPL API SETTINGS FORM
@@ -156,7 +156,7 @@ end;
 
 procedure TfrmDeepLSettings.SaveSettings;
 begin
-  DeepL_SetApiKey(Trim(edtApiKey.Text));
+  DeepL_SetApiKey(edtApiKey.Text);
   DeepL_SetUseFreeAPI(chkUseFreeAPI.Checked);
 end;
 

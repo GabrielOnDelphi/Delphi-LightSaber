@@ -1,7 +1,7 @@
 UNIT LightVcl.TranslatorAPI;
 
 {=============================================================================================================
-   2026.06.12
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    AUTOMATIC TRANSLATION API CLIENT
@@ -94,8 +94,6 @@ TYPE
 
   { Base class for all translation API providers }
   TTranslatorAPI = class abstract
-  private
-    procedure setApiKey(const Value: string);
   protected
     FApiKey: string;
     FLastError: string;
@@ -120,7 +118,7 @@ TYPE
     { INI file translation }
     procedure TranslateINIFile(const SourceFile, TargetFile, TargetLang: string; TranslateEmptyOnly: Boolean = FALSE);
 
-    property ApiKey: string read FApiKey write setApiKey;    { Spaces and line ends around a pasted key are removed }
+    property ApiKey: string read FApiKey write FApiKey;
     property LastError: string read FLastError;
     property Timeout: Integer read FTimeout write FTimeout;  { Milliseconds }
     property ProviderName: string read GetProviderName;
@@ -252,12 +250,6 @@ begin
   inherited Create;
   FTimeout:= 30000; { 30 seconds default }
   FLastError:= '';
-end;
-
-
-procedure TTranslatorAPI.setApiKey(const Value: string);
-begin
-  FApiKey:= Trim(Value);
 end;
 
 
@@ -455,7 +447,7 @@ begin
 
     Request:= TNetHTTPRequest.Create(nil);
     Request.Client:= HttpClient;
-    Request.CustomHeaders['Authorization']:= 'DeepL-Auth-Key ' + FApiKey;
+    Request.CustomHeaders['Authorization']:= 'DeepL-Auth-Key ' + Trim(FApiKey);   { A pasted key often has a space or a line end }
     Request.CustomHeaders['Content-Type']:= 'application/json';
 
     try

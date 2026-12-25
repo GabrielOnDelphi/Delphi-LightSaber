@@ -2,7 +2,7 @@ unit FormUpdaterSettings;
 {-------------------------------------------------------------------------------------------------------------
    GUI for changing TUpdater settings
 
-   2022-01-29
+   2026.12.25
    THIS FORM IS USED BY MULTIPLE PROGRAMS.
    Do not localize it for a specific program! Instead link to this OR create a copy in project's dir.
 
@@ -52,7 +52,7 @@ TYPE
 IMPLEMENTATION {$R *.dfm}
 
 USES
-   System.Math, LightCore, LightVcl.Common.Dialogs, LightCore.AppData, LightVcl.Visual.AppData
+   LightCore, LightVcl.Common.Dialogs, LightVcl.Common.VclUtils, LightCore.AppData, LightVcl.Visual.AppData
 , LightCore.Internet; //, LightVcl.Visual.INIFile;
 
 
@@ -151,7 +151,7 @@ end;
 procedure TfrmUpdaterSettings.ObjectFromGUI;
 begin
  Updater.When            := TCheckWhen(cmbWhen.ItemIndex);
- Updater.CheckEvery      := EnsureRange(spnHours.Value, spnHours.MinValue, spnHours.MaxValue);   { Value returns the text as typed. TSpinEdit corrects it only when the focus leaves the box, and Enter closes this form before that }
+ Updater.CheckEvery      := ValueInLimits(spnHours);
  Updater.ForceNewsFound  := chkForceNewsFound.Checked;
  Updater.ShowConnectFail := chkConnectFail.Checked;
 end;

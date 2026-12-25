@@ -43,9 +43,6 @@ type
     procedure TestApiKey_CanBeSet;
 
     [Test]
-    procedure TestApiKey_SpacesAndLineEndsAreRemoved;
-
-    [Test]
     procedure TestHttpErrorText_403_NamesTheApiKey;
 
     [Test]
@@ -589,21 +586,6 @@ begin
 
     Assert.AreEqual(0, Length(Results), 'Empty input should return empty output');
     Assert.AreEqual('', Translator.LastError, 'No error for empty input');
-  finally
-    FreeAndNil(Translator);
-  end;
-end;
-
-
-{ A key copied from a web page or a mail often brings a space or a line end with it }
-procedure TTestTranslatorAPI.TestApiKey_SpacesAndLineEndsAreRemoved;
-var
-  Translator: TDeepLTranslator;
-begin
-  Translator:= TDeepLTranslator.Create;
-  try
-    Translator.ApiKey:= '  my-key:fx ' + #13#10;
-    Assert.AreEqual('my-key:fx', Translator.ApiKey, 'Only the key itself may be sent');
   finally
     FreeAndNil(Translator);
   end;

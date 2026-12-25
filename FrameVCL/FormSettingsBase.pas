@@ -1,7 +1,7 @@
 UNIT FormSettingsBase;
 
 {=============================================================================================================
-   2026.12.20
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    ANCESTOR FORM for the Settings form of an application (visual form inheritance).
@@ -103,8 +103,6 @@ TYPE
     procedure FormClose               (Sender: TObject; var Action: TCloseAction);
     procedure spnHideHintChange       (Sender: TObject);
     procedure spnOpacity2Change       (Sender: TObject);
-  private
-    procedure keepOpacity;
   protected
     procedure GuiFromObject; virtual;   // Fills the controls. A descendant overrides it, calls inherited, then fills its own controls.
     procedure ObjectFromGUI; virtual;   // Saves the controls. A descendant overrides it, calls inherited, then saves its own controls.
@@ -128,12 +126,6 @@ USES
 function opacityToPercent(Opacity: Integer): Integer;
 begin
   Result:= Round(Opacity * 100 / 255);
-end;
-
-
-function percentToOpacity(Percent: Integer): Integer;
-begin
-  Result:= Round(Percent * 255 / 100);
 end;
 
 
@@ -224,8 +216,8 @@ end;
 procedure TfrmSettingsBase.ObjectFromGUI;
 begin
  AppData.UserPath      := Path.Path;
- keepOpacity;
- AppData.StartMinim    := chkStartMinim .Checked;
+ spnOpacity2Change(Self);                             // TCubicSpinEdit.Change fires no OnChange for a number outside its limits, so such a number is saved only here
+ AppData.StartMinim   := chkStartMinim .Checked;
  AppData.Minimize2Tray := chkTrayIcon   .Checked;
  AppData.HideHint      := spnHideHint   .Value;
  AppData.ShowLogOnError:= chkLogOnError .Checked;     // through AppData, not RamLog: the setter passes it to RamLog and TAppDataCore.SaveSettings stores it
@@ -266,17 +258,11 @@ begin
 end;
 
 
+{ A percent that still stands for the stored value writes nothing: 253 shows as 99 %, and 99 % would store 252 }
 procedure TfrmSettingsBase.spnOpacity2Change(Sender: TObject);
 begin
-  keepOpacity;
-end;
-
-
-{ A percent that still stands for the stored value writes nothing: 253 shows as 99 %, and 99 % would store 252 }
-procedure TfrmSettingsBase.keepOpacity;
-begin
   if spnOpacity.Value <> opacityToPercent(AppData.Opacity)
-  then AppData.Opacity:= percentToOpacity(spnOpacity.Value);   // The setter applies it to all open forms
+  then AppData.Opacity:= Round(spnOpacity.Value * 255 / 100);   // The setter limits it and applies it to all open forms
 end;
 
 

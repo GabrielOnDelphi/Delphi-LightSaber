@@ -1,7 +1,7 @@
 UNIT FormTranslEditor;
 
 {=============================================================================================================
-   2026.01.31
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    TRANSLATION MANAGER FORM
@@ -76,7 +76,6 @@ TYPE
   protected
     class function needsEnglishBaseline(const EnglishFile: string): Boolean; static;
     class function wrongSourceLanguage(const TargetFile: string): string; static;
-    class function mustAskOverwrite(const TargetFile: string; Overwrite: Boolean): Boolean; static;
   public
     class procedure ShowEditor; overload; static;
     class procedure ShowEditor(const TargetLang: string; AutoTranslate: Boolean); overload; static;
@@ -187,13 +186,6 @@ begin
 end;
 
 
-{ Without the option "Overwrite existing file" the existing translations stay and only the missing ones are added, so there is nothing to ask }
-class function TfrmTranslEditor.mustAskOverwrite(const TargetFile: string; Overwrite: Boolean): Boolean;
-begin
-  Result:= Overwrite AND FileExists(TargetFile);
-end;
-
-
 { A translation is made from the texts on screen. Returns the message for the user when these texts are in the wrong language, or '' when they can be used.
   English is always right. The language in use is right for its own file: the texts that are not translated yet show in English. }
 class function TfrmTranslEditor.wrongSourceLanguage(const TargetFile: string): string;
@@ -252,8 +244,8 @@ begin
       EXIT;
     end;
 
-  { Warn if file exists }
-  if mustAskOverwrite(TargetFile, chkOverwrite.Checked) then
+  { Warn if file exists. Without the option "Overwrite existing file" the existing translations stay and only the missing ones are added, so there is nothing to ask }
+  if chkOverwrite.Checked AND FileExists(TargetFile) then
     if NOT MesajYesNo('File already exists: ' + ExtractFileName(TargetFile) + CRLF + 'Overwrite?')
     then EXIT;
 

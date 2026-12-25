@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Common.VclUtils;
 
 {=============================================================================================================
-   2026.08.23
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Utility functions for VCL components.
@@ -24,7 +24,7 @@ INTERFACE
 USES
    Winapi.Windows,  Winapi.Messages,
    System.TypInfo, System.Classes, System.SysUtils,
-   Vcl.StdCtrls, Vcl.Menus, Vcl.ActnList, Vcl.ComCtrls, Vcl.Controls, Vcl.Forms, Vcl.Imaging.PngImage, Vcl.Graphics;
+   Vcl.StdCtrls, Vcl.Menus, Vcl.ActnList, Vcl.ComCtrls, Vcl.Controls, Vcl.Forms, Vcl.Imaging.PngImage, Vcl.Graphics, Vcl.NumberBox, Vcl.Samples.Spin;
 
 
 TYPE
@@ -94,10 +94,17 @@ TYPE
  function  SetActivePage     (PageControl: TPageControl; CONST PageName: string): TTabSheet;   { Set the active tab for the specified PageControl, but instead of using an index we use a string }
  procedure ToggleCheckbox    (CheckBox: TCheckBox; BasedOn: TButtonControl);     { Disable and uncheck CheckBox if BasedOn is checked }
 
+ { Number boxes }
+ function  ValueInLimits     (Spin: TSpinEdit): Integer;   overload;             { The value of the box, inside its MinValue..MaxValue, also while the user still types in it }
+ function  ValueInLimits     (Box: TNumberBox): Extended;  overload;
+
+ { Rich edit }
+ function  RichEditLineHeight(Font: TFont): Integer;                             { Height in pixels of one text line in a rich edit with this font }
+
 
 IMPLEMENTATION
 USES
-   LightCore.AppData, VclUtilsExt;
+   System.Math, LightCore.AppData, VclUtilsExt;
 
 
 
@@ -403,6 +410,57 @@ begin
  CheckBox.Enabled:= NOT Checked;
  if NOT CheckBox.Enabled                 { If disabled, also uncheck it }
  then CheckBox.Checked:= FALSE;
+end;
+
+
+{ TSpinEdit and TNumberBox apply MinValue/MaxValue only when they lose the focus (CMExit).
+  The Enter key can save the settings while the user is still in the box.
+  MinValue = MaxValue means "no limits" (TSpinEdit.CheckValue). }
+function ValueInLimits(Spin: TSpinEdit): Integer;
+begin
+ Result:= Spin.Value;
+ if Spin.MinValue <> Spin.MaxValue
+ then Result:= System.Math.EnsureRange(Result, Spin.MinValue, Spin.MaxValue);
+end;
+
+
+{ A TNumberBox has no limits only when both limits are 0 (TCustomNumberBox.IsMinMaxActive).
+  An emptied box reads as 0. }
+function ValueInLimits(Box: TNumberBox): Extended;
+begin
+ Result:= Box.Value;
+ if (Box.MinValue <> 0) OR (Box.MaxValue <> 0)
+ then Result:= System.Math.EnsureRange(Result, Box.MinValue, Box.MaxValue);
+end;
+
+
+{ The line height is tmHeight: internal leading included, external leading not (measured on RICHEDIT50W with 9 fonts).
+  PointFont: the VCL gives the rich edit the font size in whole points (TCustomRichEdit.WMSetFont, TTextAttributes.Assign), so its lines can be higher than those of Font.Handle
+  (measured: Segoe UI, Height -16 at 120 PPI = 10 points: 23 pixels, tmHeight of Font.Handle 21). }
+function RichEditLineHeight(Font: TFont): Integer;
+VAR
+   DC: HDC;
+   OldFont: HGDIOBJ;
+   PointFont: TFont;
+   Metrics: TTextMetric;
+begin
+ PointFont:= TFont.Create;
+ TRY
+   PointFont.Assign(Font);
+   PointFont.Height:= -MulDiv(Font.Size, Font.PixelsPerInch, 72);
+
+   DC:= GetDC(0);
+   TRY
+     OldFont:= SelectObject(DC, PointFont.Handle);
+     GetTextMetrics(DC, Metrics);
+     SelectObject(DC, OldFont);
+   FINALLY
+     ReleaseDC(0, DC);
+   END;
+ FINALLY
+   FreeAndNil(PointFont);
+ END;
+ Result:= Metrics.tmHeight;
 end;
 
 

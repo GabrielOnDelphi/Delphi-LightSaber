@@ -2,7 +2,7 @@ UNIT LightVcl.Graph.BkgColorEditor;
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.01.31
+   2026.12.25
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
@@ -106,7 +106,6 @@ TYPE
 IMPLEMENTATION  {$R *.dfm}
 
 USES
-  System.Math,
   LightVcl.Graph.Util, LightVcl.Common.VclUtils, LightCore.INIFileQuick, LightVcl.Common.CenterControl, LightVcl.Common.Dialogs, LightVcl.Common.Translate;
   { Don't use LightVcl.Visual.INIFile because it belongs to LightVisControls pkg which is after this (LightVclGraphics) package }
 
@@ -176,13 +175,6 @@ end;
   GET/SET SETTINGS
 --------------------------------------------------------------------------------------------------}
 
-{ TSpinEdit applies MinValue/MaxValue only when it loses the focus (TSpinEdit.CMExit). The Enter key can save the settings while the user is still in the box. }
-function limitedValue(Spin: TSpinEdit): Integer;
-begin
- Result:= System.Math.EnsureRange(Spin.Value, Spin.MinValue, Spin.MaxValue);
-end;
-
-
 { Copies all GUI control values to the BkgClrParams record.
   Call this to save user changes before closing the form. }
 procedure TfrmBorderEditor.ObjectFromGUI;
@@ -194,11 +186,11 @@ begin
  BkgClrParams.EffectShape   := GetEffectShape;
  BkgClrParams.EffectColor   := GetEffectColor;
  BkgClrParams.Color         := ColorDialog.Color;
- BkgClrParams.FadeSpeed     := limitedValue(spnFallSpeed);
- BkgClrParams.EdgeSmear     := limitedValue(spnEdgeSmear);
- BkgClrParams.NeighborWeight:= limitedValue(spnNeighborWeight);
- BkgClrParams.NeighborDist  := limitedValue(spnNeighborDistance);
- BkgClrParams.Tolerance     := limitedValue(spnPixTolerance);
+ BkgClrParams.FadeSpeed     := ValueInLimits(spnFallSpeed);
+ BkgClrParams.EdgeSmear     := ValueInLimits(spnEdgeSmear);
+ BkgClrParams.NeighborWeight:= ValueInLimits(spnNeighborWeight);
+ BkgClrParams.NeighborDist  := ValueInLimits(spnNeighborDistance);
+ BkgClrParams.Tolerance     := ValueInLimits(spnPixTolerance);
 end;
 
 

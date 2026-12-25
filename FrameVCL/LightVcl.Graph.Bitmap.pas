@@ -2,7 +2,7 @@ UNIT LightVcl.Graph.Bitmap;
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.10.06
+   2026.12.25
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
@@ -105,7 +105,7 @@ TYPE
 IMPLEMENTATION
 
 USES
-   LightCore, LightCore.AppData, LightCore.Math, LightVcl.Graph.Loader.Resolution;
+   System.Math, LightCore, LightCore.AppData, LightCore.Math, LightVcl.Graph.Loader.Resolution;
 
 
 
@@ -331,18 +331,6 @@ begin
 end;
 
 
-{ An image over 4 GB does not fit in the Cardinal that PredictBitmapRamSize returns: give the largest Cardinal, not the low 32 bits }
-function limitToCardinal(Value: Int64): Cardinal;
-begin
- if Value > High(Cardinal)
- then Result:= High(Cardinal)
- else
-   if Value < 0
-   then Result:= 0
-   else Result:= Cardinal(Value);
-end;
-
-
 { Returns how much RAM will that BMP required after setting its size to the new values. The result is in bytes.
   Images over 4 GB return High(Cardinal). }
 function PredictBitmapRamSize(BMP: TBitmap; CONST NewWidth, NewHeight: Integer): Cardinal;
@@ -356,7 +344,7 @@ begin
  then BitsPerPixel:= 16;   { A pf15bit pixel is stored in 2 bytes }
 
  { Int64 intermediate: Width*Height*BitsPerPixel overflows Integer. DIV 8 comes last: pf1bit and pf4bit have less than one byte per pixel }
- Result:= limitToCardinal(Int64(NewWidth) * Int64(NewHeight) * BitsPerPixel DIV 8);
+ Result:= Cardinal(System.Math.EnsureRange(Int64(NewWidth) * NewHeight * BitsPerPixel DIV 8, Int64(0), Int64(High(Cardinal))));
 end;
 
 
@@ -367,7 +355,7 @@ end;
 function PredictBitmapRamSize(NewWidth, NewHeight: Integer): Cardinal;
 begin
  { Int64 intermediate: Width*Height*3 overflows Integer for images over ~26000x26000 }
- Result:= limitToCardinal(Int64(NewWidth) * Int64(NewHeight) * 3);  { pf24 = 3 bytes}
+ Result:= Cardinal(System.Math.EnsureRange(Int64(NewWidth) * NewHeight * 3, Int64(0), Int64(High(Cardinal))));  { pf24 = 3 bytes}
 end;
 
 
