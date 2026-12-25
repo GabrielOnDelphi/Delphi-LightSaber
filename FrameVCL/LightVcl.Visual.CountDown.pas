@@ -90,7 +90,11 @@ begin
    else FTimeLeft:= FTimeLeft - Resolution;
 
    { Update taskbar progress }
-   if Taskbar <> NIL then Taskbar.ProgressValue:= (StartValue - FTimeLeft) DIV MSecsPerSec;
+   if Taskbar <> NIL then
+    begin
+     Taskbar.ProgressMaxValue:= StartValue DIV MSecsPerSec;  { Also here, not only in setStartValue: the Taskbar may be assigned after StartValue. Its default maximum is 0, which cuts every ProgressValue to 0 }
+     Taskbar.ProgressValue:= (StartValue - FTimeLeft) DIV MSecsPerSec;
+    end;
 
    if Assigned(OnTick)
    then OnTick(Self);
@@ -147,8 +151,11 @@ begin
  if Result then
   begin
    Timer.Enabled:= TRUE;  { Continue from current FTimeLeft, don't reset }
-   if Taskbar <> NIL
-   then Taskbar.ProgressValue:= (StartValue - FTimeLeft) DIV MSecsPerSec;
+   if Taskbar <> NIL then
+    begin
+     Taskbar.ProgressMaxValue:= StartValue DIV MSecsPerSec;
+     Taskbar.ProgressValue:= (StartValue - FTimeLeft) DIV MSecsPerSec;
+    end;
   end;
  if ActivityIndic <> NIL then ActivityIndic.Animate:= Result;
 end;
