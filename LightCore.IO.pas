@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.IO;
 
 {=============================================================================================================
-   2026.11.29
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -351,8 +351,8 @@ TYPE
 --------------------------------------------------------------------------------------------------}
  procedure CopyFileTop        (CONST SourceName, DestName: string; CopyBytes: Int64);                             { Copy only CopyBytes bytes from the begining of the file }
  procedure AppendTo           (CONST MasterFile, SegmentFile, Separator: string; SeparatorFirst: Boolean= TRUE);  { Append Segment to Master. Master must exists. }
- procedure MergeFiles         (CONST InpFile1, InpFile2, OutputFile, Separator: string;                                    SeparatorFirst: Boolean= TRUE);          overload;
- function  MergeFiles         (CONST Folder, FileType,   OutputFile, Separator: string; DigSubdirectories: Boolean= FALSE; SeparatorFirst: Boolean= TRUE): Integer; overload;
+ procedure MergeTwoFiles      (CONST InpFile1, InpFile2, OutputFile, Separator: string;                                    SeparatorFirst: Boolean= TRUE);            { Not an overload of MergeFiles: the compiler cannot tell the two apart (E2251) }
+ function  MergeFiles         (CONST Folder, FileType,   OutputFile, Separator: string; DigSubdirectories: Boolean= FALSE; SeparatorFirst: Boolean= TRUE): Integer;
 
 
  { OTHERS }
@@ -409,6 +409,8 @@ TYPE
  function  RecycleItemRefusal (CONST ItemName: string; OUT PathList: string): string; overload;                { The same, and PathList receives the full paths in the form SHFileOperation.pFrom needs }
  function  RecycleItemShell   (CONST ItemName: string; OwnerWnd: HWND; CONST DeleteToRecycle, ShowConfirm, TotalSilence: Boolean): Boolean;   { Deletes ItemName to the Recycle Bin through SHFileOperation. OwnerWnd owns the Shell's dialogs and may be 0. The VCL form with the main window: RecycleItem (LightVcl.Common.IO) }
  function  RecycleItemSilent  (CONST ItemName: string; CONST DeleteToRecycle: Boolean= TRUE): Boolean;      { RecycleItemShell with no dialog ever (FOF_NO_UI). The form for library and console code }
+ function  ReplaceFolderRefusal(CONST FromFolder, ToFolder: string): string;                                 { Why ReplaceFolder refuses the two folders, or '' when it accepts them. Changes nothing }
+ procedure ReplaceFolder      (CONST FromFolder, ToFolder: string);                                          { FromFolder takes the place of the existing ToFolder. ToFolder is deleted, for good, only after the move succeeded. Raises on failure }
  function  IsReparseTagNameSurrogate(Tag: Cardinal): Boolean;                                                { TRUE for the tag of a junction, a symbolic link, a mounted folder (they stand for another entry); FALSE for a OneDrive placeholder. DeleteFolder and EmptyDirectory never enter such a link }
  {$ENDIF}
 
@@ -435,7 +437,7 @@ TYPE
 {--------------------------------------------------------------------------------------------------
    FILE TIME
 --------------------------------------------------------------------------------------------------}
- function  ExtractTimeFromFileName (CONST FileName: string): TTime;                                { The time must be at the end of the file name. Example: 'MyPicture 20-00.jpg'. Returns -1 if the time could not be extracted. }
+ function  ExtractTimeFromFileName (CONST FileName: string): TTime;                                { The time must be at the end of the file name. Example: 'MyPicture 20-00.jpg'. Returns 0 if the time could not be extracted. }
  function  DateToStr_IO            (CONST DateTime: TDateTime): string;                            { Original name: StrTimeToSeconds_unsafe }
  function  TimeToStr_IO            (CONST DateTime: TDateTime): string;
  function  DateTimeToStr_IO        (CONST DateTime: TDateTime): string;  overload;                 { Used to conver Date/Time to a string that is safe to use in a path. For example, instead of '2013/01/01' 15:32 it will return '2013-01-01 15,32' }
@@ -920,11 +922,19 @@ end;
    That is the correct answer: the caller did not get the folder it asked for.
 --------------------------------------------------------------------------------------------------}
 function ForceDirectoriesB(CONST Folder: string): Boolean;
+VAR Full: string;
 begin
+  { System.SysUtils.ForceDirectories RAISES on an empty string. It also reaches that raise from a relative path ('Output'): it calls itself
+    with ExtractFilePath(Dir), which is '' there. Expanding a path that has no drive is what lets us promise never to raise. }
   if Folder = ''
-  then EXIT(FALSE);                            { System.SysUtils.ForceDirectories RAISES on an empty string. This guard is what lets us promise never to raise. }
+  then EXIT(FALSE);
+  Full:= Folder;
+  if ExtractFileDrive(Folder) = ''
+  then Full:= ExpandFileName(Folder);
+  if Full = ''                                 { Windows expands a path made only of spaces to '' }
+  then EXIT(FALSE);
 
-  System.SysUtils.ForceDirectories(Folder);    { Result deliberately ignored - see the race described above }
+  System.SysUtils.ForceDirectories(Full);      { Result deliberately ignored - see the race described above }
   Result:= DirectoryExists(Folder);
 end;
 
@@ -1179,7 +1189,8 @@ begin
   if MimeType = 'application/pdf' then Result := '.pdf' else
   if MimeType = 'image/jpeg'      then Result := '.jpg' else
   if MimeType = 'image/png'       then Result := '.png' else
-  if MimeType = 'image/gif'       then Result := '.gif'
+  if MimeType = 'image/gif'       then Result := '.gif' else
+  if MimeType = 'image/webp'      then Result := '.webp'
   else Result := '';
 end;
 
@@ -1524,8 +1535,12 @@ end;
 
 { Create a copy of the specified file in the same folder.
   It adds a number to the file name. If a file with the same name exists, it keeps incrementing until it finds the first empty slot.
+  A digit that belongs to the name of the source is not counted up: song.mp3.bak, song.mp3_001.bak, song.mp3_002.bak.
   Returns '' in case of failure }
 function BackupFileIncrement (CONST FileName: string; CONST DestFolder: string= ''; const NewExtension: string= '.bak'): string;
+VAR
+  First: string;
+  i: Integer;
 begin
  Assert(FileExists(FileName));
 
@@ -1539,8 +1554,13 @@ begin
 
  Result:= AppendFileExtension(Result, NewExtension);
 
- WHILE FileExists(Result) DO { Increment file name until a file with same name does not exist anymore }
-   Result:= IncrementFileNameEx(Result, 1, 3);
+ First:= Result;
+ i:= 0;
+ WHILE FileExists(Result) DO   { Find the first free number }
+  begin
+   Inc(i);
+   Result:= AppendNumber2Filename(First, i, 3);
+  end;
 
  TRY
    TFile.Copy(FileName, Result, TRUE);
@@ -1732,13 +1752,18 @@ end;
 function GetFolderSize(CONST Folder: string; CONST FileType: string= '*.*'; DigSubdirectories: Boolean= TRUE): Int64;
 VAR
    i: Integer;
+   Size: Int64;
    TSL: TStringList;
 begin
  Result:= 0;
  TSL:= ListFilesOf(Folder, FileType, TRUE, DigSubdirectories);
  TRY
   for i:= 0 to TSL.Count-1 DO
-   Result:= Result+ GetFileSize(TSL[i]);
+   begin
+    Size:= GetFileSize(TSL[i]);
+    if Size > 0                 { GetFileSize returns -1 on error, for example when the file was deleted after the listing }
+    then Result:= Result+ Size;
+   end;
  FINALLY
   FreeAndNil(TSL);
  END;
@@ -2336,13 +2361,37 @@ end;
    FOLDER COPY/MOVE
 --------------------------------------------------------------------------------------------------}
 
+{$IFDEF MSWINDOWS}
+{ TRUE when Folder is a reparse point (a junction, for example) whose target another program has open for writing.
+  System.SysUtils.DirectoryExists opens such a folder and shares it only for reading, so it then answers FALSE and ListFilesOf skips the folder.
+  The CreateFile call is the one of DirectoryExists. FALSE for a link whose target is gone and for a link that Windows does not let us read. }
+function linkHeldOpen(CONST Folder: string): Boolean;
+VAR
+  Attr: DWORD;
+  Handle: THandle;
+begin
+  Attr:= GetFileAttributes(PChar(Folder));
+  if (Attr = INVALID_FILE_ATTRIBUTES) OR ((Attr AND FILE_ATTRIBUTE_REPARSE_POINT) = 0) then EXIT(FALSE);
+
+  Handle:= CreateFile(PChar(Folder), GENERIC_READ, FILE_SHARE_READ, NIL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+  if Handle = INVALID_HANDLE_VALUE
+  then EXIT(GetLastError = ERROR_SHARING_VIOLATION);
+  CloseHandle(Handle);
+  Result:= FALSE;
+end;
+{$ENDIF}
+
+
 { Copies folder content (files and subfolders) from FromFolder to ToFolder.
   Preserves the subfolder hierarchy: a file at FromFolder\sub\f.txt is copied to ToFolder\sub\f.txt.
-  Returns the count of files that FAILED to copy (0 = all succeeded). }
+  Empty subfolders are created too, but only when FileType names all files ('*.*' or '*').
+  Returns the count of files that FAILED to copy (0 = all succeeded). An empty subfolder that cannot be created counts as one.
+  When FileType names all files, a junction that another program holds open counts as one too: its files are not in the copy. }
 function CopyFolder(CONST FromFolder, ToFolder : String; Overwrite: Boolean= True; CONST FileType: string= '*.*'): integer;
 VAR
-  s, Dst, SrcRoot, RelPath, DestFile: string;
+  s, Dst, SrcRoot, SrcRootX, RelPath, DestFile: string;
   TSL: TStringList;
+  SubFolders: TStringDynArray;
 begin
   Result:= 0;
   Dst:= Trail(ToFolder);
@@ -2350,10 +2399,18 @@ begin
 
   TSL:= ListFilesOf(FromFolder, FileType, TRUE, DigSubdirectories);
   TRY
+    { TSL holds no trace of a folder without files. Listed before anything is created, because ToFolder can lie inside FromFolder.
+      The \\?\ form, for a subfolder over MAX_PATH: see ListFilesOf }
+    SubFolders:= NIL;
+    SrcRootX:= IncludeTrailingPathDelimiter(addExtendedPrefix(ExpandFileName(FromFolder)));
+    if (FileType = '*.*') OR (FileType = '*')
+    then SubFolders:= TDirectory.GetDirectories(SrcRootX, TSearchOption.soAllDirectories, NIL);
+
     { When the destination root cannot be created, every file we found fails.
-      Returning that count keeps the documented contract (the result is a count of failed files) and is faster than letting the loop below raise once per file to reach the same number. }
+      Returning that count keeps the documented contract (the result is a count of failed files) and is faster than letting the loop below raise once per file to reach the same number.
+      Never 0, also for a source with no files: MoveFolder deletes the source when the result is 0. }
     if NOT ForceDirectoriesB(Dst)
-    then EXIT(TSL.Count);
+    then EXIT(Max(TSL.Count, 1));
 
     for s in TSL do
       TRY
@@ -2374,6 +2431,23 @@ begin
       EXCEPT
         Inc(Result);  { Count failed copies }
       END;
+
+    { The subfolders that no copied file has created: the empty ones }
+    for s in SubFolders do
+      begin
+        {$IFDEF MSWINDOWS}
+        if linkHeldOpen(s)
+        then Inc(Result);     { ListFilesOf skipped it. With 0 here, MoveFolder would delete the source and report nothing }
+        {$ENDIF}
+        DestFile:= Dst + System.COPY(s, Length(SrcRootX) + 1, MaxInt);
+        if System.SysUtils.DirectoryExists(s)                                { FALSE for a link whose target is gone }
+        AND NOT System.SysUtils.DirectoryExists(ExtendedLengthPath(DestFile)) then
+          TRY
+            ForceDirectoriesE(ExtendedLengthPath(DestFile));
+          EXCEPT
+            Inc(Result);
+          END;
+      end;
    FINALLY
      FreeAndNil(TSL);
    end;
@@ -2383,10 +2457,17 @@ end;
 { TRUE when ToFolder is FromFolder itself or lies inside it. The body is below CheckFolderDeletable, after the guard routines it calls }
 function moveTargetInsideSource(CONST FromFolder, ToFolder: string): Boolean; forward;
 
+{ TRUE when a part of FromFolder would be copied into FromFolder itself. The body is below moveTargetInsideSource }
+function moveCopiesIntoSource(CONST FromFolder, ToFolder: string): Boolean; forward;
+
 
 { Example: MoveFolder('c:\Documents', 'C:\Backups').
   It will overwrite all files in 'ToFolder' without asking.
   Raises, before anything is copied, when ToFolder is FromFolder itself or lies inside it: the delete of the source would take the copy with it.
+  Raises also when a subfolder of FromFolder would land in FromFolder: D:\Photos\Photos moved to D:\Photos, when D:\Photos\Photos\Photos exists,
+  or a ToFolder that holds a junction, a hard link or a symbolic link into FromFolder (see moveCopiesIntoSource),
+  or a ToFolder where two different files of FromFolder would be written into one file (a link inside ToFolder, see moveOverwritesSourceFile).
+  Raises after the copy, and keeps the source, when something could not be copied, a junction that another program holds open included.
   If you want feedback from user use LightVcl.Common.IO.MoveFolderMsg }
 procedure MoveFolder(CONST FromFolder, ToFolder: String; SilentOverwrite: Boolean);
 VAR FailedCount: Integer;
@@ -2394,6 +2475,8 @@ begin
   CheckFolderDeletable(FromFolder);   { Refuse before the copy: DeleteFolder below would refuse anyway, after copying everything }
   if moveTargetInsideSource(FromFolder, ToFolder)   { DeleteFolder below would delete the copy together with the source }
   then RAISE Exception.Create('MoveFolder: the destination '+ ToFolder+ ' is the source folder itself or lies inside it: '+ FromFolder+ CRLFw+ 'Nothing was copied, nothing was deleted.');
+  if moveCopiesIntoSource(FromFolder, ToFolder)     { The same loss, for one file or subfolder }
+  then RAISE Exception.Create('MoveFolder: the copy of a file or subfolder of '+ FromFolder+ ' in '+ ToFolder+ ' would lie inside the source folder.'+ CRLFw+ 'Nothing was copied, nothing was deleted.');
   FailedCount:= CopyFolder(FromFolder, ToFolder, SilentOverwrite);
   if FailedCount > 0
   then RAISE Exception.Create('MoveFolder: '+ IntToStr(FailedCount)+ ' file(s) could not be copied to '+ ToFolder+ CRLFw+ 'The source folder was NOT deleted: '+ FromFolder);  { Deleting the source here would destroy the files that were never copied! }
@@ -2424,13 +2507,15 @@ begin
  CheckFolderDeletable(FromFolder);   { Refuse before the copy: DeleteFolder below would refuse anyway, after copying everything }
  if moveTargetInsideSource(FromFolder, ToFolder)   { DeleteFolder below would delete the copy together with the source }
  then RAISE Exception.Create('MoveFolderSlow: the destination '+ ToFolder+ ' is the source folder itself or lies inside it: '+ FromFolder+ CRLFw+ 'Nothing was copied, nothing was deleted.');
+ if moveCopiesIntoSource(FromFolder, ToFolder)     { The same loss, for one file or subfolder }
+ then RAISE Exception.Create('MoveFolderSlow: the copy of a file or subfolder of '+ FromFolder+ ' in '+ ToFolder+ ' would lie inside the source folder.'+ CRLFw+ 'Nothing was copied, nothing was deleted.');
  Result:= CopyFolder(FromFolder, ToFolder, Overwrite);
  if Result = 0
  then DeleteFolder(FromFolder);   { Keep the source if anything failed to copy — deleting it would destroy the files that were never copied }
 end;
 
 
-{ Copies only the first CopyBytes bytes from SourceName to DestName.
+{ Copies only the first CopyBytes bytes from SourceName to DestName. A source with fewer bytes is copied whole.
   If destination exists, it is overwritten.
   Useful for extracting headers or creating partial copies of large files.
   Uses a 10MB buffer for efficient copying. }
@@ -2440,7 +2525,7 @@ const
 var
   SrcStream, DestStream: TFileStream;
   Buffer: TBytes;
-  NumToCopy, TotalCopied: Int64;
+  NumToCopy, TotalCopied, Total: Int64;
 begin
   Assert(CopyBytes > 0, 'CopyFileTop: CopyBytes must be positive');
 
@@ -2450,9 +2535,10 @@ begin
     DestStream:= TFileStream.Create(DestName, fmCreate);
     TRY
       TotalCopied:= 0;
-      while TotalCopied < CopyBytes do
+      Total:= Min(CopyBytes, SrcStream.Size);
+      while TotalCopied < Total do
       begin
-        NumToCopy:= Min(BufferSize, CopyBytes - TotalCopied);
+        NumToCopy:= Min(BufferSize, Total - TotalCopied);
         SrcStream.ReadBuffer(Buffer[0], NumToCopy);
         DestStream.WriteBuffer(Buffer[0], NumToCopy);
         Inc(TotalCopied, NumToCopy);
@@ -2514,22 +2600,29 @@ end;
 
 { Merge only 2 files and output a third file.
   This procedure does not change the two input files, while the 'AppendTo' procedure does. }
-procedure MergeFiles(CONST InpFile1, InpFile2, OutputFile, Separator: string; SeparatorFirst: Boolean= TRUE);
+procedure MergeTwoFiles(CONST InpFile1, InpFile2, OutputFile, Separator: string; SeparatorFirst: Boolean= TRUE);
 begin
+ if SameFileName(ExpandFileName(OutputFile), ExpandFileName(InpFile2))   { the copy below would overwrite InpFile2 before it is read }
+ then RAISE Exception.Create('MergeTwoFiles: the output file is the second input file: '+ InpFile2);
  TFile.Copy(InpFile1, OutputFile, TRUE);
  AppendTo(OutputFile, InpFile2, Separator, SeparatorFirst);
 end;
 
 
 { Merge all files in the specified folder.
-  FileType can be something like '*.*' or '*.exe;*.bin' }
+  FileType can be something like '*.*' or '*.exe;*.bin'
+  When OutputFile exists, the files are added at its end. When it lies in Folder and matches FileType, it is not merged into itself and not counted. }
 function MergeFiles(CONST Folder, FileType, OutputFile, Separator: string; DigSubdirectories: Boolean= FALSE; SeparatorFirst: Boolean= TRUE): Integer;       { Merge all files in the specified folder. FileType can be something like '*.*' or '*.exe;*.bin'. Returns the number of files merged }    { Separator is a text (ex CRLF) that will be added AFTER each Segment file }
 VAR TSL: TStringList;
     CurFile: String;
     OutputStream: TFileStream;
+    i: Integer;
 begin
  TSL:= ListFilesOf(Folder, FileType, TRUE, DigSubdirectories);
  TRY
+   for i:= TSL.Count-1 downto 0 do
+     if SameFileName(ExpandFileName(TSL[i]), ExpandFileName(OutputFile))
+     then TSL.Delete(i);
    Result:= TSL.Count;
 
    { The masterfile must exist otherwise 'AppendTo' will fail.
@@ -2580,24 +2673,44 @@ begin
 end;
 
 
-{ Path as the disk names it: every junction, symbolic link, subst letter, mapped network drive and 8.3 short name
-  on the way to it resolved (C:\Documents and Settings\Name -> \\?\C:\Users\Name). Without it, such a second name
-  of a protected folder passes every test, which compare names only.
-  Read with GetFinalPathNameByHandle from the deepest folder ABOVE the last element of Path that exists;
-  the rest of Path is added back as written. The last element is never followed: DeleteFolder removes a folder
-  that is itself a link as a link only.
-  Returns '' when no such folder exists or Windows cannot open it.
-  https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew
-  A folder opens only with FILE_FLAG_BACKUP_SEMANTICS; access 0 reads metadata only:
-  https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew }
+{ The name of an existing folder as the disk stores it: every junction, symbolic link and 8.3 short name in it resolved, the last element included. '' when Windows cannot tell it.
+  Folder must be a full path.
+  A folder opens only with FILE_FLAG_BACKUP_SEMANTICS (https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew).
+  Access 0 reads metadata only, so a folder that another program uses is no obstacle.
+  https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew }
 {$WARN SYMBOL_PLATFORM OFF}   { W1002: GetFinalPathNameByHandle and its flags are marked 'platform'; this code is inside IFDEF MSWINDOWS }
-function guardFinalPath(CONST Path: string): string;
+function guardFinalPathOfFolder(CONST Folder: string): string;
 CONST
   Flags = FILE_NAME_NORMALIZED OR VOLUME_NAME_DOS;
 VAR
-  Folder, Parent, Tail: string;
   Handle: THandle;
   Len: DWORD;
+begin
+  Handle:= CreateFile(PChar(ExtendedLengthPath(Folder)), 0, FILE_SHARE_READ OR FILE_SHARE_WRITE OR FILE_SHARE_DELETE, NIL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+  if Handle = INVALID_HANDLE_VALUE then EXIT('');
+  TRY
+    Len:= GetFinalPathNameByHandle(Handle, NIL, 0, Flags);   { the size needed, terminating null included }
+    if Len = 0 then EXIT('');
+    SetLength(Result, Len);
+    Len:= GetFinalPathNameByHandle(Handle, PChar(Result), Len, Flags);   { the length copied, null not included }
+    if (Len = 0) OR (Len >= DWORD(Length(Result))) then EXIT('');
+    SetLength(Result, Len);
+  FINALLY
+    CloseHandle(Handle);
+  END;
+end;
+{$WARN SYMBOL_PLATFORM ON}
+
+
+{ Path as the disk names it: every junction, symbolic link, subst letter, mapped network drive and 8.3 short name
+  on the way to it resolved (C:\Documents and Settings\Name -> \\?\C:\Users\Name). Without it, such a second name
+  of a protected folder passes every test, which compare names only.
+  Read with guardFinalPathOfFolder from the deepest folder ABOVE the last element of Path that exists;
+  the rest of Path is added back as written. The last element is never followed: DeleteFolder removes a folder
+  that is itself a link as a link only.
+  Returns '' when no such folder exists or Windows cannot open it. }
+function guardFinalPath(CONST Path: string): string;
+VAR Folder, Parent, Tail: string;
 begin
   Folder:= ExtractFileDir(Path);
   Tail  := PathDelim + ExtractFileName(Path);
@@ -2613,21 +2726,10 @@ begin
     Folder:= Parent;
    end;
 
-  Handle:= CreateFile(PChar(ExtendedLengthPath(Folder)), 0, FILE_SHARE_READ OR FILE_SHARE_WRITE OR FILE_SHARE_DELETE, NIL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
-  if Handle = INVALID_HANDLE_VALUE then EXIT('');
-  TRY
-    Len:= GetFinalPathNameByHandle(Handle, NIL, 0, Flags);   { the size needed, terminating null included }
-    if Len = 0 then EXIT('');
-    SetLength(Result, Len);
-    Len:= GetFinalPathNameByHandle(Handle, PChar(Result), Len, Flags);   { the length copied, null not included }
-    if (Len = 0) OR (Len >= DWORD(Length(Result))) then EXIT('');
-    SetLength(Result, Len);
-  FINALLY
-    CloseHandle(Handle);
-  END;
-  Result:= ExcludeTrailingPathDelimiter(Result) + Tail;
+  Result:= guardFinalPathOfFolder(Folder);
+  if Result <> ''
+  then Result:= ExcludeTrailingPathDelimiter(Result) + Tail;
 end;
-{$WARN SYMBOL_PLATFORM ON}
 
 
 { Path in the one shape the tests compare: no \\?\ or \\.\ prefix, an administrative share (\\host\c$\Windows)
@@ -2931,6 +3033,190 @@ begin
        AND guardSameOrInside(guardComparable(DiskTarget, FALSE), guardComparable(DiskSource, TRUE));
   {$ELSE}
   Result:= (Target = Source) OR StartsStr(Source + PathDelim, Target);
+  {$ENDIF}
+end;
+
+
+{$IFDEF MSWINDOWS}
+{ TRUE when the copy of a file would overwrite a file of the source: the destination already holds, under the name of a source file,
+  a hard link or a symbolic link to a file of the source. CopyFile writes through both, so that source file loses its content
+  before it is copied, and MoveFolder then deletes the source.
+  TRUE also for a symbolic link in the destination that cannot be opened: CopyFile would create its target, which can lie in the source.
+  Raises, with its own message, when two names in the destination are one file or one folder (a hard link, a symbolic link, a junction):
+  one source file would overwrite the other. Two source files with the same content are no loss.
+  A file or folder is recognised by its volume serial number and file index, which are the same for all its names:
+  https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information
+  Nothing is refused before a link was found, because the index is not guaranteed to be unique on every file system (ReFS).
+  SourceX: the source in the \\?\ form, with a trailing backslash. SubFolders: all its subfolders, in the same form. }
+{$WARN SYMBOL_PLATFORM OFF}   { W1002: TSearchRec.FindData is marked 'platform'; this code is inside IFDEF MSWINDOWS }
+function moveOverwritesSourceFile(CONST SourceX, Target: string; CONST SubFolders: TStringDynArray): Boolean;
+VAR
+  Sources: TDictionary<string, string>;   { readKey of a file or folder in the destination -> the source file or folder that would be copied there }
+  HasLink: Boolean;
+
+  { Key: the same text for every name of one file or folder. Access 0 reads metadata only, so a file that another program has open is no obstacle. A link is followed }
+  function readKey(CONST FileName: string; OUT Key: string; OUT LinkCount: DWORD): Boolean;
+  VAR
+    Handle: THandle;
+    Info: TByHandleFileInformation;
+  begin
+    Handle:= CreateFile(PChar(FileName), 0, FILE_SHARE_READ OR FILE_SHARE_WRITE OR FILE_SHARE_DELETE, NIL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+    if Handle = INVALID_HANDLE_VALUE then EXIT(FALSE);
+    Result:= GetFileInformationByHandle(Handle, Info);
+    CloseHandle(Handle);
+    if NOT Result then EXIT;
+    Key:= IntToHex(Info.dwVolumeSerialNumber, 8) + IntToHex(Info.nFileIndexHigh, 8) + IntToHex(Info.nFileIndexLow, 8);
+    LinkCount:= Info.nNumberOfLinks;
+  end;
+
+  { FALSE for two folders, and for a source file that cannot be read: the move is then refused and nothing is lost }
+  function sameContent(CONST FileA, FileB: string): Boolean;
+  begin
+    TRY
+      Result:= CompareFiles(FileA, FileB);
+    EXCEPT
+      on EStreamError do Result:= FALSE;
+    END;
+  end;
+
+  { FALSE when Dest cannot be opened }
+  function addName(CONST Source, Dest: string; IsLink: Boolean): Boolean;
+  VAR
+    Key, First: string;
+    LinkCount: DWORD;
+  begin
+    Result:= readKey(Dest, Key, LinkCount);
+    if NOT Result then EXIT;
+    if IsLink OR (LinkCount > 1)
+    then HasLink:= TRUE;
+
+    if NOT Sources.TryGetValue(Key, First)
+    then Sources.Add(Key, Source)
+    else
+      if HasLink AND NOT sameContent(First, Source)
+      then RAISE Exception.Create('The folder was not moved: in the destination '+ Target+ ' the names of these two are one file or one folder (a hard link, a symbolic link or a junction), so one would overwrite the other:'
+                  + CRLFw+ First+ CRLFw+ Source+ CRLFw+ 'Nothing was copied, nothing was deleted.');
+  end;
+
+  { Adds DestFolder, and its files that have the name of a file in SourceFolder. FALSE when a symbolic link to a file cannot be opened }
+  function addFolder(CONST SourceFolder, DestFolder: string): Boolean;
+  VAR
+    SearchRec: TSearchRec;
+    IsSymLink: Boolean;
+  begin
+    Result:= TRUE;
+    if NOT System.SysUtils.DirectoryExists(DestFolder, FALSE) then EXIT;
+    addName(SourceFolder, DestFolder, isLinkFolder(ExcludeTrailingPathDelimiter(DestFolder)));
+    if FindFirst(DestFolder + '*', faAnyFile, SearchRec) <> 0 then EXIT;
+    TRY
+      REPEAT
+        if (SearchRec.Attr AND faDirectory) <> 0 then Continue;
+        if GetFileAttributes(PChar(SourceFolder + SearchRec.Name)) = INVALID_FILE_ATTRIBUTES then Continue;   { nothing is copied over it }
+        IsSymLink:= ((Cardinal(SearchRec.Attr) AND FILE_ATTRIBUTE_REPARSE_POINT) <> 0)
+                AND IsReparseTagNameSurrogate(SearchRec.FindData.dwReserved0);
+        if NOT addName(SourceFolder + SearchRec.Name, DestFolder + SearchRec.Name, IsSymLink)
+        AND IsSymLink
+        then EXIT(FALSE);
+      UNTIL FindNext(SearchRec) <> 0;
+    FINALLY
+      System.SysUtils.FindClose(SearchRec);
+    END;
+  end;
+
+  function holdsLinkedFile(CONST SourceFolder: string): Boolean;
+  VAR
+    SearchRec: TSearchRec;
+    Key: string;
+    LinkCount: DWORD;
+  begin
+    Result:= FALSE;
+    if FindFirst(SourceFolder + '*', faAnyFile, SearchRec) <> 0 then EXIT;
+    TRY
+      REPEAT
+        if ((SearchRec.Attr AND faDirectory) = 0)
+        AND readKey(SourceFolder + SearchRec.Name, Key, LinkCount)
+        AND Sources.ContainsKey(Key)
+        then EXIT(TRUE);
+      UNTIL FindNext(SearchRec) <> 0;
+    FINALLY
+      System.SysUtils.FindClose(SearchRec);
+    END;
+  end;
+
+VAR TargetX, SubFolder: string;
+begin
+  HasLink:= FALSE;
+  TargetX:= IncludeTrailingPathDelimiter(addExtendedPrefix(Target));
+  Sources:= TDictionary<string, string>.Create;
+  TRY
+    if NOT addFolder(SourceX, TargetX) then EXIT(TRUE);
+    for SubFolder in SubFolders do
+      if NOT addFolder(SubFolder + PathDelim, TargetX + System.Copy(SubFolder, Length(SourceX) + 1, MaxInt) + PathDelim)
+      then EXIT(TRUE);
+    if NOT HasLink then EXIT(FALSE);
+
+    if holdsLinkedFile(SourceX) then EXIT(TRUE);
+    for SubFolder in SubFolders do
+      if holdsLinkedFile(SubFolder + PathDelim) then EXIT(TRUE);
+  FINALLY
+    FreeAndNil(Sources);
+  END;
+  Result:= FALSE;
+end;
+{$WARN SYMBOL_PLATFORM ON}
+{$ENDIF}
+
+
+{ TRUE when a part of FromFolder would be copied into FromFolder itself, although ToFolder lies outside it. Three ways:
+  - ToFolder holds FromFolder. Move D:\Photos\Photos to D:\Photos: the subfolder D:\Photos\Photos\Photos is copied to D:\Photos\Photos,
+    which is the source, and MoveFolder then deletes the source with that copy in it.
+    It happens only when FromFolder holds a subfolder with the path that FromFolder itself has below ToFolder ('Photos' above).
+  - ToFolder already holds a junction or a symbolic link into FromFolder, under the name of a subfolder of FromFolder.
+  - ToFolder already holds a link to a FILE of FromFolder, under the name of a file of FromFolder (Windows only, see moveOverwritesSourceFile).
+  Folders are compared by name and, on Windows, as the disk names the folders, as in moveTargetInsideSource. }
+function moveCopiesIntoSource(CONST FromFolder, ToFolder: string): Boolean;
+VAR Source, Target {$IFDEF MSWINDOWS}, SourceX, DiskSource, SubFolder, Dest {$ENDIF}: string;
+    {$IFDEF MSWINDOWS} SubFolders: TStringDynArray; {$ENDIF}
+
+  function landsInSource(CONST SourceName, TargetName: string): Boolean;
+  begin
+    if Length(SourceName) <= Length(TargetName) then EXIT(FALSE);
+    {$IFDEF MSWINDOWS}
+    if NOT guardSameOrInside(SourceName, TargetName) then EXIT(FALSE);
+    {$ELSE}
+    if NOT StartsStr(TargetName + PathDelim, SourceName) then EXIT(FALSE);
+    {$ENDIF}
+    Result:= System.SysUtils.DirectoryExists(ExtendedLengthPath(Source + PathDelim + System.Copy(SourceName, Length(TargetName) + 2, MaxInt)), FALSE);
+  end;
+
+begin
+  Source:= ExcludeTrailingPathDelimiter(ExpandFileName(FromFolder));
+  Target:= ExcludeTrailingPathDelimiter(ExpandFileName(ToFolder));
+  {$IFDEF MSWINDOWS}
+  { # By name }
+  if landsInSource(guardComparable(Source, TRUE), guardComparable(Target, TRUE)) then EXIT(TRUE);
+
+  { # As the disk names them. Only a destination subfolder that exists already can lead into Source.
+      The extra element '*' makes guardFinalPath follow Dest to its end.
+      FollowLink FALSE for the destination: with TRUE, a junction whose target another program has open for writing counts as missing }
+  Result:= FALSE;
+  if NOT System.SysUtils.DirectoryExists(ExtendedLengthPath(Source))      { TDirectory.GetDirectories raises on a missing folder; CopyFolder reports that one }
+  OR NOT System.SysUtils.DirectoryExists(ExtendedLengthPath(Target), FALSE) then EXIT;
+  DiskSource:= guardFinalPath(Source);
+  if DiskSource = '' then EXIT;
+  DiskSource:= guardComparable(DiskSource, TRUE);
+  SourceX:= IncludeTrailingPathDelimiter(addExtendedPrefix(Source));      { The \\?\ form: see ListFilesOf }
+  SubFolders:= TDirectory.GetDirectories(SourceX, TSearchOption.soAllDirectories, NIL);
+  for SubFolder in SubFolders do
+   begin
+    Dest:= Target + PathDelim + System.Copy(SubFolder, Length(SourceX) + 1, MaxInt);
+    if System.SysUtils.DirectoryExists(ExtendedLengthPath(Dest), FALSE)
+    AND guardSameOrInside(guardComparable(guardFinalPath(Dest + PathDelim + '*'), FALSE), DiskSource)
+    then EXIT(TRUE);
+   end;
+  Result:= moveOverwritesSourceFile(SourceX, Target, SubFolders);
+  {$ELSE}
+  Result:= landsInSource(Source, Target);
   {$ENDIF}
 end;
 
@@ -3402,6 +3688,86 @@ function RecycleItemSilent(CONST ItemName: string; CONST DeleteToRecycle: Boolea
 begin
   Result:= RecycleItemShell(ItemName, 0, DeleteToRecycle, FALSE, TRUE);
 end;
+
+
+
+{--------------------------------------------------------------------------------------------------
+   REPLACE A FOLDER
+   Windows only: the check for junctions (guardFinalPathOfFolder) has no body for another platform yet, and without it the delete could take files of the source.
+--------------------------------------------------------------------------------------------------}
+
+{ Why ReplaceFolder refuses the two folders, or '' when it accepts them. Changes nothing on disk.
+  The folders are compared by name, and again as the disk names them. Two cases that only the second comparison finds, and where the delete of the old folder would take files of the source:
+    - the source is a junction to the 8.3 short name of the destination: a renamed folder keeps its short name, so the junction still leads to it;
+    - the source is a junction to a folder that holds the destination. }
+function ReplaceFolderRefusal(CONST FromFolder, ToFolder: string): string;
+VAR DiskFrom, DiskTo: string;
+begin
+  if NOT DirectoryExists(FromFolder)
+  then EXIT('The source folder does not exist: '+ FromFolder);
+
+  if IsSubfolder(ExpandFileName(FromFolder), ExpandFileName(ToFolder))
+  then EXIT('One folder is the other one, or lies inside it: '+ FromFolder+ ' and '+ ToFolder);
+
+  if NOT SameText(ExtractFileDrive(ExpandFileName(FromFolder)), ExtractFileDrive(ExpandFileName(ToFolder)))
+  then EXIT('The two folders are on different drives: '+ FromFolder+ ' and '+ ToFolder);     { MoveFile cannot move a folder to another volume }
+
+  DiskFrom:= guardFinalPathOfFolder(ExpandFileName(FromFolder));
+  DiskTo  := guardFinalPathOfFolder(ExpandFileName(ToFolder));
+  if (DiskFrom = '') OR (DiskTo = '')
+  then EXIT('Windows cannot open one of the two folders: '+ FromFolder+ ' and '+ ToFolder);
+  if IsSubfolder(DiskFrom, DiskTo)
+  then EXIT('One folder is the other one, or lies inside it, under another name: '+ FromFolder+ ' ('+ DiskFrom+ ') and '+ ToFolder+ ' ('+ DiskTo+ ')');
+
+  Result:= FolderDeleteRefusal(ToFolder);
+  if Result <> ''
+  then Result:= 'The destination folder cannot be deleted ('+ Result+ '): '+ ToFolder;
+end;
+
+
+{ FromFolder takes the place of ToFolder, which must exist. The old content of ToFolder is deleted for good.
+  Nothing is deleted before the move succeeded: ToFolder gets another name, FromFolder gets the name of ToFolder, and only then the old folder is deleted.
+  When a step fails, ToFolder gets its name back and an exception is raised.
+  Both renames are one MoveFile call for the whole folder, so there is no half-moved folder. Windows refuses the call for another drive, and when a program holds a file of the folder open. }
+procedure ReplaceFolder(CONST FromFolder, ToFolder: string);
+VAR
+  Source, Dest, OldDest, Msg: string;
+  LastErr: DWORD;
+  Moved: Boolean;
+begin
+  Msg:= ReplaceFolderRefusal(FromFolder, ToFolder);
+  if Msg <> ''
+  then raise Exception.Create('ReplaceFolder: '+ Msg);
+
+  Source := ExcludeTrailingPathDelimiter(ExpandFileName(FromFolder));
+  Dest   := ExcludeTrailingPathDelimiter(ExpandFileName(ToFolder));
+  OldDest:= ExtendedLengthPath(Dest+ ' - old '+ TPath.GetGUIDFileName);     { The longer name can pass MAX_PATH }
+
+  if NOT RenameFile(Dest, OldDest) then
+    begin
+      LastErr:= GetLastError;
+      raise Exception.Create('ReplaceFolder: cannot rename the destination folder '+ Dest+ CRLFw+ SysErrorMessage(LastErr)+ CRLFw+ 'Nothing was moved, nothing was deleted.');
+    end;
+
+  { A junction whose target is gone can still be renamed to Dest, so the rename alone does not prove that the files of the source are there. DirectoryExists follows the junction }
+  Moved:= FALSE;
+  LastErr:= ERROR_PATH_NOT_FOUND;
+  if DirectoryExists(Source) then
+    begin
+      Moved:= RenameFile(Source, Dest);
+      LastErr:= GetLastError;
+    end;
+
+  if NOT Moved then
+    begin
+      Msg:= 'ReplaceFolder: cannot move '+ Source+ ' to '+ Dest+ CRLFw+ SysErrorMessage(LastErr)+ CRLFw;
+      if RenameFile(OldDest, Dest)
+      then raise Exception.Create(Msg+ 'Nothing was moved, nothing was deleted.')
+      else raise Exception.Create(Msg+ 'Nothing was deleted. The destination folder has this name now: '+ OldDest);
+    end;
+
+  DeleteFolder(OldDest);
+end;
 {$ENDIF}
 
 
@@ -3551,7 +3917,8 @@ VAR
 
      for var sExcluded in ExcludeFolders do
        if SameFolder(sExcluded, CheckFor)
-       or IsSubfolder(sExcluded, CheckFor)
+       or ((Length(CheckFor) > Length(sExcluded))    { IsSubfolder ignores the order of its parameters: without this test, every PARENT of an excluded folder is excluded too }
+           and IsSubfolder(sExcluded, CheckFor))
        then Exit(True);
      Result:= False;
    end;
@@ -3585,8 +3952,11 @@ begin
        begin
          Sub:= Root+ Copy(s, Length(RootX)+ 1, MaxInt);
          if NOT IsExcluded(Sub)
-         AND LightCore.IO.DirectoryExists(s)  { This solves the problem caused by broken 'Symbolic Link' folders }
-         then ListFiles(Sub, s);
+         { This solves the problem caused by broken 'Symbolic Link' folders.
+           The RTL routine: DirectoryExists of this unit answers FALSE for a folder whose name ends in a space (made by Linux or by a NAS).
+           Its files would be skipped in silence, and MoveFolder would then delete them without a copy. }
+         AND System.SysUtils.DirectoryExists(s)
+         then ListFiles(Sub+ PathDelim, s+ PathDelim);   { With the delimiter at the end, GetFullPathName (TDirectory.GetFiles calls it) keeps a space at the end of the name }
        end;
     end;
 
