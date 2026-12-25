@@ -23,7 +23,9 @@ object frmRichLog: TfrmRichLog
     Height = 512
     Align = alClient
     BevelOuter = bvNone
+    DoubleBuffered = False
     ParentColor = True
+    ParentDoubleBuffered = False
     TabOrder = 0
     object Log: TRichLog
       AlignWithMargins = True

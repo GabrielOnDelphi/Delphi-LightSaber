@@ -40,7 +40,7 @@ object frmReminder: TfrmReminder
     end
     object chkMakeNoise: TLightCheckBox
       Left = 268
-      Top = 149
+      Top = 173
       Width = 83
       Height = 15
       Hint = 'Beep when the time is up'
@@ -62,9 +62,9 @@ object frmReminder: TfrmReminder
         343
         106)
       object btnRun: TButton
-        Left = 255
+        Left = 219
         Top = 79
-        Width = 72
+        Width = 108
         Height = 22
         Hint = 'Start the specified application now'
         Anchors = [akRight, akBottom]
@@ -77,7 +77,7 @@ object frmReminder: TfrmReminder
         Left = 11
         Top = 22
         Width = 320
-        Height = 39
+        Height = 49
         Path = 'c:\My music\Wake me up.mp3'
         InputType = itFile
         ShowCreateBtn = False
@@ -87,27 +87,27 @@ object frmReminder: TfrmReminder
       end
     end
     object grpTimer: TCubicGroupBox
-      Left = 77
+      Left = 16
       Top = 29
-      Width = 253
+      Width = 383
       Height = 90
       Anchors = [akTop]
       Caption = 'Timer'
       TabOrder = 5
       BoldCaption = False
       DesignSize = (
-        253
+        383
         90)
       object lblInterval: TLabel
-        Left = 43
+        Left = 40
         Top = 29
-        Width = 182
+        Width = 115
         Height = 15
-        Caption = 'Reminder in                         minutes'
+        Caption = 'Reminder in minutes:'
         Transparent = True
       end
       object btnStart: TButton
-        Left = 58
+        Left = 122
         Top = 62
         Width = 46
         Height = 24
@@ -117,7 +117,7 @@ object frmReminder: TfrmReminder
         OnClick = btnStartClick
       end
       object btnStop: TButton
-        Left = 104
+        Left = 168
         Top = 62
         Width = 47
         Height = 24
@@ -127,7 +127,7 @@ object frmReminder: TfrmReminder
         OnClick = btnStopClick
       end
       object btnReset: TButton
-        Left = 151
+        Left = 215
         Top = 62
         Width = 46
         Height = 24
@@ -138,12 +138,12 @@ object frmReminder: TfrmReminder
         OnClick = btnResetClick
       end
       object spnTime: TCubicSpinEdit
-        Left = 116
+        Left = 163
         Top = 26
         Width = 53
         Height = 24
         Hint = 
-          'Time interval (in seconds) to start the specified application. I' +
+          'Time interval (in minutes) to start the specified application. I' +
           'f this box is green, then the timer is running, if it is dark, t' +
           'hen the timer is stopped.'
         MaxValue = 60000

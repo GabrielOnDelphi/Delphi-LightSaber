@@ -1,7 +1,7 @@
 UNIT FormSettingsBase;
 
 {=============================================================================================================
-   2026.12.13
+   2026.12.20
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    ANCESTOR FORM for the Settings form of an application (visual form inheritance).
@@ -99,10 +99,12 @@ TYPE
     procedure btnFontClick            (Sender: TObject);
     procedure btnSkinsClick           (Sender: TObject);
     procedure FontDialogApply         (Sender: TObject; Wnd: HWND);
-    procedure FontDialogClose         (Sender: TObject);
+    procedure FormAfterMonitorDpiChanged(Sender: TObject; OldDPI, NewDPI: Integer);
     procedure FormClose               (Sender: TObject; var Action: TCloseAction);
     procedure spnHideHintChange       (Sender: TObject);
     procedure spnOpacity2Change       (Sender: TObject);
+  private
+    procedure keepOpacity;
   protected
     procedure GuiFromObject; virtual;   // Fills the controls. A descendant overrides it, calls inherited, then fills its own controls.
     procedure ObjectFromGUI; virtual;   // Saves the controls. A descendant overrides it, calls inherited, then saves its own controls.
@@ -120,6 +122,19 @@ IMPLEMENTATION {$R *.dfm}
 
 USES
    LightCore.INIFile, LightCore.Debugger, LightVcl.Common.Debugger, LightVcl.Common.Translate, LightVcl.Common.Dialogs, FormSkinsDisk, LightCore.Win.Shell;
+
+
+{ The box shows a percent; AppData.Opacity and the INI file hold 50..255. 20 % = 51, the lowest whole percent that is not below 50. }
+function opacityToPercent(Opacity: Integer): Integer;
+begin
+  Result:= Round(Opacity * 100 / 255);
+end;
+
+
+function percentToOpacity(Percent: Integer): Integer;
+begin
+  Result:= Round(Percent * 255 / 100);
+end;
 
 
 
@@ -165,6 +180,17 @@ end;
 
 
 
+{ The window moved to a monitor with another Windows scale.
+  To a smaller one, a spin edit stays too high: TSpinEdit.WMSize (Vcl.Samples.Spin.pas) raises it to the height of its font, and at that moment the font still has the old size.
+  With Height = 0 the same WMSize gives it the height of its font now. Without a window there is no WMSize, and its height is already right. }
+procedure TfrmSettingsBase.FormAfterMonitorDpiChanged(Sender: TObject; OldDPI, NewDPI: Integer);
+begin
+ if spnHideHint.HandleAllocated
+ then spnHideHint.Height:= 0;
+ spnOpacity.Height:= spnHideHint.Height;        { A panel with a spin edit of the same font. Not 0: its two labels would stay 0 pixels high }
+end;
+
+
 {--------------------------------------------------------------------------------------------------
  CLOSE
 --------------------------------------------------------------------------------------------------}
@@ -183,7 +209,7 @@ end;
 procedure TfrmSettingsBase.GuiFromObject;
 begin
  Path            .Path    := AppData.UserPath;
- spnOpacity      .Value   := AppData.Opacity;
+ spnOpacity      .Value   := opacityToPercent(AppData.Opacity);
  chkAutoStartUp  .Checked := AppData.autoStartUp;
  chkStartMinim   .Checked := AppData.StartMinim;
  chkTrayIcon     .Checked := AppData.Minimize2Tray;
@@ -198,7 +224,7 @@ end;
 procedure TfrmSettingsBase.ObjectFromGUI;
 begin
  AppData.UserPath      := Path.Path;
- AppData.Opacity       := spnOpacity    .Value;
+ keepOpacity;
  AppData.StartMinim    := chkStartMinim .Checked;
  AppData.Minimize2Tray := chkTrayIcon   .Checked;
  AppData.HideHint      := spnHideHint   .Value;
@@ -242,7 +268,15 @@ end;
 
 procedure TfrmSettingsBase.spnOpacity2Change(Sender: TObject);
 begin
-  AppData.Opacity:= spnOpacity.Value;   // The setter applies it to all open forms
+  keepOpacity;
+end;
+
+
+{ A percent that still stands for the stored value writes nothing: 253 shows as 99 %, and 99 % would store 252 }
+procedure TfrmSettingsBase.keepOpacity;
+begin
+  if spnOpacity.Value <> opacityToPercent(AppData.Opacity)
+  then AppData.Opacity:= percentToOpacity(spnOpacity.Value);   // The setter applies it to all open forms
 end;
 
 
@@ -253,20 +287,16 @@ end;
 --------------------------------------------------------------------------------------------------}
 procedure TfrmSettingsBase.FontDialogApply(Sender: TObject; Wnd: HWND);
 begin
-  FontDialogClose(Sender);
-end;
-
-
-procedure TfrmSettingsBase.FontDialogClose(Sender: TObject);
-begin
   AppData.Font:= FontDialog.Font; // Apply this font to all existing forms.
 end;
 
 
+{ The button OK. Not in FontDialog.OnClose: TFontDialog.Execute stores the chosen font only after OnClose (Vcl.Dialogs.pas). }
 procedure TfrmSettingsBase.btnFontClick(Sender: TObject);
 begin
   FontDialog.Font:= AppData.Font;
-  FontDialog.Execute(Self.Handle);
+  if FontDialog.Execute(Self.Handle)
+  then AppData.Font:= FontDialog.Font;
 end;
 
 

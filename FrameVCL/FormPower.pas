@@ -61,6 +61,7 @@ TYPE
     procedure Initialize(aSettings: TPowerSettings);
   public
     procedure GuiFromObject;
+    class function BatteryCaption(Percent: Integer): string; static;
     class function CreateParented(Parent: TWinControl; PowerSettings: TPowerSettings): TfrmPower; static;
   end;
 
@@ -103,14 +104,9 @@ begin
   Assert(aSettings <> NIL, 'TfrmPower.Initialize: aSettings cannot be nil');
 
   Settings:= aSettings;
-  FLastPowerType:= pwUnknown;  // Initialize power type tracking
+  FLastPowerType:= LightVcl.Common.PowerUtils.PowerStatus;  // Start from the real power type, so the first timer tick does not announce a change
 
-  Initializing:= TRUE;
-  try
-    GuiFromObject;
-  finally
-    Initializing:= FALSE;
-  end;
+  GuiFromObject;
 
   { Wire settings controls to sync record on change }
   chkBatteries.OnClick:= SettingChanged;
@@ -150,12 +146,18 @@ end;
    GUI <-> OBJECT TRANSFER
 --------------------------------------------------------------------------------------------------}
 
+{ Each assignment fires the change event of its control. Without the guard, the first event would copy the OLD values of the other controls into Settings, before they are read here. }
 procedure TfrmPower.GuiFromObject;
 begin
   Assert(Settings <> NIL);
-  chkBatteries.Checked := Settings.CheckBatteries;
-  chkOutOfJuice.Checked:= Settings.NotifyPowerChange;
-  spnMaxCPU.Value      := Settings.HighCpuThreshold;
+  Initializing:= TRUE;
+  try
+    chkBatteries.Checked := Settings.CheckBatteries;
+    chkOutOfJuice.Checked:= Settings.NotifyPowerChange;
+    spnMaxCPU.Value      := Settings.HighCpuThreshold;
+  finally
+    Initializing:= FALSE;
+  end;
 end;
 
 
@@ -193,10 +195,17 @@ begin
       ShowCpuUtilization;
       lblPwrType.Caption:= LightVcl.Common.PowerUtils.PowerStatusString;
 
-      if LightVcl.Common.PowerUtils.BatteryLeft <= 100
-      then lblBatProc.Caption:= ' Battery left: ' + IntToStr(BatteryLeft) + '%'
-      else lblBatProc.Caption:= 'No battery detected.';
+      lblBatProc.Caption:= BatteryCaption(LightVcl.Common.PowerUtils.BatteryLeft);
     end;
+end;
+
+
+{ Percent is the result of BatteryLeft: 0..100, or -1 when Windows does not know it, as on a PC without a battery }
+class function TfrmPower.BatteryCaption(Percent: Integer): string;
+begin
+  if (Percent >= 0) AND (Percent <= 100)
+  then Result:= ' Battery left: ' + IntToStr(Percent) + '%'
+  else Result:= 'No battery detected.';
 end;
 
 
@@ -227,11 +236,11 @@ procedure TfrmPower.CheckSupplyTypeChanged;
 var CurrentPower: TPowerType;
 begin
   Assert(Settings <> NIL);
-  if NOT Settings.NotifyPowerChange then EXIT;
 
   CurrentPower:= LightVcl.Common.PowerUtils.PowerStatus;
 
-  if CurrentPower <> FLastPowerType then
+  if Settings.NotifyPowerChange
+  AND (CurrentPower <> FLastPowerType) then
     case CurrentPower of
       pwTypeBat:
         begin
@@ -246,7 +255,7 @@ begin
         PaintPowerTypeOnDesktop('Power supply status unavailable!');
     end;
 
-  FLastPowerType:= CurrentPower;
+  FLastPowerType:= CurrentPower;    // Also while the announcement is off. Else, switching it on would announce an old change
 end;
 
 

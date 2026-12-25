@@ -266,6 +266,12 @@ begin
     EXIT;
   end;
 
+  if NOT lblTop.Transparent then      { The folder was missing the last time: take the red message away }
+  begin
+    lblTop.Caption:= 'Click a skin. Close this window to apply it.';
+    lblTop.Transparent:= TRUE;
+  end;
+
   { Display all *.vsf files }
   for FullFileName in TDirectory.GetFiles(GetstyleDir, '*.vsf') do
   begin

@@ -141,14 +141,13 @@ object frmProxyList: TfrmProxyList
     Visible = False
     object mmoProxyList: TMemo
       Left = 2
-      Top = -11
+      Top = 15
       Width = 390
-      Height = 431
+      Height = 405
       Hint = 
         'The format accepted by this proxy list is:'#13#10' xxx.xxx.xxx.xxx:yy'#13 +
         #10#13#10'Example'#13#10' 66.122.234.1:80'
-      Align = alBottom
-      Anchors = [akLeft, akTop, akRight, akBottom]
+      Align = alClient
       DoubleBuffered = True
       Font.Charset = EASTEUROPE_CHARSET
       Font.Color = clWindowText

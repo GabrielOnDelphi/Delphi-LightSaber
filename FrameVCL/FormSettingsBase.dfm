@@ -20,6 +20,7 @@ object frmSettingsBase: TfrmSettingsBase
   ScreenSnap = True
   ShowHint = True
   SnapBuffer = 5
+  OnAfterMonitorDpiChanged = FormAfterMonitorDpiChanged
   OnClose = FormClose
   TextHeight = 17
   object pgCtrl: TPageControl
@@ -117,9 +118,9 @@ object frmSettingsBase: TfrmSettingsBase
         TabOrder = 1
       end
       object btnCrash: TButton
-        Left = 486
+        Left = 462
         Top = 3
-        Width = 101
+        Width = 125
         Height = 25
         Hint = 
           'Raises an access violation on purpose, to test the crash reporti' +
@@ -191,11 +192,11 @@ object frmSettingsBase: TfrmSettingsBase
           AutoSize = True
         end
         object spnHideHint: TSpinEdit
-          Left = 167
+          Left = 195
           Top = 170
           Width = 77
           Height = 27
-          Hint = 'miliseconds'
+          Hint = 'milliseconds'
           Increment = 100
           MaxValue = 20000
           MinValue = 800
@@ -255,24 +256,23 @@ object frmSettingsBase: TfrmSettingsBase
           Spin.Top = 0
           Spin.Width = 50
           Spin.Height = 28
-          Spin.Hint = 'Window opacity. 255 = fully opaque.'
+          Spin.Hint = 'Window opacity, 20 to 100 %. 100 % = fully opaque.'
           Spin.Margins.Top = 0
           Spin.Margins.Bottom = 0
           Spin.Align = alLeft
-          Spin.MaxValue = 255
-          Spin.MinValue = 50
+          Spin.MaxValue = 100
+          Spin.MinValue = 20
           Spin.TabOrder = 0
-          Spin.Value = 250
+          Spin.Value = 100
           Spin.OnChange = spnOpacity2Change
           Caption1 = 'Window opacity'
           Caption2 = '%'
-          Value = 250
+          Value = 100
         end
       end
     end
   end
   object FontDialog: TFontDialog
-    OnClose = FontDialogClose
     Font.Charset = ANSI_CHARSET
     Font.Color = clWindowText
     Font.Height = -13

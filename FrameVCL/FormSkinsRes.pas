@@ -301,7 +301,9 @@ begin
   if Application.ModalLevel > 0
   then lblTop.Caption:= 'The skin is applied when this window is closed';
 
-  if (CurrentStyleName = DefWinTheme) AND Assigned(FOnDefaultStyle)
+  { The list holds TStyleManager.StyleNames, where the default theme is named SystemStyleName ('Windows'), not DefWinTheme }
+  if ((CurrentStyleName = DefWinTheme) OR (CurrentStyleName = TStyleManager.SystemStyleName))
+  AND Assigned(FOnDefaultStyle)
   then FOnDefaultStyle(Self);
 end;
 

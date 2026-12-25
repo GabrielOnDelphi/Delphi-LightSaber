@@ -35,7 +35,7 @@ INTERFACE
 {$DENYPACKAGEUNIT ON}  // Prevents unit from being placed in a package
 
 USES
-  System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms, LightVcl.Visual.AppDataForm,Vcl.StdCtrls, Vcl.ExtCtrls,
+  Winapi.Windows, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms, LightVcl.Visual.AppDataForm,Vcl.StdCtrls, Vcl.ExtCtrls,
   Vcl.Samples.Spin, LightVcl.Visual.PathEdit, LightVcl.Visual.Timer, LightVcl.Visual.RadioButton, LightVcl.Visual.CheckBox, LightVcl.Visual.GroupBox, LightVcl.Visual.SpinEdit;
   
 CONST
@@ -101,6 +101,8 @@ IMPLEMENTATION {$R *.dfm}
 
 USES
   LightVcl.Common.VclUtils,
+  LightVcl.Common.Translate,
+  LightCore.AppData,
   LightCore.Colors,
   LightCore.Sound,
   LightVcl.Common.PowerUtils,
@@ -118,27 +120,38 @@ USES
 { Initializes the form with default values }
 procedure TfrmReminder.FormCreate(Sender: TObject);
 begin
+  TranslateForm(Self);
+  spnTime.Left:= lblInterval.Left + lblInterval.Width + MulDiv(8, CurrentPPI, 96);  // The width of the label depends on the language
   FTimeLeft:= MaxInt;  // Will be set properly when timer starts
 end;
 
 
-{ Initializes the form with event handlers.
+{ Initializes the form with event handlers, and loads the settings of the last session.
 
   Parameters:
     AOnAdvance - Called every second while timer is running (can be nil)
-    AOnTimeUp  - Called when timer reaches zero (can be nil) }
+    AOnTimeUp  - Called when timer reaches zero (can be nil)
+
+  A form made with TfrmReminder.Create has AutoState = asUndefined, and AppData then neither loads nor saves it. So it is done here.
+  A form made with AppData.CreateForm has its own AutoState and is already loaded.
+  Loading does not start the timer, so a remembered "Shutdown computer" does nothing until the user presses Start. }
 procedure TfrmReminder.Initialize(AOnAdvance, AOnTimeUp: TNotifyEvent);
 begin
   FTimeUp:= AOnTimeUp;
   FAdvance:= AOnAdvance;
+
+  if AutoState = asUndefined then
+    begin
+      AutoState:= asFull;
+      LoadForm;
+    end;
 end;
 
 
-{ Cleanup when form is destroyed }
+{ Cleanup when form is destroyed. TLightForm has already saved the settings }
 procedure TfrmReminder.FormDestroy(Sender: TObject);
 begin
   Timer.Enabled:= FALSE;
-  // Note: SaveForm is called automatically by AppData
 end;
 
 
@@ -181,7 +194,7 @@ end;
 { Called when the timer reaches zero - executes the configured action }
 procedure TfrmReminder.TimesUp;
 begin
-  // Stop timer if configured to run only once or if sleep/shutdown selected
+  // Stop timer if configured to run only once, or if sleep is selected (the PC must not go to sleep again after it wakes up). Shutdown follows chkRunOnce
   if chkRunOnce.Checked OR radSleep.Checked
   then Timer.Enabled:= FALSE;
 
@@ -221,8 +234,11 @@ begin
     begin
       if edtPath.Path <> '' then
         begin
-          if NOT ExecuteFile(edtPath.Path)
-          then BipError;
+          if NOT FileExists(edtPath.Path)    // ExecuteFile raises when the file is missing
+          then MessageError('Reminder time is up!' + sLineBreak + 'File not found: ' + edtPath.Path)
+          else
+            if NOT ExecuteFile(edtPath.Path)
+            then BipError;
         end
       else
         MessageError('Reminder time is up!' + sLineBreak + 'No file to execute!');
@@ -260,6 +276,7 @@ end;
 procedure TfrmReminder.btnStopClick(Sender: TObject);
 begin
   Timer.Enabled:= FALSE;
+  spnTime.Color:= clDkGray;    // AdvanceTimer sets the color only while the timer runs
   UpdateDisplay;
 end;
 
