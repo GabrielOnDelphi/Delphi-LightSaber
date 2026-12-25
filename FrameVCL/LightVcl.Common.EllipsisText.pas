@@ -116,29 +116,30 @@ end;
 
 
 
-{ Takes a long string and truncates it in the middle. Example: '123...789' }
+{ Takes a long string and truncates it in the middle. Example: '123...789'
+  The cut text is at most MaxWidth pixels wide, except when not even '...' fits: then the result is '...' }
 function GetEllipsisText(CONST s: string; Canvas: TCanvas; MaxWidth: Integer): string;
 var
   NewStr, LastStr: string;
   TextSize: TSize;
-  EllipsisSize: Integer;
 begin
-  Result:= '';
   NewStr := '...';
-  EllipsisSize:= Canvas.TextWidth(NewStr);
 
   GetTextExtentPoint32(Canvas.Handle, s, Length(s), TextSize);
   if TextSize.cX > MaxWidth
   then
+   begin
      //Start with the smallest possible truncated-and-ellipsis-modified string, and expand until we have the biggest one that can fit
      for VAR i:= 1 to Length(s) div 2 do
       begin
          LastStr := NewStr;
          NewStr := Copy(s, 1, I) + '...' + Copy(s, Length(s) - I + 1, I);   // Get the first I chars, then the ellipsis, then the last I chars
          GetTextExtentPoint32(Canvas.Handle, NewStr, Length(NewStr), TextSize);
-         if TextSize.cx > (MaxWidth - EllipsisSize)
+         if TextSize.cx > MaxWidth                                          // NewStr already holds the ellipsis
          then Exit(LastStr);
-      end
+      end;
+     Result:= NewStr;   // Only the middle character was left out (odd length), or the text has a single character
+   end
   else
      Result:= s;   //The string will fit in the width of the given rect, don't mess with it
 end;

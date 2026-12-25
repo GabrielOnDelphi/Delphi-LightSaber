@@ -105,6 +105,7 @@ function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND =
 
 { ShellExecute utility functions }
 
+{ The same as OpenURL in LightCore.Internet: opens a http, https, mailto or claude link and refuses any other text, with a warning in AppDataCore's log. }
 procedure ExecuteURL(URL: string);
 procedure ExecuteSendEmail(EmailAddress: string);
 procedure ExecuteExplorer(Path: string);
@@ -115,7 +116,7 @@ procedure ExecuteControlPanel_ScreenRes;
 IMPLEMENTATION
 
 USES
-   LightCore.IO, LightCore.AppData, LightCore.Win.IO;
+   LightCore.IO, LightCore.AppData, LightCore.Internet, LightCore.Win.IO;
 
 
 CONST
@@ -291,7 +292,8 @@ function ExecuteFileAndWait(CONST ExeFile: string; Params: string = '';
   Hide: Boolean = FALSE; WaitTime: Cardinal = INFINITE): Boolean;
 VAR
   ShellInfo: TShellExecuteInfo;
-  WaitRes: DWORD;
+  WaitRes, Remaining: DWORD;
+  StartTime, Elapsed: UInt64;
 CONST
   bWaitAll = FALSE;
 begin
@@ -321,11 +323,21 @@ begin
     It would also ignore WAIT_TIMEOUT, so the WaitTime parameter would never take effect. }
   if ShellInfo.hProcess <> 0 then
     begin
-      { Wait for process while keeping UI responsive }
+      { Wait for process while keeping UI responsive.
+        Each message ends the call to MsgWaitForMultipleObjects, so the next call gets only the time that is left. With the full WaitTime in each call, a program with a running TTimer would never time out. }
+      StartTime:= GetTickCount64;
+      Remaining:= WaitTime;
       REPEAT
-        WaitRes:= MsgWaitForMultipleObjects(1, ShellInfo.hProcess, bWaitAll, WaitTime, QS_ALLINPUT);
+        WaitRes:= MsgWaitForMultipleObjects(1, ShellInfo.hProcess, bWaitAll, Remaining, QS_ALLINPUT);
         if WaitRes = WAIT_OBJECT_0 + 1
         then Application.ProcessMessages;
+
+        if WaitTime <> INFINITE then
+          begin
+            Elapsed:= GetTickCount64 - StartTime;
+            if Elapsed >= WaitTime then Break;
+            Remaining:= WaitTime - DWORD(Elapsed);
+          end;
       UNTIL WaitRes <> WAIT_OBJECT_0 + 1;   { Exit on: process finished (WAIT_OBJECT_0), WAIT_TIMEOUT or WAIT_FAILED }
 
       CloseHandle(ShellInfo.hProcess);
@@ -343,18 +355,12 @@ end;
 {---------------------------------------------------------------------------------------------------------------
    ExecuteURL
 
-   Opens a URL (http://, https://, ...) in the default web browser.
-   The double quote is the one character it encodes; nothing else is touched.
+   Opens a link in the default program for it: the web browser, the mail program or the Claude desktop app.
+   Details, and what is refused: OpenURL and IsAllowedURL in LightCore.Internet.pas.
 ---------------------------------------------------------------------------------------------------------------}
 procedure ExecuteURL(URL: string);
 begin
-  if URL = '' then EXIT;
-
-  { Encode the double-quote character }
-  URL:= StringReplace(URL, '"', '%22', [rfReplaceAll]);
-
-  { Use ShellExecute directly - URLs don't pass the FileExists check in ExecuteFile }
-  ShellExecute(0, 'open', PChar(URL), NIL, NIL, SW_SHOWNORMAL);
+  LightCore.Internet.OpenURL(URL);
 end;
 
 

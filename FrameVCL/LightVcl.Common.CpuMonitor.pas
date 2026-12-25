@@ -183,7 +183,7 @@ end;
 procedure TPowerSettings.Reset;
 begin
   CheckBatteries   := TRUE;
-  NotifyPowerChange:= TRUE;
+  NotifyPowerChange:= FALSE;
   HighCpuThreshold := 80;
   LastCpuUsage     := 0;
 end;
@@ -196,7 +196,7 @@ procedure TPowerSettings.LoadFromIni(IniFile: TIniFileEx);
 begin
   Assert(IniFile <> NIL, 'TPowerSettings.LoadFromIni: IniFile is nil');
   CheckBatteries   := IniFile.Read('PowerSettings.CheckBatteries',    TRUE);
-  NotifyPowerChange:= IniFile.Read('PowerSettings.NotifyPowerChange', TRUE);
+  NotifyPowerChange:= IniFile.Read('PowerSettings.NotifyPowerChange', FALSE);
   HighCpuThreshold := EnsureRange(IniFile.Read('PowerSettings.HighCpuThreshold', 80), 2, 101);
 end;
 

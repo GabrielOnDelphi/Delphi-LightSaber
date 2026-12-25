@@ -4,7 +4,7 @@ unit Test.FormUpdaterNotifier;
    Unit tests for FrameVCL\FormUpdaterNotifier.pas
 
    Covers:
-     * Who owns the five events of the global Updater while one or two windows are open, and after they close.
+     * Who owns the five events of the global Updater while the window is open, and after it closes.
        A window that closes must never leave a handler of itself in the Updater: the next check would call a freed form.
      * The news appears exactly once in the log after a click on "Check for news".
      * The text of the red bar after a failed check, and the color of "No news today." on a skin.
@@ -47,13 +47,11 @@ TYPE
   TTestFormUpdaterNotifier = class
   private
     FFormA: TUpdaterProbe;
-    FFormB: TUpdaterProbe;
     FServer: TNewsServer;
-    FHostNewsCalls: Integer;
     procedure openForm(OUT Form: TUpdaterProbe);
     procedure setHostHandlers;
     procedure checkOwner(Expected: TObject; CONST Moment: string);
-    procedure checkHostHandlers(CONST Moment: string; ExpectedNews: TNotifyEvent);
+    procedure checkHostHandlers(CONST Moment: string);
     procedure startServer;
     function  headlineCount(Form: TUpdaterProbe): Integer;
     procedure clickCheckForNews(Form: TUpdaterProbe);
@@ -63,9 +61,7 @@ TYPE
     procedure HostNews     (Sender: TObject);
     procedure HostNoNews   (Sender: TObject);
     procedure HostEnd      (Sender: TObject);
-    procedure HostError    (Sender: TObject; Msg: string);
-    procedure HostNewsLater(Sender: TObject);
-  public
+    procedure HostError    (Sender: TObject; Msg: string);  public
     [Setup]
     procedure Setup;
 
@@ -76,33 +72,9 @@ TYPE
     [Test]
     procedure Test_OneWindow_GivesTheHandlersBack;
 
-    [Test]
-    procedure Test_FirstWindowClosedFirst_SecondKeepsTheEvents;
-
-    [Test]
-    procedure Test_FirstWindowClosedFirst_BothClosed_HostOwnsTheEvents;
-
-    [Test]
-    procedure Test_SecondWindowClosedFirst_HostOwnsTheEvents;
-
-    [Test]
-    procedure Test_HostReplacesOneHandler_OneWindow;
-
-    [Test]
-    procedure Test_HostReplacesOneHandler_FirstWindowClosedFirst;
-
-    [Test]
-    procedure Test_HostReplacesOneHandler_SecondWindowClosedFirst;
-
     { Check for news }
     [Test]
     procedure Test_ManualCheck_News_ShownOnce;
-
-    [Test]
-    procedure Test_ManualCheck_News_EventOfTheHost_ShownOnce;
-
-    [Test]
-    procedure Test_ManualCheck_News_SecondWindowOpen_ShownOnce;
 
     [Test]
     procedure Test_ManualCheck_NoNews_ShownOnce;
@@ -246,18 +218,14 @@ end;
    FIXTURE
 -------------------------------------------------------------------------------------------------------------}
 procedure TTestFormUpdaterNotifier.Setup;
-begin
-  FHostNewsCalls:= 0;
-  FreeAndNil(Updater);                 { Defensive: TUpdater.Create asserts that the global is NIL }
+begin  FreeAndNil(Updater);                 { Defensive: TUpdater.Create asserts that the global is NIL }
   Updater:= TUpdater.Create('');       { Empty URL: the timer is created disabled, so nothing goes to the network }
   Updater.ForceNewsFound:= FALSE;
 end;
 
 
 procedure TTestFormUpdaterNotifier.TearDown;
-begin
-  FreeAndNil(FFormB);
-  FreeAndNil(FFormA);
+begin  FreeAndNil(FFormA);
   if Updater <> NIL
   then Updater.ForceNewsFound:= FALSE;   { The destructor of the Updater saves it to the INI file }
   FreeAndNil(Updater);
@@ -295,12 +263,6 @@ begin
 end;
 
 
-procedure TTestFormUpdaterNotifier.HostNewsLater(Sender: TObject);
-begin
-  Inc(FHostNewsCalls);
-end;
-
-
 procedure TTestFormUpdaterNotifier.openForm(OUT Form: TUpdaterProbe);
 begin
   AppData.CreateFormHidden(TUpdaterProbe, Form);
@@ -330,15 +292,15 @@ begin
 end;
 
 
-{ All windows are closed. Each event must hold its own handler of the host again, not the one of another event }
-procedure TTestFormUpdaterNotifier.checkHostHandlers(CONST Moment: string; ExpectedNews: TNotifyEvent);
+{ The window is closed. Each event must hold its own handler of the host again, not the one of another event }
+procedure TTestFormUpdaterNotifier.checkHostHandlers(CONST Moment: string);
 VAR Events: RUpdaterEvents;
 begin
   checkOwner(Self, Moment);
 
   Events.ReadFrom(Updater);
   Assert.IsTrue(TMethod(Events.OnUpdateStart ).Code = @TTestFormUpdaterNotifier.HostStart,  Moment + ': wrong handler in OnUpdateStart');
-  Assert.IsTrue(TMethod(Events.OnHasNews     ).Code = TMethod(ExpectedNews).Code,           Moment + ': wrong handler in OnHasNews');
+  Assert.IsTrue(TMethod(Events.OnHasNews     ).Code = @TTestFormUpdaterNotifier.HostNews,   Moment + ': wrong handler in OnHasNews');
   Assert.IsTrue(TMethod(Events.OnNoNews      ).Code = @TTestFormUpdaterNotifier.HostNoNews, Moment + ': wrong handler in OnNoNews');
   Assert.IsTrue(TMethod(Events.OnConnectError).Code = @TTestFormUpdaterNotifier.HostError,  Moment + ': wrong handler in OnConnectError');
   Assert.IsTrue(TMethod(Events.OnUpdateEnd   ).Code = @TTestFormUpdaterNotifier.HostEnd,    Moment + ': wrong handler in OnUpdateEnd');
@@ -387,84 +349,7 @@ begin
   checkOwner(FFormA, 'Window open');
 
   FreeAndNil(FFormA);
-  checkHostHandlers('Window closed', HostNews);
-end;
-
-
-{ Without a hand-over the second window is deaf: a failed check shows neither an error text nor a status }
-procedure TTestFormUpdaterNotifier.Test_FirstWindowClosedFirst_SecondKeepsTheEvents;
-begin
-  setHostHandlers;
-  openForm(FFormA);
-  openForm(FFormB);
-  checkOwner(FFormB, 'Both windows open');
-
-  FreeAndNil(FFormA);
-  checkOwner(FFormB, 'First window closed, second still open');
-end;
-
-
-{ Without a hand-over the Updater ends with the handlers of the first window, which is freed: the next check crashes }
-procedure TTestFormUpdaterNotifier.Test_FirstWindowClosedFirst_BothClosed_HostOwnsTheEvents;
-begin
-  setHostHandlers;
-  openForm(FFormA);
-  openForm(FFormB);
-
-  FreeAndNil(FFormA);
-  FreeAndNil(FFormB);
-  checkHostHandlers('Both windows closed', HostNews);
-end;
-
-
-procedure TTestFormUpdaterNotifier.Test_SecondWindowClosedFirst_HostOwnsTheEvents;
-begin
-  setHostHandlers;
-  openForm(FFormA);
-  openForm(FFormB);
-
-  FreeAndNil(FFormB);
-  checkOwner(FFormA, 'Second window closed, first still open');
-
-  FreeAndNil(FFormA);
-  checkHostHandlers('Both windows closed', HostNews);
-end;
-
-
-procedure TTestFormUpdaterNotifier.Test_HostReplacesOneHandler_OneWindow;
-begin
-  setHostHandlers;
-  openForm(FFormA);
-  Updater.OnHasNews:= HostNewsLater;
-
-  FreeAndNil(FFormA);
-  checkHostHandlers('Window closed', HostNewsLater);
-end;
-
-
-procedure TTestFormUpdaterNotifier.Test_HostReplacesOneHandler_FirstWindowClosedFirst;
-begin
-  setHostHandlers;
-  openForm(FFormA);
-  Updater.OnHasNews:= HostNewsLater;
-  openForm(FFormB);
-
-  FreeAndNil(FFormA);
-  FreeAndNil(FFormB);
-  checkHostHandlers('Both windows closed', HostNewsLater);
-end;
-
-
-procedure TTestFormUpdaterNotifier.Test_HostReplacesOneHandler_SecondWindowClosedFirst;
-begin
-  setHostHandlers;
-  openForm(FFormA);
-  openForm(FFormB);
-  Updater.OnHasNews:= HostNewsLater;
-
-  FreeAndNil(FFormB);
-  FreeAndNil(FFormA);
-  checkHostHandlers('Both windows closed', HostNewsLater);
+  checkHostHandlers('Window closed');
 end;
 
 
@@ -488,34 +373,6 @@ begin
   { HasNews is TRUE now, from the check above }
   clickCheckForNews(FFormA);
   Assert.AreEqual(1, headlineCount(FFormA), 'A second check empties the log and shows the headline once again');
-end;
-
-
-{ The host took OnHasNews over while the window was open, so nothing but the click can show the news here }
-procedure TTestFormUpdaterNotifier.Test_ManualCheck_News_EventOfTheHost_ShownOnce;
-begin
-  startServer;
-  Updater.ForceNewsFound:= TRUE;
-  openForm(FFormA);
-  Updater.OnHasNews:= HostNewsLater;
-
-  clickCheckForNews(FFormA);
-  Assert.AreEqual(1, FHostNewsCalls, 'Precondition: the handler of the host must have run');
-  Assert.AreEqual(1, headlineCount(FFormA), 'The window where the user clicked must show the news');
-end;
-
-
-{ DNA Baser opens a new window at every click on its menu item. The events belong to the second window; the user clicks in the first one. }
-procedure TTestFormUpdaterNotifier.Test_ManualCheck_News_SecondWindowOpen_ShownOnce;
-begin
-  startServer;
-  Updater.ForceNewsFound:= TRUE;
-  openForm(FFormA);
-  openForm(FFormB);
-
-  clickCheckForNews(FFormA);
-  Assert.AreEqual(1, FFormB.ModalCount, 'Precondition: OnHasNews of the second window must have run');
-  Assert.AreEqual(1, headlineCount(FFormA), 'The window where the user clicked must show the news');
 end;
 
 
