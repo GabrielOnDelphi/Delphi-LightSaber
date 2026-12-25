@@ -1,7 +1,7 @@
 UNIT LightVcl.Internet.Browser;
 
 {=============================================================================================================
-   2026.12.24
+   2026.12.25
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Reads ONE web page with a REAL browser (WebView2) and hands back whatever a JavaScript snippet extracts from the live DOM.
@@ -142,6 +142,10 @@ TYPE
 
      property Busy: Boolean read FBusy;
    end;
+
+
+{ S as a JavaScript string literal, quotes included. A selector may hold double quotes (a[href="x"]) and backslashes (.a\:b). }
+function JsString(CONST S: string): string;
 
 
 IMPLEMENTATION
@@ -728,8 +732,7 @@ end;
    JAVASCRIPT
 -------------------------------------------------------------------------------------------------------------}
 
-{ S as a JavaScript string literal, quotes included. A selector may hold double quotes (a[href="x"]) and backslashes (.a\:b). }
-function jsLiteral(CONST S: string): string;
+function JsString(CONST S: string): string;
 VAR Value: TJSONString;
 begin
   Value:= TJSONString.Create(S);
@@ -755,8 +758,8 @@ begin
   then Root:= 'document.body'
   else
     begin
-      Root := '(document.querySelector(' + jsLiteral(ContentSelector) + ') || document.body)';
-      Check:= '  try{ document.querySelector(' + jsLiteral(ContentSelector) + '); } catch(e) { return "' + BadSelectorTag + '" + e.message; }';
+      Root := '(document.querySelector(' + JsString(ContentSelector) + ') || document.body)';
+      Check:= '  try{ document.querySelector(' + JsString(ContentSelector) + '); } catch(e) { return "' + BadSelectorTag + '" + e.message; }';
     end;
 
   { We delete the chrome from the LIVE document instead of from a clone. Two reasons:
@@ -766,7 +769,7 @@ begin
     '(function(){'+
     Check+
     '  try{'+
-    '    var junk = document.querySelectorAll(' + jsLiteral(Strip) + ');'+
+    '    var junk = document.querySelectorAll(' + JsString(Strip) + ');'+
     '    for (var i = junk.length-1; i >= 0; i--){ if (junk[i].parentNode) junk[i].parentNode.removeChild(junk[i]); }'+
     '    var root = ' + Root + ';'+
     '    if (!root) return "";'+
