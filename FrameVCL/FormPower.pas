@@ -72,7 +72,7 @@ IMPLEMENTATION {$R *.dfm}
 USES
   LightCore, LightCore.Time, LightCore.Types, LightCore.INIFile, LightCore.AppData,
   LightVcl.Visual.AppData, LightVcl.Visual.INIFile,
-  LightVcl.Common.SystemTime, LightVcl.Common.Clipboard, LightVcl.Common.Dialogs,
+  LightVcl.Common.SystemTime, LightVcl.Common.Clipboard, LightVcl.Common.Dialogs, LightVcl.Common.Translate,
   LightCore.Sound;
 
 
@@ -193,7 +193,7 @@ begin
   AND Container.Parent.Visible then
     begin
       ShowCpuUtilization;
-      lblPwrType.Caption:= LightVcl.Common.PowerUtils.PowerStatusString;
+      lblPwrType.Caption:= trs(LightVcl.Common.PowerUtils.PowerStatusString);
 
       lblBatProc.Caption:= BatteryCaption(LightVcl.Common.PowerUtils.BatteryLeft);
     end;
@@ -204,8 +204,8 @@ end;
 class function TfrmPower.BatteryCaption(Percent: Integer): string;
 begin
   if (Percent >= 0) AND (Percent <= 100)
-  then Result:= ' Battery left: ' + IntToStr(Percent) + '%'
-  else Result:= 'No battery detected.';
+  then Result:= Format(trs(' Battery left: %d%%'), [Percent])
+  else Result:= trs('No battery detected.');
 end;
 
 
@@ -244,15 +244,15 @@ begin
     case CurrentPower of
       pwTypeBat:
         begin
-          PaintPowerTypeOnDesktop('Powered from batteries.');
+          PaintPowerTypeOnDesktop(trs('Powered from batteries.'));
           BipError;
           Bip300;
           BipError;
         end;
       pwTypeAC:
-        PaintPowerTypeOnDesktop('Powered from grid.');
+        PaintPowerTypeOnDesktop(trs('Powered from grid.'));
       pwUnknown:
-        PaintPowerTypeOnDesktop('Power supply status unavailable!');
+        PaintPowerTypeOnDesktop(trs('Power supply status unavailable!'));
     end;
 
   FLastPowerType:= CurrentPower;    // Also while the announcement is off. Else, switching it on would announce an old change
