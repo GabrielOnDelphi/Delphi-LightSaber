@@ -165,7 +165,7 @@ end;
 
 procedure TfrmSkinRes.FormDestroy(Sender: TObject);
 begin
-  { The chosen skin is persisted in FormPreRelease (guaranteed single call, see TLightForm.saveBeforeExit).
+  { The chosen skin is persisted in FormPreRelease (runs before each save, see TLightForm.saveBeforeExit).
     The form layout is saved automatically by TLightForm. Nothing else to clean up here. }
 end;
 

@@ -843,7 +843,7 @@ end;
 
 { Inserts Text at the end of the rich edit, in the given color and weight, and returns the number of characters the rich edit gained (measured, not assumed).
   Text should come from NormalizeLogBreaks.
-  The insert is done with EM_REPLACESEL (wParam 0: not undoable), never with Lines.Add, which raises EOutOfResources on a lone #10 or #13 (TRichEditStrings.Insert counts only #13#10 pairs).
+  The insert is done with EM_REPLACESEL (wParam 0: not undoable), not with Lines.Add, which adds a paragraph break of its own.
   A text that starts with an RTF signature is inserted in two parts, so the rich edit cannot read it as RTF. }
 function AppendRichText(RichEdit: TCustomRichEdit; CONST Text: string; Color: TColor; Bold: Boolean): Integer;
 VAR

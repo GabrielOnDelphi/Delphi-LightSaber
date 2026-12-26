@@ -321,7 +321,7 @@ begin
 end;
 
 
-{ saveAtShutdown runs FormPreRelease, which may free other forms, so Screen.Forms can shrink during the loop.
+{ saveBeforeExit runs FormPreRelease, which may free other forms, so Screen.Forms can shrink during the loop.
   That is why the index is checked again at each step, and why the log line does not read Screen.Forms[i] after the save. }
 procedure TAppData.SaveAllForms;
 VAR
@@ -336,7 +336,7 @@ begin
      begin
       FormID:= Screen.Forms[i].Name+ ' ('+ Screen.Forms[i].ClassName+ ')';
       try
-        TLightForm(Screen.Forms[i]).saveAtShutdown;
+        TLightForm(Screen.Forms[i]).saveBeforeExit;
       except
         { Isolate one bad form's FormPreRelease/SaveForm from the REST of this loop and from the code that
           follows in the caller: in TAppData.Destroy that is FreeAndNil(FFormLog/Translator) and inherited Destroy
@@ -364,9 +364,8 @@ begin
     In that second path a form that was never closed (e.g. created via CreateFormHidden) would run its
     FormPreRelease/SaveForm in a dead context: the AppData var is already NIL and AppDataCore was nilled
     by our finalization - TIniFileApp.WriteComp asserts on it.
-    Saving here makes the late destruction a no-op: after a save that worked, the FFormSaved guard stops the destructor of
-    the form from saving again; after a save that raised (here or at an earlier close), the FSaveFailed guard stops it from
-    trying again (TLightForm.saveBeforeExit).
+    Saving here makes the late destruction a no-op: the FFormSaved guard stops the destructor of the form from saving
+    again, also after a save that raised (TLightForm.saveBeforeExit).
     'AppData = Self' guard: Destroy also runs when a constructor RAISES (e.g. erroneous second
     TAppData creation). The global var does not point to that half-built instance, so we must not
     let it prematurely save/pre-release the forms of the healthy running instance. }
