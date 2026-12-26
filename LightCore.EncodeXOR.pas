@@ -10,7 +10,7 @@
    Don't use it to protect sensitive data!
    For password hashing use SHA-256 (a one-way hash): System.Hash.THashSHA2.GetHashString(Salt+ Password). Do NOT use this reversible XOR for passwords.
 
-   Warning: SimpleDecode/SimpleEncode, EncodeDecode_NOT and BetterEncode/BetterDecode only work correctly with ASCII characters (0-255).
+   Warning: EncodeDecode_NOT and BetterEncode/BetterDecode only work correctly with ASCII characters (0-255).
    Unicode characters above 255 will be truncated. Use the XOR functions with AnsiString for binary-safe operations.
 
    Fixed 2026.07.06: the TBytesArray overloads of EncodeDecode_XOR no longer encode the caller's input array in place (dyn-array aliasing).
@@ -52,38 +52,34 @@ IMPLEMENTATION
 {--------------------------------------------------------------------------------------------------
    Shifts all ASCII codes down by 1. Inverse of SimpleEncode.
    Wraps around: #0 becomes #255.
-   Warning: Only works correctly with ASCII (chars 0-255). Unicode chars are truncated.
+   Characters above #255 stay as they are.
 --------------------------------------------------------------------------------------------------}
 function SimpleDecode(CONST s: string): string;
 VAR i: Integer;
-    CurChar: BYTE;
 begin
  Result:= '';
  for i:= 1 TO Length(s) DO
-  begin
-   CurChar:= ord(s[i]);
-   if CurChar= 0
-   then Result:= Result+ #255   { ÿ is #255 }
-   else Result:= Result+ char(curchar-1);
-  end;
+   case Ord(s[i]) of
+     0     : Result:= Result+ #255;   { ÿ is #255 }
+     1..255: Result:= Result+ Pred(s[i]);
+   else      Result:= Result+ s[i];
+   end;
 end;
 
 
 { Shifts all ASCII codes up by 1. Inverse of SimpleDecode.
   Wraps around: #255 becomes #0.
-  Warning: Only works correctly with ASCII (chars 0-255). Unicode chars are truncated. }
+  Characters above #255 stay as they are. }
 function SimpleEncode(CONST s: string): string;
 VAR i: Integer;
-    CurChar: BYTE;
 begin
  Result:= '';
  for i:= 1 TO Length(s) DO
-  begin
-   CurChar:= ord(s[i]);
-   if CurChar= 255
-   then Result:= Result+ #0
-   else Result:= Result+ char(curchar+1);
-  end;
+   case Ord(s[i]) of
+     0..254: Result:= Result+ Succ(s[i]);
+     255   : Result:= Result+ #0;
+   else      Result:= Result+ s[i];
+   end;
 end;
 
 
