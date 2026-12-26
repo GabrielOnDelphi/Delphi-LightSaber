@@ -43,10 +43,9 @@
 
      FormPreRelease
 
-        TLightForm.FormPreRelease, unlike the other events, is guaranteed to run exactly once when the form is closed.
-        This is the place for your clean-up code.
-        Exception: when FormPreRelease (or SaveForm) raises, the close is canceled and the form stays open. The next close of the user runs FormPreRelease again, so write it to survive a second call after a failed first one.
-        A form that is only hidden on close can be shown and closed again: each such close saves the form (SaveForm), but does not run FormPreRelease again.
+        TLightForm.FormPreRelease, unlike the other events, is guaranteed to run before the form is saved: at each close, and at the end of the program when the form was shown again after its last save.
+        So it can run more than once: save here, but free your objects in Destroy.
+        When FormPreRelease (or SaveForm) raises, the close is canceled and the form stays open. The next close of the user tries again.
 
 
      Self saving forms
@@ -105,7 +104,6 @@ TYPE
     FOnAfterCtur: TNotifyEvent;
     FCloseOnEscape: Boolean;
     FVKSubscriptionId: TSubscriptionId;
-    FPreReleaseDone: Boolean;     { TRUE once FormPreRelease and the SaveForm after it have worked. FFormSaved becomes FALSE again when the form is shown or closed again, this one never: a descendant counts on "once" }
     FVKPaddingApplied: Boolean;   { TRUE while HandleVKStateChange holds Padding.Bottom raised above the virtual keyboard }
     FVKSavedPadding: Single;      { Padding.Bottom as it was before the keyboard raised it (e.g. the Android nav-bar inset) — restored on keyboard hide }
     procedure SetGuiProperties(Form: TForm);
@@ -117,9 +115,8 @@ TYPE
     {$ENDIF}
   protected
     FEmbedded: Boolean;    { TRUE when form's layout is reparented into another form (embedded mode) }
-    FFormSaved: Boolean;         { TRUE once saveBeforeExit has FULLY run (set only after FormPreRelease and SaveForm returned without an exception). The next show or close of the form sets it back to FALSE, so the form is saved again; FormPreRelease does not run again then (FPreReleaseDone). FFormSaved is always FALSE while FormPreRelease runs, so it cannot gate one-time cleanup there: when SaveForm raises after FormPreRelease returned, FFormSaved stays FALSE and the next close of the user runs FormPreRelease again. So an override of FormPreRelease only saves; it frees its objects in Destroy. Same as the VCL frame. }
-    FSavingInProgress: Boolean; { TRUE while saveBeforeExit works — separate reentrancy guard so a second Close arriving while FormPreRelease/SaveForm pump messages (e.g. a confirmation dialog) cannot re-enter and run FormPreRelease twice. Cannot reuse FFormSaved for this: it must stay FALSE until FormPreRelease returns (see above). }
-    FSaveFailed: Boolean;       { TRUE after FormPreRelease or SaveForm raised. The automatic calls (TAppData.Destroy, Destroy) then do not try again, so a save that keeps failing cannot raise inside a destructor. A close of the user (DoClose) clears it and tries again. Same as the VCL frame (LightVcl.Visual.AppDataForm.pas). }
+    FFormSaved: Boolean;         { TRUE after saveBeforeExit ran, also when it raised. The next show or close of the form sets it back to FALSE. Always FALSE while FormPreRelease runs }
+    FSavingInProgress: Boolean;  { TRUE while saveBeforeExit works: FormPreRelease can show a question, and a second close can arrive meanwhile }
     procedure CreateToolbar;
     { Called by FormKeyUp when the user presses Back (Android) or Escape (desktop).
       Override in the main form to close embedded forms before the default behavior.
@@ -143,7 +140,7 @@ TYPE
     procedure AfterConstruction; override;
     function CloseQuery: Boolean; override;
 
-    procedure FormPreRelease; virtual;       { Takes place before the form is destroyed. Called once, unless it or SaveForm raises: then the next close of the user calls it again. So an override only saves here and frees its objects in Destroy. }
+    procedure FormPreRelease; virtual;       { Runs each time before the form is saved: at each close, and at the end of the program when the form was shown again after its last save. So an override only saves here and frees its objects in Destroy. }
     procedure FormPostInitialize; virtual;  { Runs once after the form is fully loaded AND the message loop is pumping (first paint done). Override for startup work that should not block the window from appearing — e.g. loading a large file. FMX counterpart of the VCL WM_POSTINIT hook. }
     procedure saveBeforeExit;                { Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization. }
     procedure ShowModal; reintroduce;
@@ -231,7 +228,6 @@ begin
   Showhint   := TRUE;
   FFormSaved := FALSE;
   FSavingInProgress := FALSE;
-  FSaveFailed := FALSE;
 end;
 
 
@@ -249,7 +245,6 @@ begin
   Showhint   := TRUE;
   FFormSaved := FALSE;
   FSavingInProgress := FALSE;
-  FSaveFailed := FALSE;
 end;
 
 
@@ -403,8 +398,7 @@ begin
   inherited DoClose(Action);
   if Action <> TCloseAction.caNone then
    begin
-    FSaveFailed:= FALSE;     { The user closes again after a failed save: try once more. In FMX, Close reaches the save through DoClose (CloseQuery does not save). }
-    FFormSaved := FALSE;     { Closed before, and maybe changed since: save again. Not only in DoShow: a form that is minimized on close is not shown again }
+    FFormSaved:= FALSE;          { Closed before, and maybe changed since: save again. Not only in DoShow: a form that is minimized on close is not shown again }
     saveBeforeExit;
    end;
 end;
@@ -441,34 +435,22 @@ begin
 end;
 
 
-{ Runs FormPreRelease and saves the form, once. Called again it saves only a form that was shown or closed after its last save, without FormPreRelease.
-  A save that raised is tried again only by the next close of the user (FSaveFailed).
-  Tech details: It is enough to put SaveBeforeExit in these two places only: OnCloseQuery and OnDestroy.
-  Details: https://groups.google.com/forum/#!msg/borland.public.delphi.objectpascal/82AG0_kHonU/ft53lAjxWRMJ }
+{ Called at each close (DoClose), by the destructor and by TAppData.Destroy.
+  After an exception FFormSaved is TRUE too, so a save that failed does not raise again in the destructor. The next close by the user tries again. }
 procedure TLightForm.saveBeforeExit;
 begin
-  if NOT FFormSaved
-  AND NOT FSavingInProgress   // Reentrancy guard - see the field's declaration comment.
-  AND NOT FSaveFailed         // A failed save is tried again only by a close of the user - see the field's declaration comment.
-  AND NOT AppData.Initializing then
-  begin
-    FSavingInProgress:= TRUE;
-    try
-      try
-        if NOT FPreReleaseDone
-        then FormPreRelease;
+  if FFormSaved
+  OR FSavingInProgress
+  OR AppData.Initializing then EXIT;
 
-        if AutoState > asNone   // Give the user the option not to save the form
-        then SaveForm;
-        FPreReleaseDone:= TRUE; // Only here: when SaveForm raises, the next close of the user runs FormPreRelease again
-        FFormSaved:= TRUE;      // Only here: after an exception the form is not saved, and the next close of the user saves it
-      except
-        FSaveFailed:= TRUE;
-        RAISE;
-      end;
-    finally
-      FSavingInProgress:= FALSE;
-    end;
+  FSavingInProgress:= TRUE;
+  try
+    FormPreRelease;
+    if AutoState > asNone  // Give the user the option not to save the form
+    then SaveForm;
+  finally
+    FFormSaved:= TRUE;
+    FSavingInProgress:= FALSE;
   end;
 end;
 
@@ -505,12 +487,11 @@ begin
 end;
 
 
-{ Called once, when FPreReleaseDone = False. Called again, at the next close of the user, only after it or SaveForm raised (see saveBeforeExit) }
 procedure TLightForm.FormPreRelease;
 VAR
    Cb: TProc;
 begin
-  // A descendant saves its own data here. Not guaranteed once: after a failed SaveForm the next close runs it again, so free objects in Destroy, not here.
+  // A descendant saves its own data here. It can run more than once, so free objects in Destroy, not here.
   if Assigned(AfterClose) then
     begin
       Cb:= AfterClose;
