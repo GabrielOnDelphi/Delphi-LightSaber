@@ -225,7 +225,7 @@ begin
       EXIT;
     end;
 
-  // EmailSender.SendEmail skips a missing attachment without an error
+  // EmailSender.SendEmail raises EEmailSendError when the attachment is missing. Tell the user before that
   if (edtAttachment.Path <> '')
   AND NOT FileExists(edtAttachment.Path) then
     begin
