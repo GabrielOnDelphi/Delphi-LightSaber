@@ -26,8 +26,8 @@ USES
   System.SysUtils, IdTCPConnection, IdSMTP, IdMessage;
 
 TYPE
-  { Raised by SendEmail when SMTP connect or send fails.
-    The original Indy exception has already been logged. }
+  { Raised by SendEmail when the attachment does not exist, or when SMTP connect or send fails.
+    The error has already been logged. }
   EEmailSendError = class(Exception);
 
 function SendEmail(
@@ -64,6 +64,12 @@ VAR
 begin
  Assert(SMTP <> NIL, 'SendEmail: SMTP parameter cannot be nil');
 
+ if (DownloadableAttachment <> '') AND NOT FileExists(DownloadableAttachment) then
+  begin
+   AppDataCore.LogError('Email not sent. The attached file does not exist: ' + DownloadableAttachment);
+   raise EEmailSendError.Create('The attached file does not exist: ' + DownloadableAttachment);
+  end;
+
  MailMessage:= TIdMessage.Create(NIL);
  TRY
   MailMessage.ConvertPreamble:= TRUE;
@@ -84,7 +90,7 @@ begin
     if SendAsHtml AND (HtmlImage <> '') AND FileExists(HtmlImage)
     then MsgBuilder.HtmlFiles.Add(HtmlImage);
 
-    if (DownloadableAttachment <> '') AND FileExists(DownloadableAttachment)
+    if DownloadableAttachment <> ''
     then MsgBuilder.Attachments.Add(DownloadableAttachment);
 
     MsgBuilder.FillMessage(MailMessage);
