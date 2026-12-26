@@ -282,18 +282,47 @@ begin
 end;
 
 
-{ Note: use dot in the file extension: '.txt'  }
+{ Removes what AssociateWith wrote. Returns FALSE and changes nothing when the extension does not open with this program.
+  Note: use dot in the file extension: '.txt'  }
 function AssociationReset(CONST FileExtension: string; CONST ForAllUsers: Boolean): Boolean;
+VAR
+   FName: string;
+   RootKey: HKEY;
+   Reg: TRegistry;
+   Info: TRegKeyInfo;
+CONST
+   Path= '\Software\Classes\';
 begin
  Assert(FileExtension.Length > 0, 'FileExtension is empty!');
  Assert(FileExtension[1] = '.', 'FileExtension should start with dot!');
 
  if ForAllUsers
- then Result:= RegDeleteKey(HKEY_CLASSES_ROOT, FileExtension)
- else Result:= RegDeleteKey(HKEY_CURRENT_USER, '\Software\Classes\'+ FileExtension);
+ then RootKey:= HKEY_LOCAL_MACHINE
+ else RootKey:= HKEY_CURRENT_USER;
 
- if Result
- then AssociationChanged;
+ FName:= System.Copy(FileExtension+ '_file', 2, MaxInt);
+
+ Result:= SameText(RegReadString(RootKey, Path+ FileExtension, ''), FName)
+      AND (PosInsensitive(ParamStr(0), RegReadString(RootKey, Path+ FName+'\shell\open\command', '')) > 0)
+      AND RegDeleteValue(RootKey, Path+ FileExtension, '')               { Only the value: other programs keep their own data under the extension key }
+      AND RegDeleteKey(RootKey, Path+ FName);
+
+ if Result then
+  begin
+   Reg:= TRegistry.Create;
+   TRY
+     Reg.RootKey:= RootKey;
+     if Reg.OpenKey(Path+ FileExtension, FALSE)
+     AND Reg.GetKeyInfo(Info)
+     AND (Info.NumSubKeys = 0)
+     AND (Info.NumValues  = 0)
+     then Reg.DeleteKey(Path+ FileExtension);
+   FINALLY
+     FreeAndNil(Reg);
+   END;
+
+   AssociationChanged;
+  end;
 end;
 
 
