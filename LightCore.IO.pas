@@ -2064,7 +2064,7 @@ end;
 
   Also exists:
      IOUtils.TDirectory.GetParent.
-     But is simply sucks. See http://stackoverflow.com/questions/35429699/system-ioutils-tdirectory-getparent-odd-behavior
+     It behaves differently. See http://stackoverflow.com/questions/35429699/system-ioutils-tdirectory-getparent-odd-behavior
      Also GetParent raises an exception if the given path is invalid or the directory DOES NOT exist
      So stick with TrimLastFolder.
 
