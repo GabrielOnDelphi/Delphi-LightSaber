@@ -1912,7 +1912,7 @@ procedure DoClose(var Action: TCloseAction); override;
 procedure DoShow; override;
 procedure AfterConstruction; override;
 function CloseQuery: Boolean; override;
-procedure FormPreRelease; virtual; { Takes place before the form is destroyed. Called once, unless it or SaveForm raises: then the next close of the user calls it again. So an override only saves here and frees its objects in Destroy. }
+procedure FormPreRelease; virtual; { Runs each time before the form is saved: at each close, and at the end of the program when the form was shown again after its last save. So an override only saves here and frees its objects in Destroy. }
 procedure FormPostInitialize; virtual; { Runs once after the form is fully loaded AND the message loop is pumping (first paint done). Override for startup work that should not block the window from appearing — e.g. loading a large file. FMX counterpart of the VCL WM_POSTINIT hook. }
 procedure saveBeforeExit; { Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization. }
 procedure ShowModal; reintroduce;
@@ -3517,7 +3517,7 @@ function GetVersionInfoMajor: Word;
 function GetVersionInfoMinor: Word;
 ```
 
-## LightVcl.Visual.AppDataForm (25)
+## LightVcl.Visual.AppDataForm (23)
 
 ```pascal
 procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
@@ -3531,15 +3531,13 @@ procedure CreateParams(VAR Params: TCreateParams); override; // Autopilot builds
 procedure SetZOrder(TopMost: Boolean); override; // Autopilot builds only: BringToFront must not activate while the startup gate is up
 procedure WMAutopilotUnGate(VAR Msg: TMessage); message WM_AUTOPILOT_UNGATE;
 procedure DoDestroy; override;
-procedure DoClose(VAR Action: TCloseAction); override;
 procedure CMDialogKey(VAR Msg: TCMDialogKey); message CM_DIALOGKEY; { Escape closes the form when CloseOnEscape is TRUE. See the implementation. }
 procedure WMQueryEndSession(VAR Msg: TWMQueryEndSession); message WM_QUERYENDSESSION; { Windows only asks whether the session may end: the form answers, but saves nothing and does not run FormPreRelease, because the logoff can still be canceled. }
 procedure WMEndSession(VAR Msg: TWMEndSession); message WM_ENDSESSION; { Windows logoff/shutdown: saves every form of the program, but only when Msg.EndSession is TRUE (a canceled logoff must not save). }
 function CloseQuery: boolean; override;
 procedure SchedulePostInitialize; // Queue FormPostInitialize to run once the message loop is pumping. Called by TAppData.CreateMainForm. See the implementation for why this is NOT a posted window message.
 procedure FormPostInitialize; virtual; // Takes place after the form was fully created
-procedure FormPreRelease; virtual; // Takes place before the form is destroyed. Called once, unless it or SaveForm raises: then the next close of the user calls it again. So an override only saves here and frees its objects in Destroy.
-procedure saveAtShutdown; // As saveBeforeExit, but also saves a form whose FormPreRelease still runs, for example while it shows a question. Called by TAppData.SaveAllForms.
+procedure FormPreRelease; virtual; { Runs each time before the form is saved: at each close, and at the end of the program when the form was shown again after its last save. So an override only saves here and frees its objects in Destroy. }
 procedure saveBeforeExit; // Idempotent (FFormSaved guard). Public so TAppData.Destroy can save all still-open forms while AppData is alive — Application-owned forms are otherwise destroyed AFTER AppData's finalization (in Vcl.Forms' finalization).
 procedure LoadForm; virtual;
 procedure SaveForm; virtual;
@@ -4651,4 +4649,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3417 public routines across 245 units._
+_3415 public routines across 245 units._

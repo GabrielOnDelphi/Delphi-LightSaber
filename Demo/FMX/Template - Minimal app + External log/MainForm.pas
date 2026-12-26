@@ -63,7 +63,7 @@ end;
 
 procedure TForm1.FormPreRelease;
 begin
-  Caption:= 'Bye Bye!'; // This place is a better than FormClose/FormDestroy to do some clean up. It is guaranteed to be called only once!
+  Caption:= 'Bye Bye!'; // This place is a better than FormClose/FormDestroy to do some clean up. It runs before each save of the form, so free your objects in Destroy.
   inherited;
 end;
 

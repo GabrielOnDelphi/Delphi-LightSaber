@@ -35,7 +35,7 @@ UNIT UninstallerForm;
     - every file association whose 'open' command runs an exe inside the install folder
     - the Windows uninstall entry and HKCU\Software\CubicDesign\<UninstalledAppName>, unless they belong to another installation
     - the desktop and Start menu shortcuts named <UninstalledAppName>, only when they start a program inside the install folder (to the Recycle Bin)
-  It never touches the licence, in HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Defrag64
+  It never touches the licence.
 --------------------------------------------------------------------------------------------------}
 
 { http://stackoverflow.com/questions/4014268/how-do-i-delete-a-folder-that-another-process-has-open }

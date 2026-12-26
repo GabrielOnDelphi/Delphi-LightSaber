@@ -109,7 +109,7 @@ begin
   Proteus.ProductSecret:= 'MagicIngredient';
   Proteus.ProductVers  := 0;
   Proteus.ProductName  := 'My product';
-  Proteus.RegKeyPath   := '\SOFTWARE\Microsoft\Windows\CurrentVersion\Defrag64\';
+  Proteus.RegKeyPath   := '\SOFTWARE\MyCompany\MyProduct\';   // Example: use your own key. Must end with '\'
   {$ELSE}
   { No license library: hide the 'Enter key' menu item and button, and block its shortcut }
   actEnterKey.Visible:= FALSE;
