@@ -484,7 +484,7 @@ begin
 
    if y + EffectPower < clip.Height
    then p2 := clip.ScanLine[y + EffectPower]
-   else p2 := clip.ScanLine[clip.Height - 1 - y];  { BUG FIX: was clip.Height - y which is OOB when y=0 }
+   else p2 := clip.ScanLine[y];
 
    for x := 0 to clip.Width - 1 DO
     begin
@@ -501,7 +501,7 @@ begin
 
      if x + EffectPower < clip.Width
      then cx := x + EffectPower
-     else cx := clip.Width - 1 - x;  { BUG FIX: was clip.Width - x which is OOB when x=0 }
+     else cx := x;
 
      Buf[2, 0] := p1[cx * 3];
      Buf[2, 1] := p1[cx * 3 + 1];
@@ -1213,22 +1213,25 @@ var
  p1, p2: pbytearray;
 begin
  BitMap := TBitmap.create;
- BitMap.Width := src.Width;
- BitMap.Height := src.Height;
- BitMap.PixelFormat := pf24bit;
- BitMap.canvas.Draw(0, 0, src);
- for y := 0 to BitMap.Height - 5 do begin
-   p1 := BitMap.ScanLine[y];
-   p2 := BitMap.ScanLine[y + 4];
-   for x := 0 to BitMap.Width - 5 do
-    if p1[x * 3] > p2[(x + 4) * 3] then begin
-      p1[x * 3] := p2[(x + 4) * 3] + 1;
-      p1[x * 3 + 1] := p2[(x + 4) * 3 + 1] + 1;
-      p1[x * 3 + 2] := p2[(x + 4) * 3 + 2] + 1;
-     end;
-  end;
- src.assign(BitMap);
- FreeAndNil(BitMap);
+ TRY
+  BitMap.Width := src.Width;
+  BitMap.Height := src.Height;
+  BitMap.PixelFormat := pf24bit;
+  BitMap.canvas.Draw(0, 0, src);
+  for y := 0 to BitMap.Height - 5 do begin
+    p1 := BitMap.ScanLine[y];
+    p2 := BitMap.ScanLine[y + 4];
+    for x := 0 to BitMap.Width - 5 do
+     if p1[x * 3] > p2[(x + 4) * 3] then begin
+       p1[x * 3] := Min(p2[(x + 4) * 3] + 1, 255);
+       p1[x * 3 + 1] := Min(p2[(x + 4) * 3 + 1] + 1, 255);
+       p1[x * 3 + 2] := Min(p2[(x + 4) * 3 + 2] + 1, 255);
+      end;
+   end;
+  src.assign(BitMap);
+ FINALLY
+  FreeAndNil(BitMap);
+ END;
 end;
 
 
@@ -1239,22 +1242,25 @@ var
  p1, p2: pbytearray;
 begin
  BitMap := TBitmap.create;
- BitMap.Width := src.Width;
- BitMap.Height := src.Height;
- BitMap.PixelFormat := pf24bit;
- BitMap.canvas.Draw(0, 0, src);
- for y := 0 to BitMap.Height - 5 do begin
-   p1 := BitMap.ScanLine[y];
-   p2 := BitMap.ScanLine[y + 4];
-   for x := BitMap.Width - 1 downto 4 do
-    if p1[x * 3] > p2[(x - 4) * 3] then begin
-      p1[x * 3] := p2[(x - 4) * 3] + 1;
-      p1[x * 3 + 1] := p2[(x - 4) * 3 + 1] + 1;
-      p1[x * 3 + 2] := p2[(x - 4) * 3 + 2] + 1;
-     end;
-  end;
- src.assign(BitMap);
- FreeAndNil(BitMap);
+ TRY
+  BitMap.Width := src.Width;
+  BitMap.Height := src.Height;
+  BitMap.PixelFormat := pf24bit;
+  BitMap.canvas.Draw(0, 0, src);
+  for y := 0 to BitMap.Height - 5 do begin
+    p1 := BitMap.ScanLine[y];
+    p2 := BitMap.ScanLine[y + 4];
+    for x := BitMap.Width - 1 downto 4 do
+     if p1[x * 3] > p2[(x - 4) * 3] then begin
+       p1[x * 3] := Min(p2[(x - 4) * 3] + 1, 255);
+       p1[x * 3 + 1] := Min(p2[(x - 4) * 3 + 1] + 1, 255);
+       p1[x * 3 + 2] := Min(p2[(x - 4) * 3 + 2] + 1, 255);
+      end;
+   end;
+  src.assign(BitMap);
+ FINALLY
+  FreeAndNil(BitMap);
+ END;
 end;
 
 
@@ -1265,22 +1271,25 @@ var
  p1, p2: pbytearray;
 begin
  BitMap := TBitmap.create;
- BitMap.Width := src.Width;
- BitMap.Height := src.Height;
- BitMap.PixelFormat := pf24bit;
- BitMap.canvas.Draw(0, 0, src);
- for y := BitMap.Height - 1 downto 4 do begin
-   p1 := BitMap.ScanLine[y];
-   p2 := BitMap.ScanLine[y - 4];
-   for x := 0 to BitMap.Width - 5 do
-    if p1[x * 3] > p2[(x + 4) * 3] then begin
-      p1[x * 3] := p2[(x + 4) * 3] + 1;
-      p1[x * 3 + 1] := p2[(x + 4) * 3 + 1] + 1;
-      p1[x * 3 + 2] := p2[(x + 4) * 3 + 2] + 1;
-     end;
-  end;
- src.assign(BitMap);
- FreeAndNil(BitMap);
+ TRY
+  BitMap.Width := src.Width;
+  BitMap.Height := src.Height;
+  BitMap.PixelFormat := pf24bit;
+  BitMap.canvas.Draw(0, 0, src);
+  for y := BitMap.Height - 1 downto 4 do begin
+    p1 := BitMap.ScanLine[y];
+    p2 := BitMap.ScanLine[y - 4];
+    for x := 0 to BitMap.Width - 5 do
+     if p1[x * 3] > p2[(x + 4) * 3] then begin
+       p1[x * 3] := Min(p2[(x + 4) * 3] + 1, 255);
+       p1[x * 3 + 1] := Min(p2[(x + 4) * 3 + 1] + 1, 255);
+       p1[x * 3 + 2] := Min(p2[(x + 4) * 3 + 2] + 1, 255);
+      end;
+   end;
+  src.assign(BitMap);
+ FINALLY
+  FreeAndNil(BitMap);
+ END;
 end;
 
 
@@ -1291,22 +1300,25 @@ var
  p1, p2: pbytearray;
 begin
  BitMap := TBitmap.create;
- BitMap.Width := src.Width;
- BitMap.Height := src.Height;
- BitMap.PixelFormat := pf24bit;
- BitMap.canvas.Draw(0, 0, src);
- for y := BitMap.Height - 1 downto 4 do begin
-   p1 := BitMap.ScanLine[y];
-   p2 := BitMap.ScanLine[y - 4];
-   for x := BitMap.Width - 1 downto 4 do
-    if p1[x * 3] > p2[(x - 4) * 3] then begin
-      p1[x * 3] := p2[(x - 4) * 3] + 1;
-      p1[x * 3 + 1] := p2[(x - 4) * 3 + 1] + 1;
-      p1[x * 3 + 2] := p2[(x - 4) * 3 + 2] + 1;
-     end;
-  end;
- src.assign(BitMap);
- FreeAndNil(BitMap);
+ TRY
+  BitMap.Width := src.Width;
+  BitMap.Height := src.Height;
+  BitMap.PixelFormat := pf24bit;
+  BitMap.canvas.Draw(0, 0, src);
+  for y := BitMap.Height - 1 downto 4 do begin
+    p1 := BitMap.ScanLine[y];
+    p2 := BitMap.ScanLine[y - 4];
+    for x := BitMap.Width - 1 downto 4 do
+     if p1[x * 3] > p2[(x - 4) * 3] then begin
+       p1[x * 3] := Min(p2[(x - 4) * 3] + 1, 255);
+       p1[x * 3 + 1] := Min(p2[(x - 4) * 3 + 1] + 1, 255);
+       p1[x * 3 + 2] := Min(p2[(x - 4) * 3 + 2] + 1, 255);
+      end;
+   end;
+  src.assign(BitMap);
+ FINALLY
+  FreeAndNil(BitMap);
+ END;
 end;
 
 
