@@ -208,7 +208,7 @@ The AppData system replaces the standard Delphi application lifecycle with a mor
 - Auto-restores position/size/state on load
 - `AutoState` property controls save/restore behavior
 - Mobile toolbar support (back/next buttons for Android/iOS; FMX only)
-- `FormPreRelease` - guaranteed single-call cleanup event
+- `FormPreRelease` - guaranteed to run before each save of the form (at every close). Save your data here, free your objects in `Destroy`
 - `CloseOnEscape` property
 - Event order: `Loaded` → `FormCreate` → `FormPreRelease` → `SaveForm`
 
