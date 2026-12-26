@@ -168,7 +168,7 @@ VAR Reg : TRegistry;
          i:= PosInsensitive('http=', ProxyServer);
          if (i > 0) then
           begin
-           Delete(ProxyServer, 1, i+5);
+           Delete(ProxyServer, 1, i+4);                                                            { 'http=' ends at i+4 }
            j:= Pos(';', ProxyServer);
            if (j > 0)
            then ProxyServer:= system.COPY(ProxyServer, 1, j-1);
