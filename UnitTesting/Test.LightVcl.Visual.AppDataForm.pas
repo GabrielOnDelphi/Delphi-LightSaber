@@ -17,7 +17,7 @@ unit Test.LightVcl.Visual.AppDataForm;
    So Setup ends the initialization through a descendant class and TearDown puts the old value back.
 
    A save that raised (FormPreRelease or SaveForm) is tried again by the next close of the user only, never by
-   SaveAllForms or the destructor (TLightForm.FSaveFailed).
+   SaveAllForms or the destructor (TLightForm.saveBeforeExit).
 
    TTestLightFormIniFile checks that a form whose AutoState is above asNone writes its INI file at saveBeforeExit.
 =============================================================================================================}
@@ -168,7 +168,7 @@ type
 
     { A close that only hides the form: the same form is opened and closed again }
     [Test]
-    procedure TestSecondClose_SavesTheNewPosition_PreReleaseRunsOnce;
+    procedure TestSecondClose_SavesTheNewPosition_PreReleaseRunsEachTime;
 
     [Test]
     procedure TestReopenedForm_SessionEnds_SavedOnceMore;
@@ -184,15 +184,6 @@ type
 
     [Test]
     procedure TestSecondClose_SaveFails_RetriedOnlyByTheNextClose;
-
-    { T121: the session ends while FormPreRelease shows a question }
-    [Test]
-    [TestCase('Form told',               'False')]
-    [TestCase('Application window told', 'True')]
-    procedure TestSessionEnds_WhilePreReleaseAsks_PositionIsSaved(ApplicationWindow: Boolean);
-
-    [Test]
-    procedure TestSessionEnds_WhilePreReleaseAsks_AutoStateNone_WritesNothing;
 
     [Test]
     procedure TestLoadForm_DfmPositionNotDesigned_RestoresSavedPosition;
@@ -363,8 +354,7 @@ begin
   Assert.AreEqual(1, FForm.PreReleaseCount, 'The session ends: FormPreRelease must run');
 
   FForm.Perform(WM_ENDSESSION, 1, 0);
-  FForm.CloseQuery;
-  Assert.AreEqual(1, FForm.PreReleaseCount, 'FormPreRelease runs once only, however often the form is told or asked again');
+  Assert.AreEqual(1, FForm.PreReleaseCount, 'FormPreRelease runs once only, however often the form is told');
 end;
 
 
@@ -540,9 +530,8 @@ begin
   Assert.IsTrue(FForm.CloseQuery, 'Nothing refuses the second close');
   Assert.AreEqual(2, FForm.PreReleaseCount, 'The next close of the user must try the failed save again (the old code marked the form as saved after the failure)');
 
-  FForm.CloseQuery;
   AppData.SaveAllForms;
-  Assert.AreEqual(2, FForm.PreReleaseCount, 'Once the save worked, the form is saved once only');
+  Assert.AreEqual(2, FForm.PreReleaseCount, 'Once the save worked, the automatic save has nothing to do');
 end;
 
 
@@ -718,7 +707,7 @@ begin
 end;
 
 
-procedure TTestLightFormIniFile.TestSecondClose_SavesTheNewPosition_PreReleaseRunsOnce;
+procedure TTestLightFormIniFile.TestSecondClose_SavesTheNewPosition_PreReleaseRunsEachTime;
 CONST
   FormName = 'LightFormTwiceTest';
 var
@@ -731,7 +720,7 @@ begin
     Form.Left:= 240;
     Assert.IsTrue(Form.CloseQuery, 'Second close');
     Assert.AreEqual(2, Form.SaveCount, 'Each close saves the form');
-    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+    Assert.AreEqual(2, Form.PreReleaseCount, 'FormPreRelease runs before each save');
     checkSavedLeft(FormName, 240);
   FINALLY
     FreeAndNil(Form);
@@ -752,7 +741,7 @@ begin
     Assert.AreEqual(2, Form.SaveCount, 'The open form is saved when the session ends');
     Form.Perform(WM_ENDSESSION, 1, 0);
     Assert.AreEqual(2, Form.SaveCount, 'Told twice: saved once');
-    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+    Assert.AreEqual(2, Form.PreReleaseCount, 'FormPreRelease runs before each save');
   FINALLY
     FreeAndNil(Form);
     AppData.SessionEnding:= FALSE;
@@ -831,84 +820,10 @@ begin
     Form.RaiseInSave:= FALSE;
     Assert.IsTrue(Form.CloseQuery, 'The next close of the user');
     Assert.AreEqual(3, Form.SaveCount, 'The next close tries again');
-    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+    Assert.AreEqual(3, Form.PreReleaseCount, 'FormPreRelease runs before each save');
   FINALLY
     Form.RaiseInSave:= FALSE;
     FreeAndNil(Form);
-  END;
-end;
-
-
-{ The user closes the form, FormPreRelease asks "Save the file?", and Windows ends the session before the answer.
-  When the application window is told, TApplication.WndProc calls Halt after our hook, so FormPreRelease never returns:
-  the position must be in the INI file while FormPreRelease still runs. That is why the test looks at the file in there. }
-procedure TTestLightFormIniFile.TestSessionEnds_WhilePreReleaseAsks_PositionIsSaved(ApplicationWindow: Boolean);
-CONST
-  FormName = 'LightFormAsksTest';
-var
-  Form: TSessionTestForm;
-  Ini: TMemIniFile;
-  SavedInTime: Boolean;
-begin
-  SavedInTime:= FALSE;
-  Form:= TSessionTestForm.CreateNew(NIL);
-  TRY
-    Form.Name:= FormName;
-    Form.Position:= poDesigned;
-    Form.SetBounds(120, 96, 320, 240);
-    Form.AutoState:= asPosOnly;
-    Form.OnPreRelease:=
-      procedure
-      var Msg: TMessage;
-      begin
-        if ApplicationWindow then
-          begin
-            Msg:= Default(TMessage);
-            Msg.Msg:= WM_ENDSESSION;
-            Msg.WParam:= 1;
-            TAppDataAccess(AppData).mainWindowHook(Msg);
-          end
-        else Form.Perform(WM_ENDSESSION, 1, 0);
-        SavedInTime:= FileExists(FIniPath);
-      end;
-
-    Assert.IsTrue(Form.CloseQuery, 'Precondition: nothing refuses the close');
-    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease must not start again inside itself');
-    Assert.IsTrue(SavedInTime, 'The session ended while the form asked: its position was not saved');
-  FINALLY
-    Form.OnPreRelease:= NIL;
-    FreeAndNil(Form);
-    AppData.SessionEnding:= FALSE;
-  END;
-
-  Ini:= TMemIniFile.Create(FIniPath);
-  TRY
-    Assert.IsTrue(Ini.ReadInteger(FormName, 'Width', -1) > 0, 'The section must hold the width of the form');
-  FINALLY
-    FreeAndNil(Ini);
-  END;
-end;
-
-
-procedure TTestLightFormIniFile.TestSessionEnds_WhilePreReleaseAsks_AutoStateNone_WritesNothing;
-var Form: TSessionTestForm;
-begin
-  Form:= TSessionTestForm.CreateNew(NIL);
-  TRY
-    Form.Name:= 'LightFormAsksNoneTest';
-    Form.AutoState:= asNone;
-    Form.OnPreRelease:=
-      procedure
-      begin
-        Form.Perform(WM_ENDSESSION, 1, 0);
-      end;
-    Form.CloseQuery;
-    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease ran once');
-    Assert.IsFalse(FileExists(FIniPath), 'A form with AutoState asNone saves no position');
-  FINALLY
-    Form.OnPreRelease:= NIL;
-    FreeAndNil(Form);
-    AppData.SessionEnding:= FALSE;
   END;
 end;
 

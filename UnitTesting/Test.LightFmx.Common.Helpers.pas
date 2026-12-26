@@ -51,9 +51,11 @@ type
 
     { CopyToClipboard Tests }
     [Test]
+    [Ignore('Overwrites the clipboard of the user - not run')]
     procedure TestCopyToClipboard_BasicText;
 
     [Test]
+    [Ignore('Overwrites the clipboard of the user - not run')]
     procedure TestCopyToClipboard_EmptyString;
   private
     FForm: TForm;

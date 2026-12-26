@@ -168,7 +168,7 @@ type
   TAppDataCoreAccess = class(TAppDataCore);
 
 
-{ LightCore.Internet.EmailSender.SendEmail skips a missing attachment without an error, so the window must refuse the mail before that.
+{ LightCore.Internet.EmailSender.SendEmail raises EEmailSendError when the attachment is missing. The window must refuse the mail before that.
   This test sends nothing and opens no connection: Initialize is not called, and SendEmail asserts on that before it touches the server.
   So the assertion shows that the check of the attachment let the mail pass. }
 procedure TTestFormEmailComposer.TestSendEmail_MissingAttachment_IsRefused;

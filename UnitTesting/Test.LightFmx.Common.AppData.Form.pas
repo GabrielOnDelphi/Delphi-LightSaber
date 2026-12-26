@@ -50,7 +50,7 @@ type
   end;
 
   { A save that raised (FormPreRelease or SaveForm) is tried again by the next close of the user only, never by the
-    automatic saves: TAppData.Destroy (it calls saveBeforeExit) and the destructor of the form (TLightForm.FSaveFailed).
+    automatic saves: TAppData.Destroy (it calls saveBeforeExit) and the destructor of the form (TLightForm.saveBeforeExit).
     In FMX the close of the user reaches saveBeforeExit through Close -> DoClose. }
   [TestFixture]
   TTestLightFormFailedSave = class
@@ -75,7 +75,7 @@ type
     procedure TestFailedSave_ModalForm_RetriedByNextClose;
   end;
 
-  { A form that is only hidden on close can be shown and closed again. Each close saves it; FormPreRelease runs once }
+  { A form that is only hidden on close can be shown and closed again. Each close runs FormPreRelease and saves it }
   [TestFixture]
   TTestLightFormReopened = class
   private
@@ -88,7 +88,7 @@ type
     procedure TearDown;
 
     [Test]
-    procedure TestSecondClose_SavesTheNewPosition_PreReleaseRunsOnce;
+    procedure TestSecondClose_SavesTheNewPosition_PreReleaseRunsEachTime;
 
     [Test]
     procedure TestReopenedForm_ProgramEnds_SavedOnceMore;
@@ -333,7 +333,7 @@ begin
 end;
 
 
-procedure TTestLightFormReopened.TestSecondClose_SavesTheNewPosition_PreReleaseRunsOnce;
+procedure TTestLightFormReopened.TestSecondClose_SavesTheNewPosition_PreReleaseRunsEachTime;
 VAR Form: TSaveCountForm;
 begin
   Form:= TSaveCountForm.Create(NIL, asPosOnly);
@@ -346,7 +346,7 @@ begin
     Form.Close;
     Assert.AreEqual(2, SaveCount, 'Each close saves the form');
     Assert.AreEqual(240, SavedLeft, 'Second close');
-    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+    Assert.AreEqual(2, Form.PreReleaseCount, 'FormPreRelease runs before each save');
   FINALLY
     FreeAndNil(Form);
   END;
@@ -365,7 +365,7 @@ begin
     Assert.AreEqual(2, SaveCount, 'The open form is saved when the program ends');
     Form.saveBeforeExit;
     Assert.AreEqual(2, SaveCount, 'Told twice: saved once');
-    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+    Assert.AreEqual(2, Form.PreReleaseCount, 'FormPreRelease runs before each save');
   FINALLY
     FreeAndNil(Form);
   END;
@@ -437,7 +437,7 @@ begin
     Form.RaiseInSave:= FALSE;
     Form.Close;
     Assert.AreEqual(3, SaveCount, 'The next close tries again');
-    Assert.AreEqual(1, Form.PreReleaseCount, 'FormPreRelease runs once only');
+    Assert.AreEqual(3, Form.PreReleaseCount, 'FormPreRelease runs before each save');
   FINALLY
     Form.RaiseInSave:= FALSE;
     FreeAndNil(Form);
@@ -481,9 +481,8 @@ begin
     Form.Close;
     Assert.AreEqual(2, Form.PreReleaseCount, 'The next close of the user must try the failed save again (the old code marked the form as saved after the failure)');
 
-    Form.Close;
     Form.saveBeforeExit;
-    Assert.AreEqual(2, Form.PreReleaseCount, 'Once the save worked, the form is saved once only');
+    Assert.AreEqual(2, Form.PreReleaseCount, 'Once the save worked, the automatic save has nothing to do');
   FINALLY
     Form.RaiseInPreRelease:= FALSE;   { The destructor must not raise if a failed assert left the save undone }
     FreeAndNil(Form);

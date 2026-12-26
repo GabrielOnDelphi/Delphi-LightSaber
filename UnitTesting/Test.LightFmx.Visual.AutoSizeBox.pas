@@ -715,6 +715,7 @@ begin
   drawnText(labelOf(Box));   { Applies the default style first }
 
   loadSkinWithRedLabels;
+  CheckSynchronize;          { FMX queues the free of the old label style (TStyledControl.KillResourceLink), and a console runner has no message loop that runs the queue }
   Assert.AreEqual<TAlphaColor>($FF1A1A1A, drawnText(labelOf(Box)).TextSettings.FontColor, 'The bubble must keep its own text colour after a skin change');
 end;
 

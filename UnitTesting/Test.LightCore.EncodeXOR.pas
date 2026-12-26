@@ -41,6 +41,9 @@ type
     [Test]
     procedure TestSimpleDecode_BoundaryChar0;
 
+    [Test]
+    procedure TestSimpleEncode_Decode_AboveChar255;
+
     { NOT encryption tests }
     [Test]
     procedure TestEncodeDecode_NOT_Roundtrip;
@@ -164,6 +167,13 @@ begin
   Assert.AreEqual(#0, Encoded, 'SimpleEncode(#255) should produce #0');
   Decoded := SimpleDecode(Encoded);
   Assert.AreEqual(#255, Decoded, 'Roundtrip should preserve #255');
+end;
+
+procedure TTestEncodeXOR.TestSimpleEncode_Decode_AboveChar255;
+const
+  Original = 'Par' + #$0100 + #$0219 + #$FFFF + 'a1';   { The first and the last code above 255, and one between them }
+begin
+  Assert.AreEqual(Original, SimpleDecode(SimpleEncode(Original)), FALSE, 'A character above code 255 must survive');
 end;
 
 procedure TTestEncodeXOR.TestEncodeDecode_NOT_Roundtrip;

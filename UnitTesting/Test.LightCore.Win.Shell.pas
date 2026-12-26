@@ -7,8 +7,8 @@ unit Test.LightCore.Win.Shell;
    Note: Many functions modify system state (registry, shortcuts) and cannot be fully tested without
    side effects. Tests focus on parameter validation and read-only operations where possible.
 
-   The context menu tests write to the registry, but only under HKEY_CURRENT_USER\Software\Classes,
-   and only under key names that exist for this test (the 'lstest_t28' extensions and TestGuidStr).
+   The AssociationReset and context menu tests write to the registry, but only under HKEY_CURRENT_USER\Software\Classes,
+   and only under key names that exist for this test (the 'lstest195' and 'lstest_t28' extensions and TestGuidStr).
    AddContextMenu and RemoveContextMenu work through HKEY_CLASSES_ROOT.
    A key CREATED there lands in HKEY_LOCAL_MACHINE\Software\Classes,
    but a value written to a key that already exists under HKEY_CURRENT_USER\Software\Classes stays there (https://learn.microsoft.com/en-us/windows/win32/sysinfo/hkey-classes-root-key).
@@ -72,6 +72,21 @@ type
 
     [Test]
     procedure Test_AssociationReset_InvalidExtension_NoDot;
+
+    [Test]
+    procedure Test_AssociationReset_RemovesOnlyWhatAssociateWithWrote;
+
+    [Test]
+    procedure Test_AssociationReset_LeavesNoEmptyKey;
+
+    [Test]
+    procedure Test_AssociationReset_ValueOfOtherProgram_Kept;
+
+    [Test]
+    procedure Test_AssociationReset_OtherFileType_Kept;
+
+    [Test]
+    procedure Test_AssociationReset_OtherProgram_Kept;
 
     { Shortcut tests }
     [Test]
@@ -155,6 +170,8 @@ CONST
   CtxExt      = '.lstest_t28_ctxmenu';
   CtxType     = 'lstest_t28_ctxmenu_file';
   MissingExt  = '.lstest_t28_missing';
+  AssocExt    = '.lstest195';
+  AssocType   = 'lstest195_file';                    { The name that AssociateWith gives to the file type of AssocExt }
   TestCommand = 'LightSaberTestT28';
   TestGuidStr = '{5B1D0C7E-2F8A-4E61-9C3B-7A2D4E8F1B06}';
   ClsidKey    = 'CLSID\' + TestGuidStr;              { A Win32 process sees HKCU\Software\Classes\Wow6432Node\CLSID here (WOW64 redirection) }
@@ -165,7 +182,7 @@ CONST
 { TRUE only for the top-level test keys. The guard keeps a recursive delete away from any other key under HKCU\Software\Classes. }
 function isTestKey(CONST Key: string): Boolean;
 begin
-  Result:= (Key = CtxExt) OR (Key = CtxType) OR (Key = MissingExt) OR (Key = ClsidKey) OR (Key = MappedRoot);
+  Result:= (Key = CtxExt) OR (Key = CtxType) OR (Key = MissingExt) OR (Key = AssocExt) OR (Key = AssocType) OR (Key = ClsidKey) OR (Key = MappedRoot);
 end;
 
 
@@ -362,6 +379,78 @@ begin
     EAssertionFailed,
     'Extension without dot should raise assertion'
   );
+end;
+
+
+procedure TTestShell.Test_AssociationReset_RemovesOnlyWhatAssociateWithWrote;
+begin
+  claimKey(AssocExt);
+  claimKey(AssocType);
+  createKey(AssocExt + '\OpenWithProgids', '');                      { Other programs register themselves here }
+  Assert.IsTrue(AssociateWith(AssocExt, 'LightSaber test', FALSE, FALSE), 'Fixture: AssociateWith failed');
+  Assert.AreEqual(AssocType, readHkcuString(AssocExt, ''), 'Fixture: file type');
+
+  Assert.IsTrue(AssociationReset(AssocExt, FALSE), 'Our own association must be removed');
+  Assert.IsFalse(hkcuKeyExists(AssocType), 'The file type key must not stay behind');
+  Assert.IsTrue(hkcuKeyExists(AssocExt + '\OpenWithProgids'), 'What other programs wrote under the extension must stay');
+  Assert.AreEqual('', readHkcuString(AssocExt, ''), 'The extension must not point to the deleted file type');
+end;
+
+
+procedure TTestShell.Test_AssociationReset_LeavesNoEmptyKey;
+begin
+  claimKey(AssocExt);
+  claimKey(AssocType);
+  Assert.IsTrue(AssociateWith(AssocExt, 'LightSaber test', FALSE, FALSE), 'Fixture: AssociateWith failed');
+
+  Assert.IsTrue(AssociationReset(AssocExt, FALSE), 'Our own association must be removed');
+  Assert.IsFalse(hkcuKeyExists(AssocType), 'The file type key must not stay behind');
+  Assert.IsFalse(hkcuKeyExists(AssocExt), 'An empty extension key must not stay behind');
+end;
+
+
+procedure TTestShell.Test_AssociationReset_ValueOfOtherProgram_Kept;
+VAR Reg: TRegistry;
+begin
+  claimKey(AssocExt);
+  claimKey(AssocType);
+  Assert.IsTrue(AssociateWith(AssocExt, 'LightSaber test', FALSE, FALSE), 'Fixture: AssociateWith failed');
+  Reg:= TRegistry.Create;
+  TRY
+    Assert.IsTrue(Reg.OpenKey(ClassesPath + AssocExt, FALSE), 'Fixture: cannot open the extension key');
+    Reg.WriteString('PerceivedType', 'text');
+  FINALLY
+    FreeAndNil(Reg);
+  END;
+
+  Assert.IsTrue(AssociationReset(AssocExt, FALSE), 'Our own association must be removed');
+  Assert.AreEqual('text', readHkcuString(AssocExt, 'PerceivedType'), 'A value that AssociateWith did not write must stay');
+end;
+
+
+procedure TTestShell.Test_AssociationReset_OtherFileType_Kept;
+begin
+  claimKey(AssocExt);
+  createKey(AssocExt, 'OtherProgram.Document');
+
+  Assert.IsFalse(AssociationReset(AssocExt, FALSE), 'Nothing of ours to remove');
+  Assert.IsTrue(hkcuKeyExists(AssocExt), 'The association of another program must stay');
+  Assert.AreEqual('OtherProgram.Document', readHkcuString(AssocExt, ''));
+end;
+
+
+{ Another program that calls AssociateWith uses the same file type name. Only the command tells whose it is }
+procedure TTestShell.Test_AssociationReset_OtherProgram_Kept;
+begin
+  claimKey(AssocExt);
+  claimKey(AssocType);
+  createKey(AssocExt, AssocType);
+  createKey(AssocType + '\shell\open\command', '"C:\lstest195\Other.exe" "%L"');
+
+  Assert.IsFalse(AssociationReset(AssocExt, FALSE), 'Nothing of ours to remove');
+  Assert.IsTrue(hkcuKeyExists(AssocExt), 'The extension key of another program must stay');
+  Assert.AreEqual(AssocType, readHkcuString(AssocExt, ''));
+  Assert.IsTrue(hkcuKeyExists(AssocType + '\shell\open\command'), 'The file type key of another program must stay');
 end;
 
 

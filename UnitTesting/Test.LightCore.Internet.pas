@@ -67,6 +67,14 @@ type
     { A dotted address whose last octet is 128 or more is a negative LongInt: it must not raise ERangeError }
     [Test]
     procedure TestResolveAddress_DottedAddressHighOctet;
+
+    { LightCore.Win.Internet. The proxy is read from a test key, never from the real Internet Settings }
+    [Test]
+    [TestCase('OneForAll' , '10.20.30.40:8080')]
+    [TestCase('HttpOnly'  , 'http=10.20.30.40:8080')]
+    [TestCase('HttpFirst' , 'http=10.20.30.40:8080;https=1.2.3.4:81')]
+    [TestCase('HttpSecond', 'ftp=1.2.3.4:21;http=10.20.30.40:8080')]
+    procedure TestIE_GetProxySettings(const ProxyServer: string);
   end;
   {$ENDIF}
 
@@ -387,6 +395,11 @@ type
   end;
 
 implementation
+
+{$IFDEF MSWINDOWS}
+uses
+  Winapi.Windows, System.Win.Registry, LightCore.Win.Internet;
+{$ENDIF}
 
 procedure TTestInternet.Setup;
 begin
@@ -798,6 +811,45 @@ VAR
 begin
   Assert.IsTrue(ResolveAddress('10.0.0.200', Address), 'A dotted address must convert');
   Assert.AreEqual(Cardinal(Expected), Address, '10.0.0.200 in network byte order');
+end;
+
+
+{ RegOverridePredefKey maps HKEY_CURRENT_USER to the test key, for this process only (https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regoverridepredefkey) }
+procedure TTestInternetWin.TestIE_GetProxySettings(const ProxyServer: string);
+CONST
+  TestKey     = '\Software\lstest195';
+  SettingsKey = '\Software\Microsoft\Windows\CurrentVersion\Internet Settings';
+VAR
+  Reg: TRegistry;
+  ProxyAdr, ProxyPort: string;
+  IsEnabled, Found: Boolean;
+begin
+  Reg:= TRegistry.Create;
+  TRY
+    Assert.IsFalse(Reg.KeyExists(TestKey), 'The test key already exists in HKCU'+ TestKey +'. Remove it by hand, then run again.');
+    TRY
+      Assert.IsTrue(Reg.OpenKey(TestKey + SettingsKey, TRUE), 'Fixture: cannot create the settings key');
+      Reg.WriteString('ProxyServer', ProxyServer);
+      Reg.WriteBool('ProxyEnable', TRUE);
+      Assert.IsTrue(Reg.OpenKey(TestKey, FALSE), 'Fixture: cannot open the test key');
+
+      Assert.AreEqual<Integer>(ERROR_SUCCESS, RegOverridePredefKey(HKEY_CURRENT_USER, Reg.CurrentKey), 'Fixture: cannot map HKEY_CURRENT_USER');
+      TRY
+        Found:= IE_GetProxySettings(ProxyAdr, ProxyPort, IsEnabled);
+      FINALLY
+        RegOverridePredefKey(HKEY_CURRENT_USER, 0);
+      END;
+    FINALLY
+      Reg.DeleteKey(TestKey);
+    END;
+  FINALLY
+    FreeAndNil(Reg);
+  END;
+
+  Assert.IsTrue(Found, 'The settings must be found');
+  Assert.IsTrue(IsEnabled, 'ProxyEnable');
+  Assert.AreEqual('10.20.30.40', ProxyAdr);
+  Assert.AreEqual('8080', ProxyPort);
 end;
 {$ENDIF}
 

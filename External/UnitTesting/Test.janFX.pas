@@ -84,6 +84,7 @@ TYPE
     [Test] procedure Test_Posterize_NoCrash;
     [Test] procedure Test_Trace_NoCrash;
     [Test] procedure Test_SplitBlur_NoCrash;
+    [Test] procedure Test_SplitBlur_LastRowAndColumn;
 
     { Color channel filters }
     [Test] procedure Test_KeepRed;
@@ -102,6 +103,10 @@ TYPE
 
     { Shadows }
     [Test] procedure Test_Shadows_NoCrash;
+    [Test] procedure Test_ShadowDownLeft_White;
+    [Test] procedure Test_ShadowDownRight_White;
+    [Test] procedure Test_ShadowUpLeft_White;
+    [Test] procedure Test_ShadowUpRight_White;
 
     { Parameter validation / crash prevention }
     [Test] procedure Test_Mosaic_ZeroSize;
@@ -636,6 +641,35 @@ begin
 end;
 
 
+{ The last row and column must not take color from the opposite edge }
+procedure TTestJanFXBitmap.Test_SplitBlur_LastRowAndColumn;
+var
+  i: Integer;
+  r, g, b: Byte;
+begin
+  { White first row on black }
+  SetupBitmap(FSrc, 8, 8, 0, 0, 0);
+  FillChar(FSrc.ScanLine[0]^, 8 * 3, 255);
+  SplitBlur(FSrc, 5);
+  for i:= 0 to 7 do
+    begin
+      GetPixelRGB(FSrc, i, 7, r, g, b);
+      Assert.AreEqual<Integer>(0, r + g + b, 'Last row, x=' + IntToStr(i));
+    end;
+
+  { White first column on black }
+  SetupBitmap(FSrc, 8, 8, 0, 0, 0);
+  for i:= 0 to 7 do
+    FillChar(FSrc.ScanLine[i]^, 3, 255);
+  SplitBlur(FSrc, 5);
+  for i:= 0 to 7 do
+    begin
+      GetPixelRGB(FSrc, 7, i, r, g, b);
+      Assert.AreEqual<Integer>(0, r + g + b, 'Last column, y=' + IntToStr(i));
+    end;
+end;
+
+
 { --- Color channel --- }
 
 procedure TTestJanFXBitmap.Test_KeepRed;
@@ -764,6 +798,64 @@ begin
   FINALLY
     FreeAndNil(Bmp);
   END;
+end;
+
+
+{ Red and green are already 255 where the shadow color is taken from: they must stay 255 }
+procedure TTestJanFXBitmap.Test_ShadowDownLeft_White;
+var
+  r, g, b: Byte;
+begin
+  SetupBitmap(FSrc, 8, 8, 255, 255, 0);
+  FillChar(FSrc.ScanLine[7]^, 8 * 3, 200);
+  ShadowDownLeft(FSrc);
+  GetPixelRGB(FSrc, 0, 7, r, g, b);
+  Assert.AreEqual(255, Integer(r), 'Red');
+  Assert.AreEqual(255, Integer(g), 'Green');
+  Assert.AreEqual(1,   Integer(b), 'Blue: 0 + 1');
+end;
+
+
+{ Red and green are already 255 where the shadow color is taken from: they must stay 255 }
+procedure TTestJanFXBitmap.Test_ShadowDownRight_White;
+var
+  r, g, b: Byte;
+begin
+  SetupBitmap(FSrc, 8, 8, 255, 255, 0);
+  FillChar(FSrc.ScanLine[7]^, 8 * 3, 200);
+  ShadowDownRight(FSrc);
+  GetPixelRGB(FSrc, 7, 7, r, g, b);
+  Assert.AreEqual(255, Integer(r), 'Red');
+  Assert.AreEqual(255, Integer(g), 'Green');
+  Assert.AreEqual(1,   Integer(b), 'Blue: 0 + 1');
+end;
+
+
+procedure TTestJanFXBitmap.Test_ShadowUpLeft_White;
+var
+  r, g, b: Byte;
+begin
+  SetupBitmap(FSrc, 8, 8, 255, 255, 0);
+  FillChar(FSrc.ScanLine[0]^, 8 * 3, 200);
+  shadowUpleft(FSrc);
+  GetPixelRGB(FSrc, 0, 0, r, g, b);
+  Assert.AreEqual(255, Integer(r), 'Red');
+  Assert.AreEqual(255, Integer(g), 'Green');
+  Assert.AreEqual(1,   Integer(b), 'Blue: 0 + 1');
+end;
+
+
+procedure TTestJanFXBitmap.Test_ShadowUpRight_White;
+var
+  r, g, b: Byte;
+begin
+  SetupBitmap(FSrc, 8, 8, 255, 255, 0);
+  FillChar(FSrc.ScanLine[0]^, 8 * 3, 200);
+  shadowUpright(FSrc);
+  GetPixelRGB(FSrc, 7, 0, r, g, b);
+  Assert.AreEqual(255, Integer(r), 'Red');
+  Assert.AreEqual(255, Integer(g), 'Green');
+  Assert.AreEqual(1,   Integer(b), 'Blue: 0 + 1');
 end;
 
 

@@ -171,9 +171,16 @@ type
 
     [Test]
     procedure TestEmailSortByDomain_SameDomain;
+
+    { SendEmail Tests (LightCore.Internet.EmailSender) }
+    [Test]
+    procedure TestSendEmail_MissingAttachment_Raises;
   end;
 
 implementation
+
+uses
+  IdSMTP, LightCore.Internet.EmailSender;
 
 const
   { Fail codes from the unit }
@@ -535,6 +542,28 @@ begin
   FINALLY
     FreeAndNil(Input);
   END;
+end;
+
+{ No mail can leave: the SMTP component has no server. Its connect error is an EEmailSendError too, so the test looks for the file name in the message }
+procedure TTestInternetEmail.TestSendEmail_MissingAttachment_Raises;
+CONST
+  MissingFile = 'C:\lstest195\NoSuchFile.txt';
+VAR
+  SMTP: TIdSMTP;
+  Msg: string;
+begin
+  Assert.IsFalse(FileExists(MissingFile), 'Fixture: the file must not exist');
+  SMTP:= TIdSMTP.Create(NIL);
+  TRY
+    TRY
+      SendEmail(SMTP, 'to@example.com', 'from@example.com', 'Subject', 'Body', '', MissingFile);
+    EXCEPT
+      on E: EEmailSendError do Msg:= E.Message;
+    END;
+  FINALLY
+    FreeAndNil(SMTP);
+  END;
+  Assert.IsTrue(Pos(MissingFile, Msg) > 0, 'The error must name the missing attachment. Message: '+ Msg);
 end;
 
 initialization
