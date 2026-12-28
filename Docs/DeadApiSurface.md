@@ -109,7 +109,7 @@ Six were re-checked by an independent `grep` over the same tree, and all six con
 - **never referenced** (3): `CountCharAppearance`, `IsValidUtf8File`, `IsValidUtf8Stream`
 - **test only** (4): `ContainsUnicodeChars`, `DetectFileEncoding`, `FirstLineFromFile`, `GenerateRandomTextFile`
 
-### LightVcl.Common.PowerUtils.pas  -  7
+### LightVcl.Common.Hw.PowerUtils.pas  -  7
 
 - **never referenced** (3): `InitSystemShutdown`, `MonitorsOff`, `WinExit`
 - **test only** (4): `BatteryAsText`, `IsHibernateAllowed`, `IsPwrShutdownAllowed`, `IsPwrSuspendAllowed`
