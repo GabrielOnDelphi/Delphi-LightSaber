@@ -98,7 +98,6 @@ TYPE
      FLastNavError: string;    { remembered, not acted on. See NavigationCompleted. }
      FLastHttpStatus: Integer; { of that same failed navigation. 0 = no HTTP response arrived }
      FErrorPage   : Boolean;   { the page on screen came with an HTTP error status, so the settle timer sends ErrorPageProbe, not FScript. See NavigationCompleted. }
-     FProbesSent  : Integer;   { ErrorPageProbe calls whose result has not come back yet }
      FChallengeShown: Boolean; { the OnErrorPage handler called the page on screen a challenge. A new navigation clears it. }
      FNavHooked   : Boolean;   { TNavCompletedHandler is registered - see HookNavigation }
      FNavToken    : EventRegistrationToken;
@@ -111,8 +110,8 @@ TYPE
      procedure BrowserCreated     (Sender: TCustomEdgeBrowser; AResult: HResult);
      procedure NavigationStarting (Sender: TCustomEdgeBrowser; Args: TNavigationStartingEventArgs);
      procedure NavigationCompleted(NavigationId: UInt64; IsSuccess: Boolean; WebErrorStatus: COREWEBVIEW2_WEB_ERROR_STATUS; HttpStatus: Integer);
-     procedure sendScript(CONST JavaScript: string);
-     procedure ScriptCompleted(AResult: HResult; CONST AResultObjectAsJson: string);
+     procedure sendScript(CONST JavaScript: string; IsProbe: Boolean);
+     procedure ScriptCompleted(AResult: HResult; CONST AResultObjectAsJson: string; IsProbe: Boolean);
      procedure SettleFire(Sender: TObject);
      procedure GuardFire (Sender: TObject);
      procedure GraceFire (Sender: TObject);
@@ -151,7 +150,7 @@ function JsString(CONST S: string): string;
 IMPLEMENTATION
 
 USES
-  System.StrUtils;
+  LightCore.Internet, System.StrUtils;
 
 
 {-------------------------------------------------------------------------------------------------------------
@@ -207,20 +206,22 @@ TYPE
     The caller's OnPageText, OnFailed and OnErrorPage run inside this call. A Delphi exception must not travel from them into WebView2's native code, so it is handed to ApplicationHandleException. }
   TScriptHandler = class(TInterfacedObject, ICoreWebView2ExecuteScriptCompletedHandler)
    private
-     FReader: TWebPageReader;
-     FTicket: Integer;
+     FReader : TWebPageReader;
+     FTicket : Integer;
+     FIsProbe: Boolean;   { the script was ErrorPageProbe, not the script of the caller }
    public
-     constructor Create(AReader: TWebPageReader; ATicket: Integer);
+     constructor Create(AReader: TWebPageReader; ATicket: Integer; AIsProbe: Boolean);
      destructor Destroy; override;
      function Invoke(ErrorCode: HResult; ResultJson: PWideChar): HResult; stdcall;
    end;
 
 
-constructor TScriptHandler.Create(AReader: TWebPageReader; ATicket: Integer);
+constructor TScriptHandler.Create(AReader: TWebPageReader; ATicket: Integer; AIsProbe: Boolean);
 begin
   inherited Create;
-  FReader:= AReader;
-  FTicket:= ATicket;
+  FReader := AReader;
+  FTicket := ATicket;
+  FIsProbe:= AIsProbe;
   FReader.FHandlers.Add(Self);
 end;
 
@@ -240,7 +241,7 @@ begin
   if FTicket <> FReader.FTicket then EXIT;    { the answer of an earlier job }
 
   TRY
-    FReader.ScriptCompleted(ErrorCode, string(ResultJson));
+    FReader.ScriptCompleted(ErrorCode, string(ResultJson), FIsProbe);
   EXCEPT
     if Assigned(ApplicationHandleException)
     then ApplicationHandleException(Self)
@@ -249,38 +250,21 @@ begin
 end;
 
 
-{ Reason phrases from RFC 9110, section 15; 429 from RFC 6585. A status not listed is shown as a bare number. }
+{ A status that ServerStatus2String does not know is shown as a bare number. }
 function HttpStatusText(Status: Integer): string;
 begin
   { Microsoft: HttpStatusCode is 0 when "the navigation failed before a response was received", for example "if the hostname was not found, or if there was a network error".
     https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2navigationcompletedeventargs2 }
   if Status = 0 then EXIT('no HTTP response');
 
-  case Status of
-    400: Result:= 'Bad Request';
-    401: Result:= 'Unauthorized';
-    403: Result:= 'Forbidden';
-    404: Result:= 'Not Found';
-    405: Result:= 'Method Not Allowed';
-    408: Result:= 'Request Timeout';
-    410: Result:= 'Gone';
-    429: Result:= 'Too Many Requests';
-    500: Result:= 'Internal Server Error';
-    502: Result:= 'Bad Gateway';
-    503: Result:= 'Service Unavailable';
-    504: Result:= 'Gateway Timeout';
-  else
-    Result:= '';
-  end;
-
-  Result:= Trim('HTTP ' + IntToStr(Status) + ' ' + Result);
+  Result:= ServerStatus2String(Status);
+  if Result = IntToStr(Status)
+  then Result:= 'HTTP ' + Result
+  else Result:= 'HTTP ' + IntToStr(Status) + ' ' + Result;
 end;
 
 
 CONST
-  { Starts every result of ErrorPageProbe. ScriptCompleted gets the answers of both scripts, so the result names its own script. }
-  ErrorPageTag = '[TWebPageReader.ErrorPageProbe]';
-
   { Start the result of BuildExtractScript when it is an error message, not page text }
   BadSelectorTag = '[TWebPageReader.BadSelector]';
   ScriptErrorTag = '[TWebPageReader.ScriptError]';
@@ -288,8 +272,8 @@ CONST
   { Reads the visible text of an HTTP error page. Unlike BuildExtractScript it deletes nothing from the page, because the job may go on waiting on this page. }
   ErrorPageProbe =
     '(function(){'+
-    '  try{ return "' + ErrorPageTag + '" + ((document.body && document.body.innerText) || ""); }'+
-    '  catch(e){ return "' + ErrorPageTag + '"; }'+
+    '  try{ return "" + ((document.body && document.body.innerText) || ""); }'+
+    '  catch(e){ return ""; }'+
     '})();';
 
 
@@ -432,7 +416,6 @@ begin
   FLastNavError:= '';
   FLastHttpStatus:= 0;
   FErrorPage   := FALSE;
-  FProbesSent  := 0;
   FPendingNav  := 0;
   FChallengeShown:= FALSE;
   Inc(FTicket);
@@ -574,23 +557,19 @@ begin
   if NOT FBusy then EXIT;
 
   { Both calls are asynchronous - the result arrives in ScriptCompleted }
-  if FErrorPage then
-    begin
-      Inc(FProbesSent);
-      sendScript(ErrorPageProbe);
-    end
-  else
-    sendScript(FScript);
+  if FErrorPage
+  then sendScript(ErrorPageProbe, TRUE)
+  else sendScript(FScript, FALSE);
 end;
 
 
 { See trap 1 in the header. A script that WebView2 does not take gets no answer: the guard timer then ends the job. }
-procedure TWebPageReader.sendScript(CONST JavaScript: string);
+procedure TWebPageReader.sendScript(CONST JavaScript: string; IsProbe: Boolean);
 VAR Handler: ICoreWebView2ExecuteScriptCompletedHandler;
 begin
   if FBrowser.DefaultInterface = NIL then EXIT;
 
-  Handler:= TScriptHandler.Create(Self, FTicket);   { held in a variable, never passed as a temporary }
+  Handler:= TScriptHandler.Create(Self, FTicket, IsProbe); { held in a variable, never passed as a temporary }
   FBrowser.DefaultInterface.ExecuteScript(PWideChar(JavaScript), Handler);
 end;
 
@@ -599,34 +578,26 @@ end;
     - a result that is undefined, and a script that throws, both give the JSON text null. That is no page text.
     - "If the method is run after the NavigationStarting event during a navigation, the script runs in the new document when loading it, around the time ContentLoading is run."
       So when a page is being replaced while the settle timer fires, the extractor runs in a document that has no text yet. The job then waits on for the completion of that navigation, which restarts the settle. }
-procedure TWebPageReader.ScriptCompleted(AResult: HResult; CONST AResultObjectAsJson: string);
+procedure TWebPageReader.ScriptCompleted(AResult: HResult; CONST AResultObjectAsJson: string; IsProbe: Boolean);
 VAR Text: string;
 begin
   if NOT FBusy then EXIT;
 
+  { The text of an error page never reaches OnPageText. A probe that failed or gave no text ends nothing: the job waits on. }
+  if IsProbe then
+    begin
+      if Winapi.Windows.Succeeded(AResult) AND (AResultObjectAsJson <> 'null')
+      then errorPageRead(UnwrapEnvelope(AResultObjectAsJson));
+      EXIT;
+    end;
+
   if Winapi.Windows.Failed(AResult) then
     begin
-      { A failed result carries no ErrorPageTag, so it cannot be matched to its script. While a probe is out, the failure is counted as the probe's and the job waits on.
-        At worst a failed FScript then ends at the guard timer instead of at once. }
-      if FProbesSent > 0 then
-        begin
-          Dec(FProbesSent);
-          EXIT;
-        end;
-
       Fail(poNavFailed, 'The extractor script failed. HRESULT $'+ IntToHex(AResult, 8));
       EXIT;
     end;
 
   Text:= UnwrapEnvelope(AResultObjectAsJson);
-
-  { The text of an error page never reaches OnPageText }
-  if StartsStr(ErrorPageTag, Text) then
-    begin
-      if FProbesSent > 0 then Dec(FProbesSent);
-      errorPageRead(Copy(Text, Length(ErrorPageTag) + 1, MaxInt));
-      EXIT;
-    end;
 
   if StartsStr(BadSelectorTag, Text) then
     begin

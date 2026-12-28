@@ -232,26 +232,15 @@ end;
   Uses a temporary TStringList to avoid slow UI refreshes during deletion.
   Note: O(n²) algorithm - may be slow for very large lists (10000+ items). }
 function TCubicListBox.RemoveDuplicates: Integer;
-VAR i1, i2, IsBreakTime: Integer;
+VAR i1, i2: Integer;
     TSL: TStringList;
 begin
  TSL:= TStringList.Create;
  TRY
-  TSL.BeginUpdate;
   TSL.Assign(Items);     { Don't delete directly from Items because it will refresh and be too slow }
   Result:= 0;
-  IsBreakTime:= 0;
 
   for i1:= TSL.Count-1 downto 1 DO
-   begin
-    { Refresh GUI periodically during long operations }
-    inc(IsBreakTime);
-    if IsBreakTime > 8000 then
-     begin
-      Update;
-      IsBreakTime:= 0;
-     end;
-
     for i2:= i1-1 downto 0 DO
      if SameText(TSL.Strings[i1], TSL.Strings[i2]) then
       begin
@@ -259,9 +248,7 @@ begin
        inc(Result);
        Break;
       end;
-   end;
 
-  TSL.EndUpdate;
   Items.Assign(TSL);
  FINALLY
    FreeAndNil(TSL);
@@ -376,32 +363,30 @@ end;
 procedure TCubicListBox.DeleteSelected(FreeObject: Boolean= FALSE);
 VAR i, Current: Integer;
 begin
- if SelCountEx> 0
- then
-   begin
-     Current:= -1;
-     for i:= Items.Count-1 downto 0 DO
-       if Selected[i] then
-         begin
-           Current:= i;                      { Remember the last item selected }
-           VAR Obj:= Items.Objects[i];
-           if FreeObject and (Obj <> nil) then FreeAndNil(Obj);
-           Items.Delete(i);
-         end;
+ Current:= -1;
+ for i:= Items.Count-1 downto 0 DO
+   if Selected[i] then
+     begin
+       Current:= i;                      { Remember the last item selected }
+       VAR Obj:= Items.Objects[i];
+       if FreeObject and (Obj <> nil) then FreeAndNil(Obj);
+       Items.Delete(i);
+     end;
 
-     if Items.Count = 0 then EXIT;
+ if Current < 0 then                     { Nothing was selected }
+  begin
+   BipErrorShort;
+   EXIT;
+  end;
 
-     { MOVE THE CURSOR DOWN }
-     if Current < 0                          { If nothing was selected, I select the first item }
-     then Current:= 0
-     else
-       if Current >= Items.Count             { If I can go down, move cursor to the next row... }
-       then Current:= Items.Count-1;         { ...if not, select the last item. }
+ if Items.Count = 0 then EXIT;
 
-     Selected[Current]:= TRUE;
-     ItemIndex:= Current;
-   end
- else BipErrorShort;
+ { MOVE THE CURSOR DOWN }
+ if Current >= Items.Count               { If I can go down, move cursor to the next row... }
+ then Current:= Items.Count-1;           { ...if not, select the last item. }
+
+ Selected[Current]:= TRUE;
+ ItemIndex:= Current;
 end;
 
 
@@ -489,10 +474,8 @@ end;
 
 
 procedure TCubicListBox.DeselectAll;
-VAR I: Integer;
 begin
-  for I:= 0 to Items.Count- 1
-    DO Selected[I]:= FALSE;
+  ClearSelection;
 end;
 
 

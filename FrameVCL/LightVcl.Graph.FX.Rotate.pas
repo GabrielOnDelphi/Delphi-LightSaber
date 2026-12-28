@@ -365,59 +365,6 @@ begin
   Bmp.Modified:= TRUE;   { Fires OnChange. Drawing through a private DC does not do it }
 end;
 
-{      if AdjustSize
-      then
-       begin
-        DiffW:= 0;
-        DiffH:= 0;
-       end
-      else
-       begin
-        DiffW:= Bmp.Width  - Integer(Tmp.GetWidth);
-        DiffH:= Bmp.Height - Integer(Tmp.GetHeight);
-       end;}
- {
- Procedure TwndMS.FormClick(Sender: TObject);
-  Var
-     GP  : TGPImage;
-     GPGR: TGPGraphics;
- Begin
-  GP:= TGPImage.Create('C:\LazLogo Blue.png', True);
-   Try
-	GP.RotateFlip(Rotate180FlipNone);
-	GPGR:= TGPGraphics.Create(wndMS.Canvas.Handle);
-	 Try
-	  GPGR.DrawImage(GP, 0, 0);
-	 Finally
-	  GPGR.Free;
-	 End;
-   Finally
-	GP.Free;
-   End;
- End;   }
-
-(*
- if code above doesn't work, try this:
- graphics := TGPGraphics.Create(DC);
- Image:= TGPImage.Create('..\GrapeBunch.bmp');
- LMatrix:= TGPMatrix.Create(1, 0, 0, 1,100, 200); //Change the X and Y //coordinates with respect to <'le of rotation.
- graphics.SetTransform(LMatrix);
- graphics.RotateTransform(270); //Pass the angle of rotation
- graphics.DrawImage(Image,0,0,Image.GetWidth,Image.GetHeight);
- Image.Free;
- graphics.Free;
-
- or
-
- Image:= TGPImage.Create('Image1.bmp');
- ....
- gr.RotateTransform(30);//rotate 30 degrees
- gr.DrawImage(image, x, y);//draw image at x,y
- There are several overloaded version of DrawImage(), one of which will
- allow you to scale and/or skew the image
-*)
-
-
 
 
 
@@ -542,37 +489,6 @@ end;
 
 
 
- {
-//https://forum.lazarus.freepascal.org/index.php?topic=38426.0
-  function RotateLazarus(FileName: string): TBitmap; // support png also
-  Var
-      BGRAout, BGRAin: TBGRABitmap;
- Begin
-  Result:= TBitmap.Create;
-  PIC:= TPicture.Create;
-   Try
-	PIC.LoadFromFile(FileName);
- 
-	BGRAout:= TBGRABitmap.Create(PIC.Width, PIC.Height, BGRAPixelTransparent);
-	 Try
-	  BGRAin:= TBGRABitmap.Create(PIC.Bitmap);
-	   Try
-		BGRAout.PutImageAngle(PIC.Width, PIC.Height, BGRAin, 180, rfBestQuality);
-	   Finally
-		BGRAin.Free;
-	   End;
-	  PIC.Assign(BGRAout);
-	 Finally
-	  BGRAout.Free;
-	 End;
-	Result.Assign(PIC);
-   Finally
-	PIC.Free;
-   End;
- End;  }
-
-
-
 { Pixel-by-pixel rotation using BitBlt.
   Warning: Very slow and produces poor quality results.
   This function uses radians. lWidth and lHeight are passed but ignored - the bitmap dimensions are used.
@@ -653,66 +569,6 @@ begin
    DeleteDC(hNewBitmapDC);
  END;
 end;
-
-
-
-
-
-
-(*
-{-------------------------------------------------------------------------------------------------------------
-   ROTATE ClockWise
-   Angles: 90, 180, 270
--------------------------------------------------------------------------------------------------------------}
-
-{ 36 ms }
-procedure Rotate90(Bmp: TBitmap);        { Source http://stackoverflow.com/questions/10546582/rotate-timage-in-delphi }
-VAR
-  x,y:integer;
-  p: array[0..2] of TPoint;
-  OutBmp: TBitmap;
-begin
- x:= Bmp.Width;
- y:= Bmp.Height;
-
- OutBmp:= TBitmap.Create;
- TRY
-  OutBmp.Width := y;   { Flip resolution }
-  OutBmp.Height:= x;
-
-  p[0].X:= y;
-  p[0].Y:= 0;
-  p[1].X:= y;
-  p[1].Y:= x;
-  p[2].X:= 0;
-  p[2].Y:= 0;
-
-  PlgBlt(OutBmp.Canvas.Handle, p, Bmp.Canvas.Handle, 0,0,x,y,0,0,0);
-  Bmp.Assign(OutBmp);
- FINALLY
-  FreeAndNil(OutBmp);
- END;
-end;
-
-
-
-{ 16ms }
-procedure Rotate180(Bmp: TBitmap);     { Source: http://www.delphipraxis.net/111932-bild-um-angegebene-90%B0-180%B0-270%B0-drehen.html }
-var dx, dy : integer;
-begin
- dx:= Bmp.Width;
- dy:= Bmp.Height;
- Bmp.Canvas.CopyRect(Rect(0,0,dx,dy), Bmp.Canvas,Rect(dx,dy,0,0));
-end;
-
-
-
-{ 39ms }
-procedure Rotate270(Bmp: TBitmap);  { I also tried this but it takes 350ms: http://www.efg2.com/Lab/ImageProcessing/FlipReverseRotate.htm }
-begin
- RotateBitmapPLG(Bmp, DegToRad(270), TRUE, clPurple);
-end;
-*)
 
 
 

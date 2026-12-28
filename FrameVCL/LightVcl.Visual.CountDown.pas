@@ -142,10 +142,7 @@ end;
 
 procedure TLightCountDown.Restart;
 begin
-  Reset;                      { Reset the time left to its original value }
- Timer.Enabled:= TRUE;
- if ActivityIndic <> NIL then ActivityIndic.Animate:= TRUE;
- if Taskbar <> NIL then Taskbar.ProgressValue:= 0;
+ Start;
 end;
 
 
@@ -210,7 +207,6 @@ begin
  if FStartValue <> Value then
   begin
    FStartValue:= Value;
-   FTimeLeft:= Value;
    Reset;
 
    { Update associated indicators }

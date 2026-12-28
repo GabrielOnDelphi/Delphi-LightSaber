@@ -720,7 +720,6 @@ begin
   inherited Resize;
 
   if (Series= NIL)
-  OR (csCreating in ControlState)
   OR (Series.Count= 0)                                                                             { KEEP THIS ORDER }
   OR (Length(Series[0].DataPoints)= 0)
   then EXIT;

@@ -285,27 +285,10 @@ end;
 
 { Draws centered text using specified font parameters. Text is drawn with transparent background. }
 procedure CenterText(BMP: TBitmap; CONST Text: string; CONST FontName: string; FontSize: Integer; FontColor: TColor);
+VAR aFont: RFont;
 begin
- if BMP = NIL
- then raise Exception.Create('CenterText: BMP parameter cannot be nil');
-
- if Text > '' then
-  begin
-   BMP.Canvas.Lock;   { Can run on a worker thread: see ReleaseCanvasDC }
-   TRY
-     TRY
-       BMP.Canvas.Brush.Style:= bsClear;  { Transparent background }
-       BMP.Canvas.Font.Name:= FontName;
-       BMP.Canvas.Font.Size:= FontSize;
-       BMP.Canvas.Font.Color:= FontColor;
-       BMP.Canvas.TextOut((BMP.Width- BMP.Canvas.TextWidth(Text)) DIV 2, (BMP.Height- BMP.Canvas.TextHeight(Text)) DIV 2, Text);
-     FINALLY
-       ReleaseCanvasDC(BMP);
-     END;
-   FINALLY
-     BMP.Canvas.Unlock;
-   END;
-  end;
+ aFont.Clear(FontName, FontSize, FontColor);
+ CenterText(BMP, Text, aFont);
 end;
 
 
@@ -389,10 +372,7 @@ begin
  if SrcBMP = NIL
  then raise Exception.Create('AspectIsSmaller: SrcBMP parameter cannot be nil');
 
- if (SrcBMP.Height <= 0) OR (Height <= 0)
- then raise Exception.Create('AspectIsSmaller: Height parameters must be greater than zero');
-
- Result:= (SrcBMP.Width / SrcBMP.Height) < (Width / Height);
+ Result:= AspectIsSmaller(Width, Height, SrcBMP.Width, SrcBMP.Height);
 end;
 
 
@@ -415,12 +395,7 @@ begin
  if BMP = NIL
  then raise Exception.Create('AspectOrientation: BMP parameter cannot be nil');
 
- if BMP.Width > BMP.Height
- then Result:= orLandscape
- else
-   if BMP.Width < BMP.Height
-   then Result:= orPortrait
-   else Result:= orSquare;
+ Result:= AspectOrientation(BMP.Width, BMP.Height);
 end;
 
 
@@ -440,8 +415,7 @@ end;
   Returns False only for Portrait orientation. }
 function IsLandscape(Width, Height: Integer): Boolean;
 begin
- var Orientation:= AspectOrientation(Width, Height);
- Result:= (Orientation = orLandscape) OR (Orientation = orSquare);
+ Result:= Width >= Height;
 end;
 
 
@@ -551,8 +525,7 @@ end;
   Does not clear/fill the destination first - caller should prefill if needed. }
 procedure CenterBitmap(Source, InDest: TBitmap);
 VAR
-   SrcTop, SrcLeft, SrcRight, SrcBottom: Integer;
-   DestLeft, DestRight, DestTop, DestBottom: Integer;
+   W, H, SrcTop, SrcLeft, DestTop, DestLeft: Integer;
    SrcDC, DestDC: HDC;
    OldSrcBitmap, OldDestBitmap: HGDIOBJ;
 begin
@@ -573,47 +546,13 @@ begin
     OR (InDest.Width = 0) OR (InDest.Height = 0)
     then EXIT;
 
-    { Calculate vertical (Y) coordinates }
-    if Source.Height < InDest.Height
-    then
-     begin
-      { Source is shorter - center it vertically in destination }
-      SrcTop:= 0;
-      SrcBottom:= Source.Height;
-
-      DestTop:= (InDest.Height- Source.Height) DIV 2;
-      DestBottom:= DestTop+ Source.Height
-     end
-    else
-     begin
-      { Source is taller - take center portion of source }
-      SrcTop:= (Source.Height- InDest.Height) DIV 2;
-      SrcBottom:= SrcTop+ InDest.Height;
-
-      DestTop:= 0;
-      DestBottom:= InDest.Height;
-     end;
-
-    { Calculate horizontal (X) coordinates }
-    if Source.Width < InDest.Width
-    then
-     begin
-      { Source is narrower - center it horizontally in destination }
-      SrcLeft := 0;
-      SrcRight:= Source.Width;
-
-      DestLeft:= (InDest.Width- Source.Width) DIV 2;
-      DestRight:= DestLeft+ Source.Width;
-     end
-    else
-     begin
-      { Source is wider - take center portion of source }
-      SrcLeft := (Source.Width - InDest.Width) DIV 2;
-      SrcRight:= SrcLeft+ InDest.Width;
-
-      DestLeft:= 0;
-      DestRight:= InDest.Width;
-     end;
+    { The part that both pictures have room for, centered in each of them }
+    W:= Min(Source.Width,  InDest.Width);
+    H:= Min(Source.Height, InDest.Height);
+    SrcLeft := (Source.Width  - W) DIV 2;
+    SrcTop  := (Source.Height - H) DIV 2;
+    DestLeft:= (InDest.Width  - W) DIV 2;
+    DestTop := (InDest.Height - H) DIV 2;
 
     { Copied through two private DCs, not through the canvases, so no canvas DC is left behind (can run on a worker
       thread: see ReleaseCanvasDC). Source.Handle and InDest.Handle free any existing canvas DC first. }
@@ -630,8 +569,8 @@ begin
           if OldDestBitmap = 0 then RaiseLastOSError;
           TRY
             { Same call as TCanvas.CopyRect makes. Both rectangles have the same size, so nothing is stretched }
-            if NOT StretchBlt(DestDC, DestLeft, DestTop, DestRight- DestLeft, DestBottom- DestTop,
-                              SrcDC,  SrcLeft,  SrcTop,  SrcRight - SrcLeft,  SrcBottom - SrcTop, SRCCOPY)
+            if NOT StretchBlt(DestDC, DestLeft, DestTop, W, H,
+                              SrcDC,  SrcLeft,  SrcTop,  W, H, SRCCOPY)
             then RaiseLastOSError;
             GdiFlush;   { InDest is a DIB section: GDI must finish before anybody reads its bits }
           FINALLY

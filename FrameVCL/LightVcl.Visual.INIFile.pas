@@ -134,13 +134,12 @@ end;
 { Optimization trick: the most common/used controls are on top of the list. This way we have a higher chance to exit faster the list, without going through all lines }
 function TIniFileVCL.IsSupported(WinCtrl: TComponent): Boolean;
 begin
- Result:= inherited IsSupported(WinCtrl)
+ Result:= inherited IsSupported(WinCtrl)             { Also TCubicSpinEditD: it is a TSpinEdit }
        OR WinCtrl.InheritsFrom (TCubicSpinEditSplit)
        OR WinCtrl.InheritsFrom (TlightPathEdit)
        OR WinCtrl.InheritsFrom (TLightFloatSpinEdit)
        OR WinCtrl.InheritsFrom (TLightFileList)
        OR WinCtrl.InheritsFrom (TCubicListBox)
-       OR WinCtrl.InheritsFrom (TCubicSpinEditD)
        OR WinCtrl.InheritsFrom (TLogViewer)  //Note: The "master" of the verbosity events is the Grid not the trackbar
        ;
 end;
@@ -182,8 +181,7 @@ begin
      IniFile.SaveForm(Form, Form.AutoState);
    EXCEPT
      ON EIniFileexception DO
-       if AppData <> NIL
-       then AppData.LogWarn('Cannot save INI file: '+ IniFile.FileName);
+       AppData.LogWarn('Cannot save INI file: '+ IniFile.FileName);
    END;
   FINALLY
     FreeAndNil(IniFile);
@@ -216,8 +214,7 @@ begin
      IniFile.LoadForm(Form, Form.AutoState);
    EXCEPT
      ON EIniFileException DO
-       if AppData <> NIL
-       then AppData.LogWarn('Cannot load INI file: '+ IniFile.FileName);
+       AppData.LogWarn('Cannot load INI file: '+ IniFile.FileName);
    END;
   FINALLY
     FreeAndNil(IniFile);

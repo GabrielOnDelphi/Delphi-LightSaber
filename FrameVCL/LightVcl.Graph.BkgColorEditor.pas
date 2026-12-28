@@ -332,9 +332,6 @@ begin
  { Average color }
  if radImageAverage.Checked OR radUserColor.Checked
  then radShapeSolid.Checked:= TRUE;
-
- {$IFDEF TESTER}
- frmTester.PreviewEffects(Sender); {$ENDIF}
 end;
 
 

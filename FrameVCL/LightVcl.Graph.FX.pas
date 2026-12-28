@@ -122,22 +122,13 @@ end;
 
 { Crop the 'BMP' to fit into the MasterBMP dimensions. Centers the image before cropping. }
 procedure CropBitmap(BMP: TBitmap; CONST MasterBMP: TBitmap);
-VAR HalfX, HalfY: Integer;
 begin
  Assert(BMP <> NIL, 'CropBitmap: BMP is nil');
  Assert(MasterBMP <> NIL, 'CropBitmap: MasterBMP is nil');
  Assert(MasterBMP.Width > 0, 'CropBitmap: MasterBMP.Width must be > 0');
  Assert(MasterBMP.Height > 0, 'CropBitmap: MasterBMP.Height must be > 0');
 
- HalfX:= (BMP.Width  - MasterBMP.Width)  DIV 2;
- HalfY:= (BMP.Height - MasterBMP.Height) DIV 2;
-
- if HalfX < 0
- then HalfX:= 0;
- if HalfY < 0
- then HalfY:= 0;
-
- CropBitmap(BMP, HalfX, HalfY, MasterBMP.Width, MasterBMP.Height);
+ CropBitmap(BMP, MasterBMP.Width, MasterBMP.Height);
 end;
 
 
@@ -164,7 +155,6 @@ begin
 
  { Create bitmap and set its size }
  Result:= CreateBitmap(OutWidth, OutHeight);
- Assert(Result <> NIL, 'TileBitmap: Failed to create output bitmap');
 
  TRY
    for TileX:= 0 TO (OutWidth div BMP.Width) do
@@ -186,9 +176,17 @@ VAR
    w, h, iCol, iRow: Integer;
    OutputBMP, MirrorBMP, MirrorDownBMP, DoubleMirror: TBitmap;
 
-   procedure StitchBitmap(CurrBitmap: TBitmap);
+   { Every second column is mirrored to the right, every second row is turned upside down }
+   function pickTile(Col, Row: Integer): TBitmap;
+   VAR FlipX, FlipY: Boolean;
    begin
-     OutputBMP.Canvas.Draw(iCol * w, iRow * h, CurrBitmap);
+     FlipX:= Odd(Col) AND TileType.Horizon;
+     FlipY:= Odd(Row) AND TileType.Vertical;
+
+     if FlipX AND FlipY then EXIT(DoubleMirror);
+     if FlipX then EXIT(MirrorBMP);
+     if FlipY then EXIT(MirrorDownBMP);
+     Result:= BMP;
    end;
 
 begin
@@ -203,7 +201,6 @@ begin
  DoubleMirror := NIL;
 
  OutputBMP:= CreateBitmap(OutWidth, OutHeight);
- Assert(OutputBMP <> NIL, 'TileBitmapMirror: Failed to create output bitmap');
  TRY
   w:= BMP.Width;
   h:= BMP.Height;
@@ -237,43 +234,14 @@ begin
 
  if TileType.OneRow
  then
-  { Flip only horizontally }
+  { One row, in the middle of the output. Flip only horizontally }
   for iCol:= 0 TO (OutWidth div w) DO
-     if (iCol mod 2 = 0)                                                        { Even columns }
-     then OutputBMP.Canvas.Draw (iCol* w, (OutHeight - h) DIV 2, BMP)
-     else
-        if TileType.Horizon
-        then OutputBMP.Canvas.Draw (iCol* w, (OutHeight - h) DIV 2, MirrorBMP)  { Apply mirrored BMP }
-        else OutputBMP.Canvas.Draw (iCol* w, (OutHeight - h) DIV 2, BMP)        { Apply normal BMP }
-
+    OutputBMP.Canvas.Draw(iCol* w, (OutHeight - h) DIV 2, pickTile(iCol, 0))
  else
   { Flip horizontally & also vertically }
   for iRow:= 0 TO (OutHeight div h) DO
    for iCol:= 0 TO (OutWidth div w) DO
-      if (iRow mod 2 = 0)                                                       { Even rows }
-      then
-          if (iCol mod 2 = 0)                                                   { Even columns }
-          then StitchBitmap(BMP)
-          else
-             if TileType.Horizon
-             then StitchBitmap(MirrorBMP)                                       { Apply mirrored BMP }
-             else StitchBitmap(BMP)                                             { Apply normal BMP }
-      else                                                                      { Odd rows }
-          if (iCol mod 2 = 0)                                                   { Even columns }
-          then
-             if TileType.Vertical
-             then StitchBitmap(MirrorDownBMP)
-             else StitchBitmap(BMP)
-          else
-             if TileType.Horizon AND TileType.Vertical
-             then StitchBitmap(DoubleMirror)
-             else
-               if TileType.Horizon
-               then StitchBitmap(MirrorBMP)
-               else
-                 if TileType.Vertical
-                 then StitchBitmap(MirrorDownBMP)
-                 else StitchBitmap(BMP);
+     OutputBMP.Canvas.Draw(iCol* w, iRow* h, pickTile(iCol, iRow));
 
    BMP.Assign(OutputBMP);
  FINALLY

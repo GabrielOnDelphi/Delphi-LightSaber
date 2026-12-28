@@ -120,12 +120,6 @@ TYPE
  procedure DrawChevron  (Canvas: TCanvas; Direction: TScrollDirection; Location: TPoint; Size: Integer); deprecated 'Call directly VCLGhraphUtil instead.' { Draws arrows that look like ">" which can point in any TScrollDirection }
  procedure DrawArrow    (Canvas: TCanvas; Direction: TScrollDirection; Location: TPoint; Size: Integer); deprecated 'Call directly VCLGhraphUtil instead.' { Draws a solid triangular arrow that can point in any TScrollDirection }
 
- //Moved here to eliminate dependencies
- // c:\Projekte\CommonLib\Dependencies\code_that_depends_on_ext_lib.pas
- //procedure DrawCheck  (Canvas: TCanvas; Location : TPoint; Size: Integer; Shadow: Boolean = True);     deprecated 'Call directly VCLGhraphUtil instead.' { Draws checkmarks of any Size at Location with/out a shadow. }
- //procedure DrawChevron(Canvas: TCanvas; Direction: TScrollDirection; Location: TPoint; Size: Integer); deprecated 'Call directly VCLGhraphUtil instead.' { Draws arrows that look like ">" which can point in any TScrollDirection }
- //procedure DrawArrow  (Canvas: TCanvas; Direction: TScrollDirection; Location: TPoint; Size: Integer); deprecated 'Call directly VCLGhraphUtil instead.' { Draws a solid triangular arrow that can point in any TScrollDirection }
-
 {-------------------------------------------------------------------------------------------------------------
    Themes
 -------------------------------------------------------------------------------------------------------------}
@@ -528,29 +522,10 @@ end;
 
 
 { Mixing two colors. Usage: NewColor:= BlendColors(Color1, Color2, blending level 0 to 100).
-  A=0 returns Color2, A=100 returns Color1.    Source: http://rmklever.com/?cat=6
-  Note: 'x div 255' replaces the original 'x shr 8'. Delphi SHR is a LOGICAL shift, so for v1 < v2
-  the negative intermediate became a huge positive number: ERangeError under $R+ (this unit used to
-  force $R+ from AntialisedLine onward), garbage-then-truncate under $R-. DIV is exact and also
-  reaches the endpoints (the shr-256 approximation could never return pure Color1). }
+  A=0 returns Color2, A=100 returns Color1.    Source: http://rmklever.com/?cat=6 }
 function BlendColors(Color1, Color2: TColor; A: Byte): TColor;
-var
-  c1, c2: LongInt;
-  r, g, b, v1, v2: byte;
 begin
-  A:= Round(2.55 * A);
-  c1 := ColorToRGB(Color1);
-  c2 := ColorToRGB(Color2);
-  v1:= Byte(c1);
-  v2:= Byte(c2);
-  r:= v2 + A * (v1 - v2) div 255;
-  v1:= Byte(c1 shr 8);
-  v2:= Byte(c2 shr 8);
-  g:= v2 + A * (v1 - v2) div 255;
-  v1:= Byte(c1 shr 16);
-  v2:= Byte(c2 shr 16);
-  b:= v2 + A * (v1 - v2) div 255;
-  Result := (b shl 16) + (g shl 8) + r;
+  Result:= MixColors(Color1, Color2, Round(2.55 * A));
 end;
 
 
@@ -562,17 +537,6 @@ begin                                                        //BackgndColor:= $0
  G := GetGValue (aColor);                                    {green}
  B := GetBValue (aColor);                                    {blue}
 end;
-
-{ old code. give range check errors. need to disable range check?
-procedure SplitColor2RGB_(aColor: TColor; VAR R,G,B: Byte);
-VAR i: longint;
-begin
-  i:= ColorToRGB(culoare);
-  R:=  i AND $0000FF;
-  G:= (i shr 8) AND $0000FF;
-  B:= (i shr 8) shr 8;
-end; }
-
 
 
 function RGB2Color(R,G,B: Integer): Cardinal;                                                { uses WinApi.Windows.RGB(R,G,B) }
@@ -620,36 +584,8 @@ end;
   Converts bitmap to pf24bit if not already.
   Tester: c:\Projects\Testers\gr cGraphicsTester\Tester.dpr }
 procedure ReplaceColor(BMP: TBitmap; OldColor, NewColor: TColor);
-VAR
-   x, y: Integer;
-   R,G,B: Byte;
-   R_,G_,B_: Byte;
-   aPixel: PRGBTriple;
-   RowStart: PRGBTriple;
 begin
- Assert(BMP <> NIL, 'ReplaceColor: Bitmap cannot be nil');
-
- SplitColor2RGB(OldColor, R,  G,  B);     { Accepts system colors too }
- SplitColor2RGB(NewColor, R_, G_, B_);
-
- BMP.PixelFormat := pf24bit;
- for y := 0 to BMP.Height - 1 do
-  begin
-   RowStart := BMP.ScanLine[y];  { Get scanline once per row for efficiency }
-   for x := 0 to BMP.Width - 1 do
-    begin
-      aPixel := RowStart;
-      Inc(aPixel, x);
-      if  (aPixel^.rgbtRed   = R)
-      AND (aPixel^.rgbtGreen = G)
-      AND (aPixel^.rgbtBlue  = B) then
-       begin
-        aPixel^.rgbtRed   := R_;
-        aPixel^.rgbtGreen := G_;
-        aPixel^.rgbtBlue  := B_;
-       end;
-    end;
-  end;
+ ReplaceColor(BMP, OldColor, NewColor, 0, 0, 0);
 end;
 
 

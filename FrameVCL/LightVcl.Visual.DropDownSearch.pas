@@ -294,9 +294,6 @@ begin
         lbxSearch.Visible := False;
         FCurrentFilter := Text;
       end;
-
-    else
-      FIsNavigating := FALSE;
   end;
 end;
 

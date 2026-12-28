@@ -90,29 +90,22 @@ end;
 
 
 
-{ Appends S to Path, ensuring a single backslash separator }
-function SlashSep(const Path, S: String): String;
-begin
-  if (Path = '') OR (Path[Length(Path)] <> '\')
-  then Result := Path + '\' + S
-  else Result := Path + S;
-end;
-
-
-{$IFDEF msWindows}
  {$WARN SYMBOL_PLATFORM OFF}
 { Reads all directories in ParentDirectory, adds their names to DirectoryList, and returns the number added.
-  Note: FindFirst's Attr parameter controls inclusion, not exclusion. To filter out hidden/system folders,
-  we must check each found folder's attributes individually after FindFirst/FindNext returns them. }
+  FindFirst leaves out the hidden and the system folders when faHidden and faSysFile are not in Attr. }
 function TLightDirListBox.ReadDirectoryNames(const ParentDirectory: string; DirectoryList: TStringList): Integer;
 var
-  Status: Integer;
+  Attr, Status: Integer;
   SearchRec: TSearchRec;
 begin
   Assert(DirectoryList <> NIL, 'DirectoryList is nil in ReadDirectoryNames');
   Result := 0;
 
-  Status := FindFirst(SlashSep(ParentDirectory, '*.*'), faAnyFile, SearchRec);
+  Attr := faDirectory;
+  if FShowHidden then Attr := Attr or faHidden;
+  if FShowSystem then Attr := Attr or faSysFile;
+
+  Status := FindFirst(Trail(ParentDirectory)+ '*.*', Attr, SearchRec);
   try
    while Status = 0 do
     begin
@@ -124,18 +117,6 @@ begin
        AND (SearchRec.Name <> 'System Volume Information')                                         { Excluded - causes "File access denied" when double-clicked }
        then
         begin
-         { Filter based on ShowHidden/ShowSystem settings }
-         if (NOT FShowHidden) AND ((SearchRec.Attr and faHidden) <> 0) then
-           begin
-             Status := FindNext(SearchRec);
-             Continue;
-           end;
-         if (NOT FShowSystem) AND ((SearchRec.Attr and faSysFile) <> 0) then
-           begin
-             Status := FindNext(SearchRec);
-             Continue;
-           end;
-
          DirectoryList.Add(SearchRec.Name);
          Inc(Result);
         end;
@@ -147,7 +128,6 @@ begin
   end;
 end;
  {$WARN SYMBOL_PLATFORM On}
-{$ENDIF}
 
 
 

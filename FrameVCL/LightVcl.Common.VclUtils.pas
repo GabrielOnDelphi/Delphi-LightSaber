@@ -315,21 +315,12 @@ begin
  if Control = NIL
  then raise Exception.Create('BlinkControl: Control parameter cannot be nil');
 
- Control.Visible:= FALSE;
- Control.Update;
- Sleep(100);
- Control.Visible:= TRUE;
- Control.Update;
- Sleep(100);
- Control.Visible:= FALSE;
- Control.Update;
- Sleep(100);
- Control.Visible:= TRUE;
- Control.Update;
- Sleep(100);
- Control.Visible:= FALSE;
- Control.Update;
- Sleep(100);
+ for VAR i:= 1 to 5 DO
+  begin
+   Control.Visible:= NOT Odd(i);
+   Control.Update;
+   Sleep(100);
+  end;
  Control.Visible:= TRUE;
 end;
 
@@ -554,18 +545,10 @@ end;
 { Returns True if the component (TMenuItem, TButton, etc) has an Action assigned.
   Uses RTTI to check for the Action property. }
 function HasAction(Component: TComponent): Boolean;
-VAR Action: TObject;
 begin
-  if Component = NIL
-  then EXIT(FALSE);
-
-  if System.TypInfo.IsPublishedProp(Component, 'Action') then
-    begin
-     Action:= GetObjectProp(Component, 'Action');
-     Result:= Action <> nil;
-    end
-  else
-     Result:= FALSE;
+  Result:= (Component <> NIL)
+       AND System.TypInfo.IsPublishedProp(Component, 'Action')
+       AND (GetObjectProp(Component, 'Action') <> NIL);
 end;
 
 
@@ -603,32 +586,14 @@ end;
 
 { Recursively sets visibility for ParentMenu and all its children (submenus). }
 procedure SetChildVisibility(ParentMenu: TMenuItem; Enabled, Visible: Boolean);
-VAR I: Integer;
-
- procedure Parse(SubItem: TMenuItem);
- VAR J: Integer;
- begin
-  if SubItem.Count > 0 then
-   for J:= 0 TO SubItem.Count-1 DO
-    begin
-     MenuVisibility(SubItem.Items[J], Enabled, Visible);
-     Parse(SubItem.Items[J]);
-    end;
- end;
-
+VAR i: Integer;
 begin
  if ParentMenu = NIL
  then raise Exception.Create('SetChildVisibility: ParentMenu parameter cannot be nil');
 
- { The parent itself }
  MenuVisibility(ParentMenu, Enabled, Visible);
-
- { All items in the Parent menu }
- for I:= 0 TO ParentMenu.Count-1 DO
-  begin
-   MenuVisibility(ParentMenu.Items[I], Enabled, Visible);
-   Parse(ParentMenu.Items[I]);
-  end;
+ for i:= 0 to ParentMenu.Count-1 DO
+   SetChildVisibility(ParentMenu.Items[i], Enabled, Visible);
 end;
 
 

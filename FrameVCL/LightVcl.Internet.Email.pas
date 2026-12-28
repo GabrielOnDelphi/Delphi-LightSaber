@@ -70,13 +70,6 @@ begin
           + '?subject=' + encodeMailto(subject)
           + '&body='    + encodeMailto(mesaj);
  Result:= Winapi.ShellAPI.ShellExecute(vcl.Forms.Application.Handle, 'open', PChar(MailBody), NIL, NIL, SW_Normal);
-(*
- Sleep(500);                                                                                       {give mail prog time to open}
- keybd_Event(VK_MENU, 0, 0, 0);                                                                    {get email prog menu}
- keybd_Event(ord('S'), 0, 0, 0);                                                                   {s for send}
- keybd_Event(ord('S'), 0, KEYEVENTF_KEYUP, 0);                                                     {click}
- keybd_Event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);                                                      {exit menu}
-*)
 end;
 
 

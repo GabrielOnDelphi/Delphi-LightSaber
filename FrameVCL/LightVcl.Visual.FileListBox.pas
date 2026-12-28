@@ -220,10 +220,8 @@ end;
 
 
 procedure TLightFileList.DeselectAll;
-VAR i: Integer;
 begin
- for i:= 0 to Count-1 DO
-  Selected[i]:= FALSE;
+ ClearSelection;
 end;
 
 
@@ -290,30 +288,6 @@ begin
   inherited Change;
 end;
 
-
-
-
-
-(*
-procedure TLightFileList.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-VAR PrevItem: Integer;
-begin
- PrevItem:= ItemIndex;
- inherited; x
- if (Count> 0)
- AND ( PrevItem<> ItemIndex )                                                                      { Clicked on an item different from the currently selected one
- AND Assigned(FOnSelChanged)
- then FOnSelChanged(Self, PrevItem);
-end;
-
-procedure TLightFileList.KeyDown(VAR Key: Word; Shift: TShiftState);
-begin
- inherited KeyDown(Key, Shift);
- if (Count> 0) AND ( (Key= VK_DOWN) OR (Key= VK_UP) )                                              { Pressed Up/Down arrow key? }
- then
-   if Assigned(FOnSelChanged)
-   then FOnSelChanged(Self);
-end; *)
 
 
 

@@ -97,18 +97,8 @@ end;
   That overshoot is what a WALLPAPER wants - BioniX calls this routine exactly that way.
   If you need the result to stay INSIDE the box (a thumbnail in a grid cell, for instance), do NOT call this overload - call SmartStretch(BMP, MaxWidth, MaxHeight, roFit). }
 procedure SmartStretch(BMP: TBitmap; CONST MaxWidth, MaxHeight: Integer);
-VAR ResizeOpp: RResizeParams;
 begin
-  Assert(BMP <> NIL, 'SmartStretch: BMP parameter cannot be nil');
-  Assert(MaxWidth > 0, 'SmartStretch: MaxWidth must be > 0');
-  Assert(MaxHeight > 0, 'SmartStretch: MaxHeight must be > 0');
-
-  ResizeOpp.Reset;
-  ResizeOpp.MaxWidth := MaxWidth;
-  ResizeOpp.MaxHeight:= MaxHeight;
-
-  ResizeOpp.ComputeOutputSize(BMP.Width, BMP.Height);
-  Stretch(BMP, ResizeOpp.OutW, ResizeOpp.OutH);
+  SmartStretch(BMP, MaxWidth, MaxHeight, roAutoDetect);
 end;
 
 
@@ -128,8 +118,7 @@ begin
   ResizeOpp.MaxHeight := MaxHeight;
   ResizeOpp.ResizeOpp := ResizeOp;
 
-  ResizeOpp.ComputeOutputSize(BMP.Width, BMP.Height);
-  Stretch(BMP, ResizeOpp.OutW, ResizeOpp.OutH);
+  SmartStretch(BMP, ResizeOpp);
 end;
 
 
@@ -174,8 +163,7 @@ begin
   ResizeOpp.MaxHeight:= MaxHeight;
   ResizeOpp.FitTolerance:= FitTolerance;
 
-  ResizeOpp.ComputeOutputSize(BMP.Width, BMP.Height);
-  Stretch(BMP, ResizeOpp.OutW, ResizeOpp.OutH);
+  SmartStretch(BMP, ResizeOpp);
 end;
 
 
@@ -245,30 +233,21 @@ begin
  Assert(BMP.Width > 0, 'StretchProport: BMP.Width must be > 0');
  Assert(BMP.Height > 0, 'StretchProport: BMP.Height must be > 0');
 
- { Compare aspect ratios using cross-multiplication to avoid division by zero }
- if Int64(MaxWidth) * BMP.Height = Int64(MaxHeight) * BMP.Width
+ if AspectIsSmaller(BMP, MaxWidth, MaxHeight)
  then
-   { Same ratio - scale to exact target size }
-   begin
-    NewWidth := MaxWidth;
-    NewHeight:= MaxHeight;
-   end
+  { Image is narrower (portrait-ish) relative to target - constrain by height }
+  begin
+   NewWidth := MulDiv(MaxHeight, BMP.Width, BMP.Height);
+   if NewWidth = 0 then NewWidth:= 1;
+   NewHeight:= MaxHeight;
+  end
  else
-   if AspectIsSmaller(BMP, MaxWidth, MaxHeight)
-   then
-    { Image is narrower (portrait-ish) relative to target - constrain by height }
-    begin
-     NewWidth := MulDiv(MaxHeight, BMP.Width, BMP.Height);
-     if NewWidth = 0 then NewWidth:= 1;
-     NewHeight:= MaxHeight;
-    end
-   else
-    { Image is wider (landscape-ish) relative to target - constrain by width }
-    begin
-     NewHeight:= MulDiv(MaxWidth, BMP.Height, BMP.Width);
-     if NewHeight = 0 then NewHeight:= 1;
-     NewWidth := MaxWidth;
-    end;
+  { Image has the ratio of the target, or is wider (landscape-ish) - constrain by width }
+  begin
+   NewHeight:= MulDiv(MaxWidth, BMP.Height, BMP.Width);
+   if NewHeight = 0 then NewHeight:= 1;
+   NewWidth := MaxWidth;
+  end;
 
  Stretch(BMP, NewWidth, NewHeight);
 end;

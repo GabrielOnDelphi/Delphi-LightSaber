@@ -827,30 +827,18 @@ end;
 
 { Remove duplicate lines from the memo (case-insensitive comparison).
   Returns the number of lines removed.
-  Uses a TStringList copy for performance (avoids GUI refresh on each delete).
-  Periodically calls Update to keep GUI responsive during large operations. }
+  Uses a TStringList copy for performance (avoids GUI refresh on each delete). }
 function TLightMemo.RemoveDuplicates: Integer;
-VAR i1, i2, IsBreakTime: Integer;
+VAR i1, i2: Integer;
     TSL: TStringList;
 begin
  TSL:= TStringList.Create;
  TRY
   TSL.Text:= Text;                                                                                 { Work on copy - direct edits would trigger slow GUI refreshes. Not Lines: with WordWrap, Lines holds the rows on screen }
   Result:= 0;
-  IsBreakTime:= 0;
 
   { Compare each line with all previous lines, delete if duplicate found }
   for i1:= TSL.Count-1 downto 1 DO
-   begin
-    { Refresh GUI periodically during long operations }
-    inc(IsBreakTime);
-    if IsBreakTime > 8000 then
-     begin
-      Update;
-      IsBreakTime:= 0;
-     end;
-
-    { Check if current line is duplicate of any earlier line }
     for i2:= i1-1 downto 0 DO
      if SameText(TSL.Strings[i1], TSL.Strings[i2]) then
       begin
@@ -858,7 +846,6 @@ begin
        inc(Result);
        Break;                                                                                      { Found duplicate, no need to check further }
       end;
-   end;
 
   Lines.Text:= TSL.Text;
  FINALLY

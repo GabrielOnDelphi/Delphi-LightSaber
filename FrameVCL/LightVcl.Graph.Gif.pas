@@ -173,10 +173,6 @@ begin
        Renderer.NextFrame;
        SaveFrame(BMP, i, OutputFolder);
       end;
-
-      { Sanity check }
-      if FrameCount < 1
-      then AppDataCore.LogWarn('GIF frame count mismatch!');
    FINALLY
     FreeAndNil(BMP);
    END;

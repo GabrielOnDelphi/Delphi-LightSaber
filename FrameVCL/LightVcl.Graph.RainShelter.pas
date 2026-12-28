@@ -70,10 +70,8 @@ CONST
    UTILS
 -------------------------------------------------------------------------------------------------------------}
 function IsRainShelter(CONST FileName: string): Boolean;
-VAR sExtension: string;
 begin
- sExtension:= ExtractFileExt(FileName);
- Result:= SameText(sExtension, RainDrop);
+ Result:= IsRainDrop(FileName);
 end;
 
 
@@ -321,16 +319,10 @@ begin
   Result:= NIL;
   Obj:= TRainShelter.Create;
   TRY
-    if Obj.LoadFromFile(FileName)
-    AND (Obj.OrigImage <> NIL) then
+    if Obj.LoadFromFile(FileName) then
       begin
-        Result:= TBitmap.Create;
-        TRY
-          Result.Assign(Obj.OrigImage);
-        EXCEPT
-          FreeAndNil(Result);   { Don't leak the half-built bitmap if Assign fails (OOM) }
-          RAISE;
-        END;
+        Result:= Obj.OrigImage;
+        Obj.OrigImage:= NIL;   { The caller owns the bitmap now }
       end;
   FINALLY
     FreeAndNil(Obj);

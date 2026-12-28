@@ -72,8 +72,8 @@ INTERFACE
 
 USES
   Winapi.Windows, Winapi.Messages,
-  System.SysUtils, System.Classes, System.IniFiles, Vcl.Controls, Vcl.Forms,
-  LightCore.AppData, LightVcl.Common.Dialogs, LightVcl.Common.CenterControl, LightVcl.Common.IniFile;
+  System.SysUtils, System.Classes, Vcl.Controls, Vcl.Forms,
+  LightCore.AppData,LightVcl.Common.CenterControl, LightVcl.Common.IniFile;
 
 CONST
   WM_POSTINIT = WM_APP + 745;   // LEGACY trigger for the post-init step. Nothing in LightSaber posts it any more (see SchedulePostInitialize); kept public because an application might. Both routes run RunPostInitialize, and it executes only once.
@@ -95,8 +95,7 @@ TYPE
     FPostInitDone: Boolean;      { RunPostInitialize must execute exactly once, no matter which of the two triggers arrives (the queued entry, or a legacy WM_POSTINIT posted by an application). }
     class VAR FQueryEndSessionDepth: Integer;   { Above 0 while a TLightForm answers WM_QUERYENDSESSION. One counter for all forms: an MDI main form calls the CloseQuery of each child from inside its own answer. }
     procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
-    procedure QueuedPostInitialize;   { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
-    procedure RunPostInitialize;
+    procedure RunPostInitialize;   { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
     procedure returnBorrowedControls;
   protected
     FFormSaved: Boolean;         { TRUE after saveBeforeExit ran, also when it raised. The next show or close of the form sets it back to FALSE. Always FALSE while FormPreRelease runs }
@@ -149,8 +148,6 @@ begin
   ScreenSnap:= TRUE;
   Position  := poDesigned;  // Without this we cannot restore form's position on screen!
   Showhint  := TRUE;
-  FFormSaved:= FALSE;
-  FSavingInProgress:= FALSE;
 
   FAutoSaveForm := AutoSaveForm; // Default value. Can be overriden by AppData.CreateForm
 end;
@@ -401,13 +398,7 @@ end;
   This is also what the FMX twin already does - see LightFmx.Common.AppData.Form.pas, TLightForm.Loaded. }
 procedure TLightForm.SchedulePostInitialize;
 begin
-  TThread.ForceQueue(NIL, QueuedPostInitialize);
-end;
-
-
-procedure TLightForm.QueuedPostInitialize;
-begin
-  RunPostInitialize;
+  TThread.ForceQueue(NIL, RunPostInitialize);
 end;
 
 
@@ -496,7 +487,7 @@ end;
 
 procedure TLightForm.DoDestroy;
 begin
-  TThread.RemoveQueuedEvents(QueuedPostInitialize);   { Cancel the entry queued by SchedulePostInitialize, if it did not run yet (form freed before the message queue drained) - it holds Self. Same guard as the FMX twin. }
+  TThread.RemoveQueuedEvents(RunPostInitialize);   { Cancel the entry queued by SchedulePostInitialize, if it did not run yet (form freed before the message queue drained) - it holds Self. Same guard as the FMX twin. }
   returnBorrowedControls;   { Before inherited, which runs OnDestroy: OnDestroy may free the forms that own the borrowed controls. Before saveBeforeExit, so a save that raises cannot skip it. }
   saveBeforeExit;
   inherited;
@@ -682,33 +673,12 @@ end;
 -----------------------------------------------------------------------------------------------------------------------}
 
 procedure TLightForm.SaveForm;
-VAR
-   IniFile: TIniFileVCL;
 begin
-  if TAppDataCore.Initializing
-  AND (Self= Application.MainForm) then
-   begin
-     if TAppDataCore.RunningHome
-     then MessageError('Closing application while still initializing!');
-     Exit; // We don't save anything if the start up was improper!
-   end;
-
   {$IFDEF DEBUG}
   ScanForDangerousTabStops(Self);
   {$ENDIF}
 
-  IniFile:= TIniFileVCL.Create(Self.Name);
-  TRY
-   TRY
-     IniFile.SaveForm(Self, AutoState);
-   EXCEPT
-     ON EIniFileException DO
-       if AppData <> NIL
-       then AppData.LogWarn('Cannot save INI file: '+ IniFile.FileName);
-   END;
-  FINALLY
-    FreeAndNil(IniFile);
-  END;
+  LightVcl.Visual.INIFile.SaveForm(Self);   { Qualified: the bare name is this method }
 end;
 
 

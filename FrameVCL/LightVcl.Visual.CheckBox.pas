@@ -174,8 +174,7 @@ end;
 procedure TLightCheckBox.CMFontChanged(var Message:TMessage);
 begin
   inherited;
-  if AutoSize
-  then AdjustBounds;
+  AdjustBounds;
 end;
 
 
@@ -185,8 +184,7 @@ end;
 procedure TLightCheckBox.CMStyleChanged(var Message: TMessage);
 begin
   inherited;
-  if AutoSize
-  then AdjustBounds;
+  AdjustBounds;
 end;
 
 
@@ -194,8 +192,7 @@ end;
 procedure TLightCheckBox.UpdateStyleElements;
 begin
   inherited;
-  if AutoSize
-  then AdjustBounds;
+  AdjustBounds;
 end;
 
 
@@ -206,8 +203,7 @@ end;
 procedure TLightCheckBox.CreateWnd;
 begin
   inherited CreateWnd;
-  if AutoSize
-  then AdjustBounds;
+  AdjustBounds;
 end;
 
 

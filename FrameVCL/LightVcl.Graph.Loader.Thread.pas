@@ -10,6 +10,7 @@
   Images are automatically resized to Width, Height.
   When the thumbnail of an image is ready, it is put in a Queue by PushPicture which also informs the caller that the thumbnail is ready (via a WM_THUMBNAIL_NOTIFY signal).
   The caller gets the picture from queue using PopPicture (the image is deleted from queue).
+  A file that is missing or cannot be loaded gives no thumbnail and no signal. So never count the signals to know the file: PopPicture(FileIndex) returns the position of the file in FileList.
   The caller is responsible for freeing the thumbnail.
 
   HOW TO USE IT:
@@ -25,7 +26,7 @@
 
      procedure TForm1.WMThumbnailReady(VAR AMessage: TMessage);
      begin
-       BMP:= BkgThread.PopPicture;
+       BMP:= BkgThread.PopPicture(FileIndex);
        if BMP <> NIL then
         begin
          Show(BMP);
@@ -62,15 +63,20 @@ CONST
    WM_THUMBNAIL_NOTIFY = WM_APP + 1;
 
 TYPE
+  RReadyThumb = record
+    BMP: TBitmap;
+    FileIndex: Integer;                           { Position of the file in FileList }
+  end;
+
   TBkgImgLoader = class(TThread)
   private
     FWndHandle : HWND;
-    ReadyThumbs: TQueue<TBitmap>;
+    ReadyThumbs: TQueue<RReadyThumb>;
     FQueueLock : TCriticalSection;
     Fexception : exception;
     procedure DoHandleexception;    
-    procedure PushPicture(APicture: TBitmap);
-    procedure ProcessFile(const AFileName: string);
+    procedure PushPicture(APicture: TBitmap; AFileIndex: Integer);
+    procedure ProcessFile(const AFileName: string; AFileIndex: Integer);
   protected
     procedure Execute; override;
     procedure Handleexception; virtual;
@@ -82,7 +88,8 @@ TYPE
     constructor Create(CONST AWndHandle: HWND);   { Handler to the caller window. The thread will inform the caller that a new thumbnail is ready via this handle }
     destructor Destroy; override;
 
-    function  PopPicture: TBitmap;
+    function  PopPicture: TBitmap; overload;
+    function  PopPicture(OUT FileIndex: Integer): TBitmap; overload;   { FileIndex = position of the file in FileList, -1 when the queue is empty }
   end;
 
 
@@ -105,7 +112,7 @@ begin
  inherited Create(TRUE);                                                                           { Create suspended }
  Assert(IsWindow(AWndHandle), 'TBkgImgLoader.Create: AWndHandle must be a valid window handle');
  FWndHandle      := AWndHandle;
- ReadyThumbs     := TQueue<TBitmap>.Create;
+ ReadyThumbs     := TQueue<RReadyThumb>.Create;
  FQueueLock      := TCriticalSection.Create;
  SilentErrors    := False;    { If True, a failed image is skipped: no raise, no log line }
  Width           := 256;
@@ -152,7 +159,7 @@ begin
  if ReadyThumbs <> NIL then
    while ReadyThumbs.Count > 0 DO
     begin
-     BMP:= ReadyThumbs.Dequeue;
+     BMP:= ReadyThumbs.Dequeue.BMP;
      FreeAndNil(BMP);
     end;
  FreeAndNil(FileList);   { No-op for Started threads (Execute's FINALLY freed+niled it). REQUIRED for never-Started threads: TThread.ShutdownThread calls Terminate BEFORE Resume, and ThreadProc then skips Execute entirely ('if not Thread.Terminated' - System.Classes), so Execute's FINALLY never runs for them. }
@@ -172,15 +179,15 @@ end;
 --------------------------------------------------------------------------------------------------}
 
 procedure TBkgImgLoader.Execute;
-VAR CurFile: string;
+VAR i: Integer;
 begin
  Assert(FileList <> NIL, 'TBkgImgLoader.Execute: FileList must be assigned before starting the thread!');
 
  TRY
-   for CurFile in FileList DO
+   for i:= 0 to FileList.Count-1 DO
     TRY
       if Terminated then EXIT;
-      ProcessFile(CurFile);
+      ProcessFile(FileList[i], i);
     EXCEPT
       //todo 1: trap only specific exceptions (EFOpenError, EInvalidGraphic, etc.)
       Handleexception;                                                  { Catch all exceptions to prevent thread crash. Delphi TThread requires this. }
@@ -193,7 +200,7 @@ end;
 
 { Loads a single image file, resizes it to Width x Height, and pushes it to the queue.
   On failure: re-raises (Execute then logs it), or skips the file silently when SilentErrors is True. }
-procedure TBkgImgLoader.ProcessFile(CONST AFileName: string);
+procedure TBkgImgLoader.ProcessFile(CONST AFileName: string; AFileIndex: Integer);
 VAR
    BMP: TBitmap;
    Resize: RResizeParams;
@@ -220,7 +227,7 @@ begin
   if BMP <> NIL then
     if Terminated
     then FreeAndNil(BMP)                                               { Thread terminated - free bitmap since caller won't receive it }
-    else PushPicture(BMP);
+    else PushPicture(BMP, AFileIndex);
 
  EXCEPT
    //todo 1: trap only specific exceptions (EFOpenError, EInvalidGraphic, etc.)
@@ -264,11 +271,14 @@ end;
    PUSH RESULTS TO QUEUE
 --------------------------------------------------------------------------------------------------}
 
-procedure TBkgImgLoader.PushPicture(APicture: TBitmap);     { Push thumbnail in queue }
+procedure TBkgImgLoader.PushPicture(APicture: TBitmap; AFileIndex: Integer);     { Push thumbnail in queue }
+VAR Thumb: RReadyThumb;
 begin
+ Thumb.BMP:= APicture;
+ Thumb.FileIndex:= AFileIndex;
  FQueueLock.Enter;
  TRY
-   ReadyThumbs.Enqueue(APicture);
+   ReadyThumbs.Enqueue(Thumb);
  FINALLY
    FQueueLock.Leave;
  END;
@@ -282,16 +292,27 @@ end;
 
 { Retrieves the next ready thumbnail from the queue.
   Returns NIL if the queue is empty. Caller is responsible for freeing the returned bitmap. }
-function TBkgImgLoader.PopPicture: TBitmap;
+function TBkgImgLoader.PopPicture(OUT FileIndex: Integer): TBitmap;
+VAR Thumb: RReadyThumb;
 begin
+ Thumb.BMP:= NIL;
+ Thumb.FileIndex:= -1;
  FQueueLock.Enter;
  TRY
    if ReadyThumbs.Count > 0
-   then Result:= ReadyThumbs.Dequeue
-   else Result:= NIL;
+   then Thumb:= ReadyThumbs.Dequeue;
  FINALLY
    FQueueLock.Leave;
  END;
+ FileIndex:= Thumb.FileIndex;
+ Result:= Thumb.BMP;
+end;
+
+
+function TBkgImgLoader.PopPicture: TBitmap;
+VAR FileIndex: Integer;
+begin
+ Result:= PopPicture(FileIndex);
 end;
 
 

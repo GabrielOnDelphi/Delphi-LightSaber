@@ -42,7 +42,7 @@ USES
 IMPLEMENTATION
 
 USES
-   LightVcl.Graph.Bitmap;
+   LightVcl.Graph.Bitmap, LightVcl.Graph.Util;
 
 
 
@@ -85,19 +85,6 @@ begin
 end;
 
 
-TYPE
-  { Windows DIBs store pixels in BGR order, not RGB.
-    Field order must match TRGBTriple: Blue at offset 0, then Green, then Red.
-    This is critical for correct color channel blending and transparency comparison. }
-  TBGR = record
-    B: Byte;
-    G: Byte;
-    R: Byte;
-  end;
-  TBGRArray = array[0..MaxInt div SizeOf(TBGR)-1] of TBGR;   { The largest array the compiler accepts, so that range checking never refuses a column of a wide bitmap }
-  pBGRArray = ^TBGRArray;
-
-
 { Pure Pascal alpha blending (no WinAPI).
 
   Parameters:
@@ -114,8 +101,7 @@ procedure AlphaBlendBitmaps(MainBitmap, SmallBitmap: TBitmap; CONST Transparency
 VAR
    Col, DestCol: Integer;
    BlendRatio, BlendRatioMin, Row: Integer;
-   ScanLine1, ScanLine2: pBGRArray;
-   ScanlinesOut: array of pBGRArray;
+   ScanLine1, ScanLine2: PRGB24Array;
    MaxCol: Integer;
 begin
  if MainBitmap = NIL
@@ -131,11 +117,6 @@ begin
  then raise Exception.Create('AlphaBlendBitmaps: x and y must be non-negative');
 
  MainBitmap.PixelFormat:= pf24bit;
-
- { Cache scanlines for faster access }
- SetLength(ScanlinesOut, MainBitmap.Height);
- for Row:= 0 to MainBitmap.Height-1
-  DO ScanlinesOut[Row]:= MainBitmap.ScanLine[Row];
 
  { Blend ratio: 256-based fixed point for fast integer math }
  BlendRatio    := Round((Transparency / 100) * 256);
@@ -158,14 +139,11 @@ begin
    for Col:= 0 to MaxCol-1 DO
     begin
      DestCol:= Col + x;
-     ScanlinesOut[Row][DestCol].R:= (BlendRatio * Scanline1[DestCol].R + BlendRatioMin * Scanline2[Col].R) SHR 8;
-     ScanlinesOut[Row][DestCol].G:= (BlendRatio * Scanline1[DestCol].G + BlendRatioMin * Scanline2[Col].G) SHR 8;
-     ScanlinesOut[Row][DestCol].B:= (BlendRatio * Scanline1[DestCol].B + BlendRatioMin * Scanline2[Col].B) SHR 8;
+     ScanLine1[DestCol].R:= (BlendRatio * Scanline1[DestCol].R + BlendRatioMin * Scanline2[Col].R) SHR 8;
+     ScanLine1[DestCol].G:= (BlendRatio * Scanline1[DestCol].G + BlendRatioMin * Scanline2[Col].G) SHR 8;
+     ScanLine1[DestCol].B:= (BlendRatio * Scanline1[DestCol].B + BlendRatioMin * Scanline2[Col].B) SHR 8;
     end;
   end;
-
- { Dynamic array is auto-freed when it goes out of scope, but explicit cleanup for clarity }
- SetLength(ScanlinesOut, 0);
 end;
 
 
@@ -183,8 +161,7 @@ end;
 function TransparencyBlend(MainBitmap, SmallBitmap: TBitmap; CONST TransparentColor: TColor; CONST x, y: Integer): TBitmap;
 VAR
    Row, Col, DestCol, MaxWidth, MaxHeight, MaxCol: Integer;
-   ScanLine2: pBGRArray;
-   ScanlinesOut: array of pBGRArray;
+   ScanLine2, OutLine: PRGB24Array;
    PixelColor, KeyColor: TColor;
 begin
  if MainBitmap = NIL
@@ -215,11 +192,6 @@ begin
  TRY
    Result.Assign(MainBitmap);
 
-   { Cache output scanlines for faster access }
-   SetLength(ScanlinesOut, MainBitmap.Height);
-   for Row:= 0 to MainBitmap.Height-1
-     DO ScanlinesOut[Row]:= Result.ScanLine[Row];
-
    { Calculate max column to prevent writing beyond output width }
    MaxCol:= MaxWidth - x;
    if MaxCol > SmallBitmap.Width
@@ -231,6 +203,7 @@ begin
      if Row >= SmallBitmap.Height + y
      then Break;  { No more rows to process }
 
+     OutLine  := Result.ScanLine[Row];
      ScanLine2:= SmallBitmap.Scanline[Row-y];
 
      for Col:= 0 to MaxCol-1 DO
@@ -241,13 +214,10 @@ begin
        if PixelColor <> KeyColor then
         begin
          DestCol:= Col + x;
-         ScanlinesOut[Row][DestCol]:= Scanline2[Col];
+         OutLine[DestCol]:= Scanline2[Col];
         end;
       end;
     end;
-
-   { Explicit cleanup - dynamic array auto-frees but this documents intent }
-   SetLength(ScanlinesOut, 0);
  EXCEPT
    FreeAndNil(Result);   { We only free the result in case of failure }
    RAISE;
@@ -259,30 +229,6 @@ end;
 
 
 { TImageList.GetBitmap fails to preserve the transparency, so we need our own utility }
-(* OLD
-procedure GetTransparentBitmapFromImagelist(ImageList: TImageList; Index:integer; Bitmap: TBitmap);
-var
-  i: Integer;
-  P: Pointer;
-begin
-  Bitmap.SetSize(ImageList.Width, ImageList.Height);
-  Bitmap.PixelFormat := pf32bit;
-  if ImageList.ColorDepth = cd32Bit then
-      begin
-        Bitmap.Transparent := False;
-        Bitmap.AlphaFormat := afDefined;
-      end
-  else
-      Bitmap.Transparent := TRUE;
-
-  P := Bitmap.ScanLine[Bitmap.Height - 1];   // Don't use 0 (first line) because the actual raw image data it is bottom up
-  for i := 0 to Bitmap.Height-1 do
-      FillChar(P^, Vcl.Graphics.BytesPerScanLine(Bitmap.Width, 32, 32) * Bitmap.Height, 0);
-
-  ImageList_Draw(ImageList.Handle, Index, Bitmap.Canvas.Handle, 0, 0, ILD_TRANSPARENT);
-end;   *)
-
-
 { The memory of each scanline is cleared separately, to avoid overwriting unintended parts of the bitmap. }
 procedure GetTransparentBitmapFromImagelist(ImageList: TImageList; Index: Integer; Bitmap: TBitmap);
 var

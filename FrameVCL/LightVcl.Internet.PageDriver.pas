@@ -310,6 +310,7 @@ TYPE
     procedure sendNextCall;
     procedure sendIsolatedCall(CONST Method, Params: string);
     procedure isolatedAnswered(CONST Json: string);
+    function  answerOk(CONST Json: string; OUT Info: string; OUT X, Y: Integer): Boolean;
     procedure insertFocused(CONST Json: string);
     procedure typeFocused(CONST Json: string);
     procedure typeKeysFocused(CONST Json: string);
@@ -379,7 +380,7 @@ USES
   LightCore, LightVcl.Internet.Browser;
 
 CONST
-  BrowserHint = 'Is the WebView2 runtime installed, and is WebView2Loader.dll x64 beside the exe?';
+  BrowserHint = 'Is the WebView2 runtime installed, and is WebView2Loader.dll ' + {$IFDEF WIN64}'x64'{$ELSE}'x86'{$ENDIF} + ' beside the exe?';
   PressKeyTimeOut = 5000;
   AutoAttachMethod = 'Target.setAutoAttach';   { see USER AGENT OVERRIDE in the header }
   DocScriptCall    = 'AddScriptToExecuteOnDocumentCreated';   { see DOCUMENT SCRIPT in the header }
@@ -560,8 +561,7 @@ end;
 { Every internal script returns an object: ok, fatal (waiting longer cannot help), info, and for a mouse click x and y.
   An answer that is no object - the page navigated away while the script ran, or the script did not parse - gives Ok FALSE and names the raw answer. }
 procedure readAnswer(CONST Json: string; OUT Ok, Fatal: Boolean; OUT Info: string; OUT X, Y: Integer);
-VAR
-  Value, Field: TJSONValue;
+VAR Value: TJSONValue;
 begin
   Ok   := FALSE;
   Fatal:= FALSE;
@@ -577,20 +577,11 @@ begin
         EXIT;
       end;
 
-    Field:= TJSONObject(Value).GetValue('ok');
-    Ok:= (Field is TJSONBool) AND TJSONBool(Field).AsBoolean;
-
-    Field:= TJSONObject(Value).GetValue('fatal');
-    Fatal:= (Field is TJSONBool) AND TJSONBool(Field).AsBoolean;
-
-    Field:= TJSONObject(Value).GetValue('info');
-    if Field <> NIL then Info:= Field.Value;
-
-    Field:= TJSONObject(Value).GetValue('x');
-    if Field is TJSONNumber then X:= TJSONNumber(Field).AsInt;
-
-    Field:= TJSONObject(Value).GetValue('y');
-    if Field is TJSONNumber then Y:= TJSONNumber(Field).AsInt;
+    Ok   := Value.GetValue<Boolean>('ok', FALSE);
+    Fatal:= Value.GetValue<Boolean>('fatal', FALSE);
+    Info := Value.GetValue<string>('info', '');
+    X    := Value.GetValue<Integer>('x', 0);
+    Y    := Value.GetValue<Integer>('y', 0);
   FINALLY
     FreeAndNil(Value);
   END;
@@ -733,14 +724,6 @@ function locateScript(CONST Selector: string): string;
 begin
   Result:= wrapScript(findElement(Selector) + ScrollToCentre + DisabledCheck + HitTest +
     'return {ok:true,x:x,y:y,info:"mouse click at "+x+","+y};');
-end;
-
-
-{ WaitClickable: the same checks as cmMouse makes before its click, and no click. None of its answers is fatal, so the step polls until they pass or it times out. }
-function clickableScript(CONST Selector: string): string;
-begin
-  Result:= wrapScript(findElement(Selector) + ScrollToCentre + DisabledCheck + HitTest +
-    'return {ok:true,info:"reachable at "+x+","+y};');
 end;
 
 
@@ -1007,17 +990,11 @@ end;
 
 { An integer field of a script answer; 0 when there is none }
 function jsonInt(CONST Json, Name: string): Integer;
-VAR Value, Field: TJSONValue;
+VAR Value: TJSONValue;
 begin
-  Result:= 0;
   Value:= TJSONObject.ParseJSONValue(Json);
   TRY
-    if Value is TJSONObject then
-      begin
-        Field:= TJSONObject(Value).GetValue(Name);
-        if Field is TJSONNumber
-        then Result:= TJSONNumber(Field).AsInt;
-      end;
+    Result:= Value.GetValue<Integer>(Name, 0);   { also 0 when Value is NIL: TJSONValue.FindValue tests Self }
   FINALLY
     FreeAndNil(Value);
   END;
@@ -2019,7 +1996,7 @@ begin
     skWaitFor  : sendScript(waitForScript (Step.Target));
     skWaitGone : sendScript(waitGoneScript(Step.Target));
     skWaitUntil: sendScript(waitUntilScript(Step.Target));
-    skWaitClickable: sendScript(clickableScript(Step.Target));
+    skWaitClickable: sendScript(locateScript(Step.Target));   { the same checks as cmMouse makes before its click, and no click. None of its answers is fatal, so the step polls until they pass or it times out. }
   else
     Assert(FALSE, 'sendPoll: not a wait step');
   end;
@@ -2092,7 +2069,7 @@ begin
   FCallMethods.Delete(0);
   FCallParams.Delete(0);
   FCallWaits.Delete(0);
-  FLastCall:= Method + ' ' + Params;
+  FLastCall:= Method + ' ' + Copy(Params, 1, 200);   { Params can hold a whole script }
 
   if FBrowser.DefaultInterface = NIL then
     begin
@@ -2109,22 +2086,9 @@ end;
 
 { One DevTools call of a RunIsolated step, whose answer isolatedAnswered reads (sendNextCall drops its answers) }
 procedure TPageDriver.sendIsolatedCall(CONST Method, Params: string);
-VAR
-  Handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
-  HR: HResult;
 begin
-  FLastCall:= Method + ' ' + Copy(Params, 1, 200);
-
-  if FBrowser.DefaultInterface = NIL then
-    begin
-      failStep('the browser has no WebView');
-      EXIT;
-    end;
-
-  Handler:= TAnswerHandler.Create(Self, FTicket);   { held in a variable, never passed as a temporary }
-  HR:= FBrowser.DefaultInterface.CallDevToolsProtocolMethod(PWideChar(Method), PWideChar(Params), Handler);
-  if Winapi.Windows.Failed(HR)
-  then failStep('CallDevToolsProtocolMethod refused ' + FLastCall + '. HRESULT $' + IntToHex(HR, 8));
+  addCall(Method, Params);
+  sendNextCall;
 end;
 
 
@@ -2245,16 +2209,11 @@ begin
       end;
 
     skReadText:
-      begin
-        readAnswer(Json, Ok, Fatal, Info, X, Y);
-        if Ok then
-          begin
-            FResults.AddOrSetValue(Step.Name, Info);
-            finishStep;
-          end
-        else
-          failStep(Info);
-      end;
+      if answerOk(Json, Info, X, Y) then
+        begin
+          FResults.AddOrSetValue(Step.Name, Info);
+          finishStep;
+        end;
 
     skInsertText:
       if FPhase = 0
@@ -2304,16 +2263,11 @@ begin
       isolatedAnswered(Json);
 
     skFocus:
-      begin
-        readAnswer(Json, Ok, Fatal, Info, X, Y);
-        if Ok then
-          begin
-            doLog(stepLabel + ': ' + Info);
-            finishStep;
-          end
-        else
-          failStep(Info);
-      end;
+      if answerOk(Json, Info, X, Y) then
+        begin
+          doLog(stepLabel + ': ' + Info);
+          finishStep;
+        end;
 
     skAttachFile:
       begin
@@ -2328,21 +2282,25 @@ begin
 end;
 
 
+{ For a step that sends its script once: an answer that is not OK fails the step. The caller then does nothing more }
+function TPageDriver.answerOk(CONST Json: string; OUT Info: string; OUT X, Y: Integer): Boolean;
+VAR Fatal: Boolean;
+begin
+  readAnswer(Json, Result, Fatal, Info, X, Y);
+  if NOT Result
+  then failStep(Info);
+end;
+
+
 { The element has the focus and the caret is at its end. Now the text goes in, the way InsertMode says. }
 procedure TPageDriver.insertFocused(CONST Json: string);
 VAR
   Step: TDriverStep;
-  Ok, Fatal: Boolean;
   Info, Part: string;
   X, Y, i: Integer;
   Lines: TStringDynArray;
 begin
-  readAnswer(Json, Ok, Fatal, Info, X, Y);
-  if NOT Ok then
-    begin
-      failStep(Info);
-      EXIT;
-    end;
+  if NOT answerOk(Json, Info, X, Y) then EXIT;
 
   Step:= current;
   doLog(stepLabel + ': ' + Info);
@@ -2377,16 +2335,10 @@ end;
 procedure TPageDriver.typeFocused(CONST Json: string);
 VAR
   Step: TDriverStep;
-  Ok, Fatal: Boolean;
   Info: string;
   X, Y, i: Integer;
 begin
-  readAnswer(Json, Ok, Fatal, Info, X, Y);
-  if NOT Ok then
-    begin
-      failStep(Info);
-      EXIT;
-    end;
+  if NOT answerOk(Json, Info, X, Y) then EXIT;
 
   Step:= current;
   doLog(stepLabel + ': ' + Info);
@@ -2405,16 +2357,10 @@ end;
 procedure TPageDriver.typeKeysFocused(CONST Json: string);
 VAR
   Step: TDriverStep;
-  Ok, Fatal: Boolean;
   Info: string;
   X, Y, i: Integer;
 begin
-  readAnswer(Json, Ok, Fatal, Info, X, Y);
-  if NOT Ok then
-    begin
-      failStep(Info);
-      EXIT;
-    end;
+  if NOT answerOk(Json, Info, X, Y) then EXIT;
 
   Step:= current;
   doLog(stepLabel + ': ' + Info);
@@ -2446,7 +2392,6 @@ end;
   The step does not check the text that arrived: the caller reads it back itself (ReadText). }
 procedure TPageDriver.insertAnswered(CONST Json: string);
 VAR
-  Ok, Fatal: Boolean;
   Info: string;
   X, Y: Integer;
 begin
@@ -2456,12 +2401,7 @@ begin
       EXIT;
     end;
 
-  readAnswer(Json, Ok, Fatal, Info, X, Y);
-  if NOT Ok then
-    begin
-      failStep(Info);
-      EXIT;
-    end;
+  if NOT answerOk(Json, Info, X, Y) then EXIT;
 
   if Info <> ''
   then doLog(stepLabel + ': ' + Info);
@@ -2471,16 +2411,10 @@ end;
 
 procedure TPageDriver.clickLocated(CONST Json: string);
 VAR
-  Ok, Fatal: Boolean;
   Info, Point: string;
   X, Y: Integer;
 begin
-  readAnswer(Json, Ok, Fatal, Info, X, Y);
-  if NOT Ok then
-    begin
-      failStep(Info);
-      EXIT;
-    end;
+  if NOT answerOk(Json, Info, X, Y) then EXIT;
 
   if current.ClickMode = cmScript then
     begin
@@ -2505,18 +2439,12 @@ end;
 procedure TPageDriver.pointerLocated(CONST Json: string);
 VAR
   Step: TDriverStep;
-  Ok, Fatal: Boolean;
   Info, Sent: string;
   X, Y, X0, Y0, i, Carry: Integer;
   Points: TArray<TPoint>;
   Last: TPoint;
 begin
-  readAnswer(Json, Ok, Fatal, Info, X, Y);
-  if NOT Ok then
-    begin
-      failStep(Info);
-      EXIT;
-    end;
+  if NOT answerOk(Json, Info, X, Y) then EXIT;
 
   Step:= current;
   if FPointerX < 0 then
@@ -2585,16 +2513,10 @@ end;
 { PressPointer: the point is still on the element and the element is enabled. Press, hold, release, with no move between. }
 procedure TPageDriver.pressLocated(CONST Json: string);
 VAR
-  Ok, Fatal: Boolean;
   Info, Where: string;
   X, Y: Integer;
 begin
-  readAnswer(Json, Ok, Fatal, Info, X, Y);
-  if NOT Ok then
-    begin
-      failStep(Info);
-      EXIT;
-    end;
+  if NOT answerOk(Json, Info, X, Y) then EXIT;
 
   doLog(stepLabel + ': ' + Info);
   FPhase:= 1;
@@ -2610,16 +2532,10 @@ end;
 procedure TPageDriver.wheelLocated(CONST Json: string);
 VAR
   Step: TDriverStep;
-  Ok, Fatal: Boolean;
   Info, Where: string;
   X, Y, W, H, i: Integer;
 begin
-  readAnswer(Json, Ok, Fatal, Info, X, Y);
-  if NOT Ok then
-    begin
-      failStep(Info);
-      EXIT;
-    end;
+  if NOT answerOk(Json, Info, X, Y) then EXIT;
 
   Step:= current;
   W:= jsonInt(Json, 'w');

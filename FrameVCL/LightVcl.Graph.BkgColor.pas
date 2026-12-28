@@ -49,7 +49,7 @@ function  GetBorderDominantColor(BMP: TBitmap; Border: TBorderType; Tolerance: I
 IMPLEMENTATION
 
 USES
-   LightVcl.Graph.Util, LightCore.Binary, LightCore.Types, LightCore.AppData, LightVcl.Graph.FX, LightVcl.Graph.Bitmap;
+   LightVcl.Graph.Util, LightCore.Binary, LightCore.Types, LightVcl.Graph.FX, LightVcl.Graph.Bitmap;
 
 
 
@@ -202,26 +202,13 @@ begin
  if (Bmp.Width < 4) OR (Bmp.Height < 4)
  then EXIT(FALSE);
 
- { Top line }
+ { Top, bottom, left, right. If lines inside of the image are still black it means we cannot determine border color so we abandon }
  Result:= LineIsBlack(Bmp, 0, Tolerance)
-          AND NOT LineIsBlack(Bmp, 3, Tolerance);   { If lines inside of the image are still black it means we cannot determine border color so we abandon }
- if NOT Result then EXIT;
-
-
- { Bottom line }
- Result:= LineIsBlack(Bmp, Bmp.Height-IndexDiff, Tolerance)
-          AND NOT LineIsBlack(Bmp, Bmp.Height-3-IndexDiff, Tolerance);   { If lines inside of the image are still black it means we cannot determine border color so we abandon }
- if NOT Result then EXIT;
-
-
- { Left }
- Result:= ColumnIsBlack(Bmp, 0, Tolerance);
- if NOT Result then EXIT;
-
-
- { Right }
- Result:= ColumnIsBlack(Bmp, Bmp.Width-IndexDiff, Tolerance);
- if NOT Result then EXIT;
+          AND NOT LineIsBlack(Bmp, 3, Tolerance)
+          AND LineIsBlack(Bmp, Bmp.Height-IndexDiff, Tolerance)
+          AND NOT LineIsBlack(Bmp, Bmp.Height-3-IndexDiff, Tolerance)
+          AND ColumnIsBlack(Bmp, 0, Tolerance)
+          AND ColumnIsBlack(Bmp, Bmp.Width-IndexDiff, Tolerance);
 end;
 
 
@@ -237,6 +224,20 @@ begin
  LightVcl.Graph.FX.CropBitmap(Bmp, 1, 1, Bmp.Width-2, bmp.Height-2);
 end;
 
+
+
+{ Moves one color channel a step towards the background color (Target). A value inside MinOk..MaxOk is close enough and stays as it is }
+procedure fadeChannel(Value, MinOk, MaxOk, Target: Byte; FadeSpeed: Real; VAR Dest: Byte);
+begin
+ if InRange(Value, MinOk, MaxOk)
+ then Dest:= Value
+ else
+   if Value > Target
+   then Dest:= EnsureByte(Value - FadeSpeed)
+   else
+     if Value < Target
+     then Dest:= EnsureByte(Value + FadeSpeed);
+end;
 
 
 
@@ -353,15 +354,13 @@ VAR
 
 
   { Processes a single row of pixels, fading them towards the background color.
-    Reads from 'Line' and writes result to 'NextLine'.
-    Note: Return value is currently unused (always 0). Kept for potential future use. }
-  function ProcessRow: Integer;
+    Reads from 'Line' and writes result to 'NextLine'. }
+  procedure ProcessRow;
   VAR
      x1: Integer;
      R, G, B: Byte;                                                                          { Current pixel }
      FadeSpeed, NeighborWeight: Real;
    begin
-    Result:= 0;   { Placeholder - return value not currently used }
     FadeSpeed     := BkgClrParams.FadeSpeed      / 100;
     NeighborWeight:= BkgClrParams.NeighborWeight / 100;
 
@@ -378,44 +377,20 @@ VAR
       B:= EnsureByte((NeighborWeight*LNeigbour.B+ MainPixel.B+ NeighborWeight*RNeigbour.B) / 3);
 
       { Fade RGB pixel towards the BkgClr and put result in 'NextLine' }
-      if InRange(R, R1, R2)                                                                   { If the current processed pixel (G) is in this range we stop the processing }
-      then NextLine[x1].R:= R
-      else
-        if (R> R_BkgClr)
-        then NextLine[x1].R:= EnsureByte(R- FadeSpeed)
-        else
-          if (R< R_BkgClr)
-          then NextLine[x1].R:= EnsureByte(R+ FadeSpeed);
-
-      if InRange(G, G1, G2)
-      then NextLine[x1].G:= G
-      else
-        if (G> G_BkgClr)
-        then NextLine[x1].G:= EnsureByte(G- FadeSpeed)
-        else
-          if (G< G_BkgClr)
-          then NextLine[x1].G:= EnsureByte(G+ FadeSpeed);
-
-      if InRange(B, B1, B2)
-      then NextLine[x1].B:= B
-      else
-        if (B> B_BkgClr)
-        then NextLine[x1].B:= EnsureByte(B- FadeSpeed)
-        else
-          if (B< B_BkgClr)
-          then NextLine[x1].B:= EnsureByte(B+ FadeSpeed);
+      fadeChannel(R, R1, R2, R_BkgClr, FadeSpeed, NextLine[x1].R);
+      fadeChannel(G, G1, G2, G_BkgClr, FadeSpeed, NextLine[x1].G);
+      fadeChannel(B, B1, B2, B_BkgClr, FadeSpeed, NextLine[x1].B);
      end;
    end;
 
 
-  function ProcessColumn(CurColumn, AdjaCol: Integer): Integer;   { AdjaCol is the adjacent column that will store the modified pixels }
+  procedure ProcessColumn(CurColumn, AdjaCol: Integer);   { AdjaCol is the adjacent column that will store the modified pixels }
   VAR
      Ln: Integer;
      R, G, B: Byte;   { Current pixel }
      MiddleLine, L: PRGB24Array;
      FadeSpeed, NeighborWeight: Real;
    begin
-    Result:= 0;
     FadeSpeed:= BkgClrParams.FadeSpeed / 100;
     NeighborWeight:= BkgClrParams.NeighborWeight / 100;
 
@@ -423,10 +398,6 @@ VAR
      begin
       { Get 3 neighbour pixels }
       L:= OutBMP.Scanline[Ln-BkgClrParams.NeighborDist];
-      if CurColumn < 0
-      then raise Exception.Create('ProcessColumn: Invalid CurColumn: ' + IntToStr(CurColumn));
-      if CurColumn >= OutBMP.Width
-      then raise Exception.Create('ProcessColumn: Invalid CurColumn: ' + IntToStr(CurColumn)+ '. OutBMP.Width: '+ IntToStr(OutBMP.Width));
       LNeigbour:= l[CurColumn];
 
       MiddleLine:= OutBMP.Scanline[Ln];
@@ -440,45 +411,10 @@ VAR
       G:= EnsureByte((NeighborWeight*LNeigbour.G+ MainPixel.G+ NeighborWeight*RNeigbour.G) / 3);
       B:= EnsureByte((NeighborWeight*LNeigbour.B+ MainPixel.B+ NeighborWeight*RNeigbour.B) / 3);
 
-      { Fade RGB pixel towards the BkgClr and put result in 'NextLine' }
-      if InRange(R, R1, R2)                                { If the current processed pixel (G) is in this range we stop the processing }
-      then
-       begin
-        Inc(Result);
-        MiddleLine[AdjaCol].R:= R;
-       end
-      else
-        if (R> R_BkgClr)
-        then MiddleLine[AdjaCol].R:= EnsureByte(R- FadeSpeed)
-        else
-          if (R< R_BkgClr)
-          then MiddleLine[AdjaCol].R:= EnsureByte(R+ FadeSpeed);
-
-      if InRange(G, G1, G2)
-      then
-       begin
-        Inc(Result);
-        MiddleLine[AdjaCol].G:= G;
-       end
-      else
-        if (G> G_BkgClr)
-        then MiddleLine[AdjaCol].G:= EnsureByte(G- FadeSpeed)
-        else
-          if (G< G_BkgClr)
-          then MiddleLine[AdjaCol].G:= EnsureByte(G+ FadeSpeed);
-
-      if InRange(B, B1, B2)
-      then
-       begin
-        Inc(Result);
-        MiddleLine[AdjaCol].B:= B;
-       end
-      else
-        if (B> B_BkgClr)
-        then MiddleLine[AdjaCol].B:= EnsureByte(B- FadeSpeed)
-        else
-          if (B< B_BkgClr)
-          then MiddleLine[AdjaCol].B:= EnsureByte(B+ FadeSpeed);
+      { Fade RGB pixel towards the BkgClr and put result in the adjacent column }
+      fadeChannel(R, R1, R2, R_BkgClr, FadeSpeed, MiddleLine[AdjaCol].R);
+      fadeChannel(G, G1, G2, G_BkgClr, FadeSpeed, MiddleLine[AdjaCol].G);
+      fadeChannel(B, B1, B2, B_BkgClr, FadeSpeed, MiddleLine[AdjaCol].B);
      end;
    end;
 
@@ -505,7 +441,7 @@ VAR
       begin
        Line    := OutBMP.Scanline[r];
        NextLine:= OutBMP.Scanline[r-1];
-       ProcessRow;                                                             { Number of black pixels in current line ('Line') }
+       ProcessRow;
       end;
      end;
 
@@ -615,34 +551,24 @@ begin
     end;
  end;
 
+ { Fill the background }
  case BkgClrParams.EffectShape of
-
    esRectangles:
-    begin
      FillRectangles;
-     OutBMP.Canvas.Draw(iLeft, iTop, InpBmp);         { Copy input BMP in the middle of the output BMP }
-     if BkgClrParams.FillType= ftFade then FadeBorders;            { Fade borders to color }
-    end;
 
    esTriangles:
-    begin
      { With bands on two opposite sides only, each band has one color. FillTriangles would also draw the two missing sides,
        in clBlack: a black line along the edge of OutBMP. }
      if (Border = [btTop, btBottom]) OR (Border = [btLeft, btRight])
      then FillRectangles
      else FillTriangles;
-     OutBMP.Canvas.Draw(iLeft, iTop, InpBmp);         { Copy input BMP in the middle of the output BMP }
-     if BkgClrParams.FillType= ftFade then  FadeBorders;
-    end;
 
    esOneColor:
-    begin
-     FillBitmap(OutBMP, TopColor);                    { Fill background with clr }
-     OutBMP.Canvas.Draw(iLeft, iTop, InpBmp);         { Copy input BMP in the middle of the output BMP }
-     if BkgClrParams.FillType= ftFade then  FadeBorders;
-    end;
-
+     FillBitmap(OutBMP, TopColor);
  end;
+
+ OutBMP.Canvas.Draw(iLeft, iTop, InpBmp);             { Copy input BMP in the middle of the output BMP }
+ if BkgClrParams.FillType= ftFade then FadeBorders;   { Fade borders to color }
 end;
 
 
@@ -659,37 +585,19 @@ begin
  inpBMP.PixelFormat:= pf24bit;
  OutBMP.PixelFormat:= pf24bit;
 
- if  (OutBmp.Height > InpBmp.Height)
- AND (OutBmp.Width <= InpBmp.Width)
- then Border:=  [btTop, btBottom]
- else
+ Border:= [];
+ if OutBmp.Height > InpBmp.Height
+ then Border:= Border + [btTop, btBottom];
+ if OutBmp.Width  > InpBmp.Width
+ then Border:= Border + [btLeft, btRight];
 
- if  (OutBmp.Width  >  InpBmp.Width)
- AND (OutBmp.Height <= InpBmp.Height)
- then Border:= [btLeft, btRight]
- else
-
- if  (OutBmp.Width  > InpBmp.Width)
- AND (OutBmp.Height > InpBmp.Height)
- then Border:= [btTop, btBottom, btLeft, btRight]
- else
-
- if  (OutBmp.Width  <= InpBmp.Width)
- AND (OutBmp.Height <= InpBmp.Height)
- then
+ if Border = [] then
   begin
    { Image covers entire viewport - no borders to fade. Draw centered (Canvas clips excess). }
    OutBMP.Canvas.Draw(
      (OutBMP.Width  - InpBmp.Width)  div 2,
      (OutBMP.Height - InpBmp.Height) div 2,
      InpBmp);
-   EXIT;
-  end
- else
-  begin
-   { One side of the output is bigger and the other is smaller. No border set fits, so nothing is drawn }
-   TAppDataCore.LogError('FadeBorderAuto: output '+ IntToStr(OutBmp.Width)+ 'x'+ IntToStr(OutBmp.Height)
-                       + ' does not fully contain or fit inside input '+ IntToStr(InpBmp.Width)+ 'x'+ IntToStr(InpBmp.Height));
    EXIT;
   end;
 

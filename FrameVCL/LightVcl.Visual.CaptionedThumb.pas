@@ -79,7 +79,6 @@ begin
   try
     Result.Parent:= Parent;
     Result.Width:= 141;
-    Result.AlignWithMargins:= True;
     Result.Align:= alLeft;
     Result.ThumbBMP.LoadFromFile(FileName); //ToDo: for speed reasons, we might want to load the image in a temp bitmap then resize it to have the EXACT size as the panel (minus borders)
     Result.Caption:= ExtractOnlyName(FileName);

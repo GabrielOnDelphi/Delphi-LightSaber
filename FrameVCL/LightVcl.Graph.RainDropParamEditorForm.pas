@@ -276,56 +276,28 @@ end;
 
 
 { Rain intensity presets: adjusts wave amplitude, travel distance, drop interval, and damping based on the selected intensity level (0=Light rain to 4=Flood). }
+TYPE
+  RRainPreset = record
+    WaveAmp, TravelDist, DropInterv, Damping: Integer;
+  end;
+
 CONST
-  RAIN_LIGHT  = 0;    { Rain intensity presets }    //ToDo: make this a set
-  RAIN_NORMAL = 1;
-  RAIN_POUR   = 2;
-  RAIN_STORM  = 3;
-  RAIN_FLOOD  = 4;
+  RainPresets: array[0..4] of RRainPreset = (                         { Index = trkRain.Position }
+    (WaveAmp: 1; TravelDist:  100; DropInterv: 200; Damping: 18),     { Light rain }
+    (WaveAmp: 2; TravelDist:  400; DropInterv: 150; Damping: 14),     { Normal rain }
+    (WaveAmp: 3; TravelDist:  700; DropInterv:  50; Damping: 13),     { Heavy rain }
+    (WaveAmp: 4; TravelDist: 1000; DropInterv:  45; Damping: 12),     { Storm }
+    (WaveAmp: 5; TravelDist: 1300; DropInterv:  40; Damping: 11));    { Flood }
 
 procedure TfrmRainEditor.trkRainChange(Sender: TObject);
 begin
-  if Initializing OR (NOT Visible) then EXIT;  { Prevent preset application during form creation }
+ if Initializing OR (NOT Visible) then EXIT;  { Prevent preset application during form creation }
 
-  case trkRain.Position of
-  RAIN_LIGHT:  { Light rain }
-   begin
-     trkWaveAmp.Position    := 1;
-     trkTravelDist.Position := 100;
-     trkDropInterv.Position := 200;
-     trkDamping.Position    := 18;
-   end;
-  RAIN_NORMAL: { Normal rain }
-   begin
-     trkWaveAmp.Position    := 2;
-     trkTravelDist.Position := 400;
-     trkDropInterv.Position := 150;
-     trkDamping.Position    := 14;
-   end;
-  RAIN_POUR:   { Heavy rain }
-   begin
-     trkWaveAmp.Position    := 3;
-     trkTravelDist.Position := 700;
-     trkDropInterv.Position := 50;
-     trkDamping.Position    := 13;
-   end;
-  RAIN_STORM:  { Storm }
-   begin
-     trkWaveAmp.Position    := 4;
-     trkTravelDist.Position := 1000;
-     trkDropInterv.Position := 45;
-     trkDamping.Position    := 12;
-   end;
-  RAIN_FLOOD:  { Flood }
-   begin
-     trkWaveAmp.Position    := 5;
-     trkTravelDist.Position := 1300;
-     trkDropInterv.Position := 40;
-     trkDamping.Position    := 11;
-   end;
-  else
-    RAISE Exception.Create('Invalid RainDrop intensity: ' + IntToStr(trkRain.Position));
- end;
+ VAR Preset:= RainPresets[trkRain.Position];
+ trkWaveAmp.Position    := Preset.WaveAmp;
+ trkTravelDist.Position := Preset.TravelDist;
+ trkDropInterv.Position := Preset.DropInterv;
+ trkDamping.Position    := Preset.Damping;
 
  SettingChanged(Sender);  { Apply preset immediately }
 end;

@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.AppData;
 
 {=============================================================================================================
-   2026.12.25
+   2026.12.27
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    FEATURES
@@ -93,7 +93,8 @@
      Application.ShowMainForm
         Application-wide, not per-form. RTL default: TRUE. Set it in the DPR before CreateMainForm.
         CreateMainForm READS it to decide whether to show the form, and never writes it.
-        It is ignored if StartMinim is TRUE, in which case the app starts minimized.
+        CreateMainForm ignores it if StartMinim is TRUE, in which case the app starts minimized.
+        Run sets it to FALSE when StartMinim is TRUE and MainFormOnTaskbar is FALSE: see the comment there.
         FALSE prevents form flicker during skin loading, and lets a TCoolTrayIcon app start minimized to the systray.
 
 
@@ -141,6 +142,7 @@ TYPE
     FFont: TFont;               // Not owned: the font object of the main form, or NIL before CreateMainForm. See setFont
     FFormLog: TfrmRamLog;       // Create the Log form globally (to be used by the entire Application).
     CopyDataID: DWORD;          // For SingleInstance. This is a unique message ID for our applications. Used when we send the command line to the first running instance via WM_COPYDATA
+    FShowOnRestore: Boolean;    // Run kept the main form hidden, because the program starts minimized. The first restore must show it. See Run
     procedure setGuiProperties(Form: TForm);
     procedure applyOpacity(Form: TForm);
     procedure setFont(aFont: TFont);
@@ -281,7 +283,6 @@ begin
     The font of the MainForm is saved in TIniFileVCL.WriteComp }
   Application.DefaultFont.Name    := 'Segoe UI';
   Application.DefaultFont.Size    := 10;
-  Application.ShowHint := HintType > htOff;       // The inherited constructor already loaded HintType. This line used to force TRUE, which left Application.ShowHint out of step with HintType.
 
   { Translator }
   //ToDo 5: create it only if necessary - If this app uses translations; we could look for the 'Lang' folder. If it exists and it is not empty then we create the object.
@@ -304,6 +305,7 @@ end;
   (c:\Delphi\Delphi 13\source\vcl\Vcl.Forms.pas), so that form never gets its own WM_ENDSESSION and would be saved only
   while the forms are destroyed, when other forms may be gone already. A window hook runs before that code, so the
   forms are saved here, while all of them are alive.
+  Shows the main form at the first restore of a program that started minimized (see Run).
   Keeps SessionEnding up to date too. WM_ENDSESSION sets it as well as WM_QUERYENDSESSION, so it is right even when no question came before.
   Returns FALSE: the application window still handles the message. }
 function TAppData.mainWindowHook(VAR Msg: TMessage): Boolean;
@@ -317,6 +319,14 @@ begin
         if SessionEnding
         then SaveAllForms;
       end;
+    WM_SYSCOMMAND:                                     // The user clicks the taskbar button of a program that started minimized
+      if FShowOnRestore
+      AND (Msg.WParam AND $FFF0 = SC_RESTORE) then     // Windows uses the low four bits itself
+       begin
+        FShowOnRestore:= FALSE;
+        if Application.MainForm <> NIL
+        then Application.MainForm.Visible:= TRUE;      // TApplication.Restore, which runs after this hook, does not show a form that was never shown
+       end;
   end;
 end;
 
@@ -385,6 +395,18 @@ begin
   // Later, we ignore Application.ShowMainForm in CreateMainForm() if "StartMinim" is true. StartMinim remmbers application's last state (it was minimized or not)
   if StartMinim
   then Minimize;
+
+  { TApplication.Run (Vcl.Forms.pas) shows the main form while ShowMainForm is TRUE, also over a minimized application: a tray program showed its window for a moment before it hid it.
+    Only with MainFormOnTaskbar = FALSE: the taskbar button is then the TApplication window, so the hidden form can come back (mainWindowHook, a tray icon, or Restore).
+    With TRUE the button belongs to the form itself. The VCL shows it minimized, and hidden it could never come back.
+    Not before CreateMainForm: see the warning there about an error box at the start. }
+  if StartMinim
+  AND Application.ShowMainForm
+  AND NOT Application.MainFormOnTaskbar then
+   begin
+    FShowOnRestore:= TRUE;
+    Application.ShowMainForm:= FALSE;
+   end;
 
   Application.Run;
 end;
@@ -503,30 +525,21 @@ end;
   freed when the owner is freed. }
 procedure TAppData.CreateForm(aClass: TFormClass; OUT Reference; Show: Boolean= TRUE; AutoState: TAutoState= asPosOnly; Owner: TWinControl= NIL; Parented: Boolean= FALSE; CreateBeforeMainForm: Boolean= FALSE);
 begin
-  if CreateBeforeMainForm
-  then
-    begin
-      // We allow the Log form to be created before the main form.
-      if (aClass = TfrmRamLog)
-      then TForm(Reference):= aClass.Create(NIL) // AppData will release the logform on Finalize
-      else
-        if (Owner = NIL)
-        then TForm(Reference):= aClass.Create(Application)  // Owned by Application. But we cannot use Application.CreateForm here because then, this form will be the main form!
-        else TForm(Reference):= aClass.Create(Owner);       // Owned by Owner
-      //ToDo 4: For the case where the frmLog is created before the MainForm: copy the frmLog.Font from the MainForm AFTER the main MainForm created.
-    end
-  else
-    begin
-      if Application.MainForm = NIL
-      then RAISE Exception.Create('Probably you forgot to create the main form with AppData.CreateMainForm!');
+  // We allow the Log form to be created before the main form.
+  if NOT CreateBeforeMainForm
+  AND (Application.MainForm = NIL)
+  then RAISE Exception.Create('Probably you forgot to create the main form with AppData.CreateMainForm!');
 
-      if aClass = TfrmRamLog
-      then TForm(Reference):= aClass.Create(NIL)              // Log form: always NIL owner — AppData manages its lifetime
-      else
-        if Owner = NIL
-        then Application.CreateForm(aClass, Reference)        // Owned by Application
-        else TForm(Reference):= aClass.Create(Owner);         // Owned by Owner
-    end;
+  if aClass = TfrmRamLog
+  then TForm(Reference):= aClass.Create(NIL)                // Log form: always NIL owner — AppData manages its lifetime
+  else
+    if Owner <> NIL
+    then TForm(Reference):= aClass.Create(Owner)            // Owned by Owner
+    else
+      if CreateBeforeMainForm
+      then TForm(Reference):= aClass.Create(Application)    // Owned by Application. But we cannot use Application.CreateForm here because then, this form will be the main form!
+      else Application.CreateForm(aClass, Reference);       // Owned by Application
+  //ToDo 4: For the case where the frmLog is created before the MainForm: copy the frmLog.Font from the MainForm AFTER the main MainForm created.
 
   // Center form in the Owner
   if (Owner <> NIL)
@@ -1142,26 +1155,14 @@ end;
       Extensions longer than three characters are not supported! Do not include the dot (.)
 -------------------------------------------------------------------------------------------------------------}
 function TAppData.PromptToSaveFile(VAR FileName: string; CONST Filter: string = ''; CONST DefaultExt: string= ''; CONST Title: string= ''): Boolean;
-VAR InitialDir: string;
 begin
- if FileName > '' then
-   if IsFolder(FileName)
-   then InitialDir:= FileName
-   else InitialDir:= ExtractFilePath(FileName);
-
- Result:= PromptForFileName(FileName, TRUE, Filter, DefaultExt, Title, InitialDir);
+ Result:= PromptForFileName(FileName, TRUE, Filter, DefaultExt, Title, DialogStartFolder(FileName));
 end;
 
 
 Function TAppData.PromptToLoadFile(VAR FileName: string; CONST Filter: string = ''; CONST Title: string= ''): Boolean;
-VAR InitialDir: string;
 begin
- if FileName > '' then
-   if IsFolder(FileName)
-   then InitialDir:= FileName
-   else InitialDir:= ExtractFilePath(FileName);
-
- Result:= PromptForFileName(FileName, FALSE, Filter, '', Title, InitialDir);
+ Result:= PromptForFileName(FileName, FALSE, Filter, '', Title, DialogStartFolder(FileName));
 end;
 
 

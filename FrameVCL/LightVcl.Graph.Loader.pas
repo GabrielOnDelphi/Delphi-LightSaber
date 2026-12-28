@@ -406,32 +406,6 @@ end;
 
 
 
-(*
-{ Same as the 'standard' LoadGraph but it uses the special LoadJpg function for JPGs in order to retrieve the EXIF information.
-  Use it when you need exif info from JPEG files, but there could also be other files there. }
-function LoadGraph(CONST FileName: string; OUT ExifData: TExifData): TBitmap;
-VAR Signature: Integer;
-begin
- if NOT FileExists(FileName)
- then raise EFileNotFoundException.Create('Cannot load image. File not found: ' + FileName);
- Signature:= DetectGraphSignature(FileName);                                     { Detect image by signature, not by extension }
-
- if Signature = 4
- then
-  begin
-   Result:= LoadJpgBorland(FileName, ExifRotate, jsFullSize);
-   { Support for EXIF Jpegs }
-   if ExifRotate then
-    begin
-     ExifData:= GetExif(FileName);
-     cGraphics.RotateExif(Result, ExifData);
-    end;
-  end
- else
-    Result:= LoadGraph(FileName, True);
-end;
-*)
-
 
 
 
@@ -949,37 +923,6 @@ begin
 end;
 
 
-(*procedure LoadPNG(CONST FileName: string; BMP: TBitmap);   { The BMP object must exist }
-VAR PNG: TPNGObject;
-begin
- if not fileexists(FileName) then raise__;
- PNG:= TPNGObject.Create;
- TRY
-  TRY
-
-   TRY
-     PNG.LoadFromFile(FileName);
-   except_
-     EXIT(NIL);    { Don't crash on invalid images }
-   end;
-
-   { if (PNG.Width < 1) OR (PNG.Width >= 32768)
-     OR (PNG.Height< 1) OR (PNG.Height >= 32768)
-     then EXIT(NIL); }
-   BMP.Assign(PNG)
-
-   EXCEPT
-     on E: Exception do  { Don't crash on invalid images }   //todo: trap only specific exceptions
-      begin
-       logLoadFailure(E, FileName);
-       FreeAndNil(Result_);
-      end;
-   END;
- FINALLY
-   FreeAndNil(PNG);
- end;
-end; *)
-
 
 
 
@@ -1167,30 +1110,6 @@ begin
   BMP:= LoadGraph(FileName, True);
   Result := BMP <> NIL;
   FreeAndNil(BMP);
-end;
-
-
-{ Not tested!
-  Also see: http://smatters.com/dcraw/  }
-function DetectGraphSignatureWIC(const WIC: TWICImage): string;
-begin
-  Assert(WIC <> NIL, 'DetectGraphSignatureWIC: WIC is NIL');
-  Result:= '';
-
-  case WIC.ImageFormat of
-    wifBmp     : Result := 'Bitmap';
-    wifPng     : Result := 'PNG';
-    wifJpeg    : Result := 'JPEG';
-    wifGif     : Result := 'GIF';
-    wifTiff    : Result := 'TIFF';
-    wifWMPhoto : Result := 'JPEG XR';
-    wifOther   :
-    begin
-      if GUIDToString(WIC.EncoderContainerFormat) = GUIDToString(GUID_ContainerFormatIco)
-      then Result := 'Icon'
-      else Result := 'other';
-    end;
-  end;
 end;
 
 

@@ -57,7 +57,6 @@ TYPE
 procedure Register;
 
 IMPLEMENTATION
-{$WARN GARBAGE OFF}                                                                                {Silence the: 'W1011 Text after final END' warning }
 
 
 
@@ -172,4 +171,4 @@ begin
   RegisterComponents('LightSaber VCL', [TMinimalPathLabel]);
 end;
 
-end.{============================================================================
+end.
