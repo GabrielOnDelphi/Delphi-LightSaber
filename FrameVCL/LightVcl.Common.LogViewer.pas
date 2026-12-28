@@ -86,7 +86,6 @@ TYPE
      function  timeText(Time: TDateTime): string;
      procedure setShowDate(const Value: Boolean);
      procedure setShowTime(const Value: Boolean);
-     procedure FixFixedRow;
      procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
      procedure resizeColumns;
      procedure resizeRows;
@@ -99,6 +98,7 @@ TYPE
      procedure Resize; override;
      procedure Notification(AComponent: TComponent; Operation: TOperation); override;
      procedure setUpRows;
+     function  FilteredText: string;
      procedure GridDrawCell(Sender: TObject; ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState);
    public
      constructor Create(AOwner: TComponent); override;
@@ -187,11 +187,8 @@ begin
   { Create internal RamLog by default so "drop and use" works immediately.
     Use AssignExternalRamLog to connect to an external log (e.g., AppData.RamLog). }
   FOwnRamLog:= TRUE;
-  if FOwnRamLog
-  then FRamLog:= TRamLog.Create(TRUE, Self as ILogObserver); 
+  FRamLog:= TRamLog.Create(TRUE, Self as ILogObserver);
 
-  FShowTime   := FALSE;
-  FShowDate   := FALSE;
   FVerbosity  := lvVerbose;
   FAutoScroll := TRUE;
   FFollowing  := TRUE;
@@ -298,7 +295,7 @@ begin
     if VisibleRows < 1
     then VisibleRows:= 1;
     FGrid.RowCount:= VisibleRows + HeaderOverhead;
-    FixFixedRow;
+    FGrid.FixedRows:= 1;   { CreateWnd sets RowCount to 1, and that lowers FixedRows to 0 }
 
     { Set column count based on date/time display settings }
     if FShowDate or FShowTime
@@ -377,11 +374,9 @@ begin
       FVerbosity:= Value;
       FDroppedSeen:= -1;      { A drop count of another filter: read the page afresh }
 
-      { Update associated UI element if it exists and needs syncing }
-      if (FVerbTrackBar <> NIL)
-      then
-        if (FVerbTrackBar as TLogVerbFilter).Verbosity <> Self.Verbosity
-        then (FVerbTrackBar as TLogVerbFilter).Verbosity:= Self.Verbosity;
+      { Update associated UI element if it exists }
+      if FVerbTrackBar <> NIL
+      then (FVerbTrackBar as TLogVerbFilter).Verbosity:= Self.Verbosity;
 
       { Notify listeners that verbosity changed }
       if Assigned(FVerbChanged)
@@ -462,8 +457,7 @@ begin
   if Value = 0 then
     begin
       FreeAndNil(FRefreshTimer);
-      if FDirty AND NOT FFormDestroying AND Assigned(FRamLog)
-      then refreshNow;
+      refreshTimerTimer(NIL);
     end
   else
     begin
@@ -541,9 +535,8 @@ VAR
    s: string;
    CurLine: PLogLine;
 begin
-  { Skip drawing in design mode or during component creation }
+  { Skip drawing in design mode }
   if (csDesigning in ComponentState)
-  or (csCreating in ControlState)
   or (NOT FGrid.DefaultDrawing)
   then
     begin
@@ -564,17 +557,10 @@ begin
       EXIT;
     end;
 
-  { Build cell text based on column }
-  if FGrid.ColCount = 2
-  then
-    case ACol of
-      0: s:= timeText(CurLine.Time);
-      1: s:= FlattenLineBreaks(CurLine.Msg);   { A multi-line entry is one grid row }
-    else
-      raise Exception.Create('GridDrawCell: Invalid column index');
-    end
-  else
-    s:= FlattenLineBreaks(CurLine.Msg);
+  { The time stands in the first of two columns. A multi-line entry is one grid row }
+  if (FGrid.ColCount = 2) AND (ACol = 0)
+  then s:= timeText(CurLine.Time)
+  else s:= FlattenLineBreaks(CurLine.Msg);
 
   { Draw with verbosity-based color. The grid resets Canvas.Font to its own Font before each cell (TCustomGrid.Paint) }
   FGrid.Canvas.Font.Color:= Verbosity2Color(CurLine.Level, NOT IsLightStyleColor(clWindow));
@@ -594,17 +580,6 @@ begin
   if RamLog = NIL  // can it ever be nil?
   then Result:= 0
   else Result:= RamLog.Count(FVerbosity > lvDebug, FVerbosity);
-end;
-
-
-{ Ensures the header row stays fixed when scrolling. }
-procedure TLogViewer.FixFixedRow;
-begin
-  if (csCreating in ControlState) then Exit;
-
-  if FGrid.RowCount > 1
-  then FGrid.FixedRows := 1
-  else FGrid.FixedRows := 0;
 end;
 
 
@@ -762,32 +737,35 @@ end;
    CLIPBOARD OPERATIONS
 -------------------------------------------------------------------------------------------------------------}
 
-{ Copies all currently visible (filtered) log lines to the clipboard. }
-procedure TLogViewer.CopyVisible;
+{ The messages of all log lines that pass the verbosity filter, also of those scrolled out of view.
+  The grid holds only the rows on the screen, so the lines come from the log. }
+function TLogViewer.FilteredText: string;
 VAR
-  i: Integer;
   Lines: TStringList;
-  CurLine: PLogLine;
+  Filter: TLogVerbLvl;
 begin
+  Filter:= FVerbosity;
   Lines:= TStringList.Create;
   TRY
-    Lines.BeginUpdate;
-    TRY
-      { Iterate through FILTERED rows currently visible in the grid }
-      for i:= HeaderOverhead to FGrid.RowCount - 1 do
-        begin
-          CurLine:= GetLineFiltered(i);
-          if CurLine <> NIL
-          then Lines.Add(CurLine.Msg);
-        end;
-    FINALLY
-      Lines.EndUpdate;
-    END;
+    FRamLog.Lines.ForEachLocked(
+      procedure (Line: PLogLine)
+      begin
+        if Line.Level >= Filter
+        then Lines.Add(Line.Msg);
+      end);
 
-    LightVcl.Common.Clipboard.StringToClipboard(Lines.Text);
+    Result:= Lines.Text;
   FINALLY
     FreeAndNil(Lines);
   END;
+end;
+
+
+{ Copies all log lines that pass the verbosity filter to the clipboard }
+procedure TLogViewer.CopyVisible;
+begin
+  if Assigned(FRamLog)
+  then LightVcl.Common.Clipboard.StringToClipboard(FilteredText);
 end;
 
 

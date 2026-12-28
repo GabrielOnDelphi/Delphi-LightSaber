@@ -62,7 +62,6 @@ IMPLEMENTATION
 constructor TLogVerbFilter.Create(AOwner: TComponent);
 begin
  inherited Create(AOwner);             { Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create }
- FShowDebugMsg:= False;
 
  { Set the size here, not in CreateWnd: a SetBounds in CreateWnd realigns the parent with this control first,
    and DoAlign (Vcl.Controls.pas) gives the control that triggered the realign the outermost alRight slot.

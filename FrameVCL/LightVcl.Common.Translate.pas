@@ -784,9 +784,7 @@ end;
   A control dropped on a TFrame is owned by the frame, not by the form, so it is not in Form.Components:
   the frame passes its own name as ParentName, and the key becomes FrameName.ControlName.Property, in the section of the form. }
 procedure TTranslator.ReadComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
-VAR
-   HasAct: Boolean;
-   i: Integer;
+VAR i: Integer;
 begin
   if Component.Tag = DontTranslate then EXIT;
 
@@ -795,10 +793,8 @@ begin
       ReadComponent(Component.Components[i], joinParent(ParentName, Component.Name), Section, Ini);
 
   // If an action is assigned, then we don't read this control. We let the action to set its caption/hint.
-  HasAct:= LightVcl.Common.VclUtils.HasAction(Component);
-
-  if NOT HasAct
-  OR (HasAct AND ParseCtrlsWithAction) then
+  if ParseCtrlsWithAction
+  OR NOT LightVcl.Common.VclUtils.HasAction(Component) then
    begin
     ReadProperty(Component, ParentName, 'Hint',     Section, Ini);
     ReadProperty(Component, ParentName, 'TextHint', Section, Ini);
@@ -817,9 +813,7 @@ end;
 
 { Write the text (caption, hint, etc) of this component to INI file. ParentName: see ReadComponent }
 procedure TTranslator.WriteComponent(Component: TComponent; CONST ParentName, Section: string; Ini: TMemIniFile);
-VAR
-   HasAct: boolean;
-   i: Integer;
+VAR i: Integer;
 begin
  if Component.Tag = DontTranslate then EXIT;
 
@@ -828,10 +822,8 @@ begin
       WriteComponent(Component.Components[i], joinParent(ParentName, Component.Name), Section, Ini);
 
   // If an action is assigned, then we don't write this control. We let the action to set the control's caption/hint.
-  HasAct:= LightVcl.Common.VclUtils.HasAction(Component);
-
-  if NOT HasAct
-  OR (HasAct AND ParseCtrlsWithAction) then
+  if ParseCtrlsWithAction
+  OR NOT LightVcl.Common.VclUtils.HasAction(Component) then
    begin
     {Note: We don't write here TEdit.Text. Maybe we should? The idea is that in most cases, this text will be filled by the program at run time }
 
@@ -866,9 +858,7 @@ begin
  if IsPublishedProp(Component, PropertyType) then
    begin
     { Find name }
-    if ParentName = ''
-    then Ident:=                 Component.Name+ '.'+ PropertyType
-    else Ident:= ParentName+'.'+ Component.Name+ '.'+ PropertyType;
+    Ident:= joinParent(ParentName, Component.Name)+ '.'+ PropertyType;
 
     { Read from INI }
     Translation:= Ini.ReadString(Section, Ident, '');
@@ -901,8 +891,7 @@ begin
     then EXIT;
 
     // We cannot write the ENTER character into a INI file. We replace the enters with the CRLF string
-    if Pos(CR, PropertyValue) > 0
-    then PropertyValue:= EnterToCRLF(PropertyValue);
+    PropertyValue:= EnterToCRLF(PropertyValue);
 
     // Remove solitary CRs and LFs
     PropertyValue:= ReplaceLonellyCR(PropertyValue, '');
@@ -913,10 +902,7 @@ begin
     then PropertyValue:= ReplaceString(PropertyValue, '&', '');
 
     { Finally write to INI }
-    VAR Ident: string;
-    if ParentName <> ''
-    then Ident:= ParentName + '.' + Component.Name + '.' + PropertyType
-    else Ident:= Component.Name + '.' + PropertyType;
+    VAR Ident: string:= joinParent(ParentName, Component.Name)+ '.'+ PropertyType;
     if NOT hasTextToKeep(Ini, Section, Ident)
     then Ini.WriteString(Section, Ident, PropertyValue);
    end;

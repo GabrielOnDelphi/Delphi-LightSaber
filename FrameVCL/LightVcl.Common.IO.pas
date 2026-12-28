@@ -49,6 +49,8 @@ USES
 
  function PromptForFileName(VAR FileName: string; SaveDialog: Boolean; CONST Filter: string = ''; CONST DefaultExt: string= ''; CONST Title: string= ''; CONST InitialDir: string = ''): Boolean;
 
+ function DialogStartFolder(CONST FileName: string): string;
+
  function GetSaveDialog    (CONST FileName, Filter, DefaultExt: string; CONST Caption: string= ''): TSaveDialog;
  function GetOpenDialog    (CONST FileName, Filter, DefaultExt: string; CONST Caption: string= ''): TOpenDialog;
 
@@ -473,6 +475,16 @@ end;
 
 
 
+{ The folder in which an open/save dialog starts for this FileName: the folder of the file, or FileName itself when it is a folder. Empty for an empty FileName or one without a path. }
+function DialogStartFolder(CONST FileName: string): string;
+begin
+ if (FileName = '')
+ OR IsFolder(FileName)
+ then Result:= FileName
+ else Result:= ExtractFilePath(FileName);
+end;
+
+
 {-------------------------------------------------------------------------------------------------------------
    PROMPT TO SAVE/LOAD FILE DIALOGS
 
@@ -494,28 +506,14 @@ end;
    Example: PromptToSaveFile(s, 'JPEG Images|*.jpg;*.jpeg', 'jpg', 'Save Image')
 -------------------------------------------------------------------------------------------------------------}
 function PromptToSaveFile(VAR FileName: string; CONST Filter: string = ''; CONST DefaultExt: string= ''; CONST Title: string= ''): Boolean;
-VAR InitialDir: string;
 begin
- InitialDir:= '';
- if FileName <> '' then
-   if IsFolder(FileName)
-   then InitialDir:= FileName
-   else InitialDir:= ExtractFilePath(FileName);
-
- Result:= PromptForFileName(FileName, TRUE, Filter, DefaultExt, Title, InitialDir);
+ Result:= PromptForFileName(FileName, TRUE, Filter, DefaultExt, Title, DialogStartFolder(FileName));
 end;
 
 
 function PromptToLoadFile(VAR FileName: string; CONST Filter: string = ''; CONST Title: string= ''): Boolean;
-VAR InitialDir: string;
 begin
- InitialDir:= '';
- if FileName <> '' then
-   if IsFolder(FileName)
-   then InitialDir:= FileName
-   else InitialDir:= ExtractFilePath(FileName);
-
- Result:= PromptForFileName(FileName, FALSE, Filter, '', Title, InitialDir);
+ Result:= PromptForFileName(FileName, FALSE, Filter, '', Title, DialogStartFolder(FileName));
 end;
 
 
