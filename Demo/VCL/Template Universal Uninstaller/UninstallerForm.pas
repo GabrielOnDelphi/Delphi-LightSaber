@@ -2,11 +2,12 @@ UNIT UninstallerForm;
 
 {--------------------------------------------------------------------------------------------------
   GabrielMoraru.com
-  2026.09.25
+  2026.12.27
   Universal Uninstaller
 
   How to use it:
-     Copy this folder for your product and set the four constants at the top of the INTERFACE section.
+     Copy this folder for your product. Set the three constants at the top of the INTERFACE section here, and the four in UninstallPaths.pas.
+     What may be deleted is decided in UninstallPaths.pas. Its tests: UnitTesting\Tests_PathCheck.dproj
      Ship the uninstaller as <install folder>\System\Uninstall.exe.
      The application needs no code: TAppData.CreateMainForm calls TAppData.RegisterUninstaller at every start (LightVcl.Visual.AppData.pas).
      The DNA Baser v6 uninstaller (c:\Projects\Biology\Baser\Uninstaller v6\) is the copy this design was proven on, 2026.09.22-23.
@@ -30,8 +31,9 @@ UNIT UninstallerForm;
     The folder above the System folder of the exe the user started. The registry value HKCU\Software\CubicDesign\<UninstalledAppName>, 'Install path', is only shown as a hint: the product writes it at every start, so on a development PC it names the SOURCE folder.
 
   What it removes:
-    - the install folder (to the Recycle Bin)
-    - the settings folder %AppData%\<UninstalledAppName>\ (to the Recycle Bin)
+    - the install folder (to the Recycle Bin), only when its own name starts with FolderNameStart. With another name it stays, the user is told to delete it by hand, and everything below is still removed
+    - the settings folder %AppData%\<UninstalledAppName>\ (to the Recycle Bin), unless another installation uses it
+    - the start-up entry in HKCU\...\CurrentVersion\Run, only when it is the one the product writes for this install folder
     - every file association whose 'open' command runs an exe inside the install folder
     - the Windows uninstall entry and HKCU\Software\CubicDesign\<UninstalledAppName>, unless they belong to another installation
     - the desktop and Start menu shortcuts named <UninstalledAppName>, only when they start a program inside the install folder (to the Recycle Bin)
@@ -49,9 +51,8 @@ USES
   Vcl.Imaging.pngimage, LightVcl.Visual.AppDataForm;
 
 CONST
-  { Set these four when you copy this template for a product }
+  { Set these three when you copy this template for a product, and the four in UninstallPaths.pas }
   UninstalledAppName     = 'Light Template Full';          { AppData.AppName of the product this program removes. It names the product's settings folder, its Windows uninstall entry, HKCU\Software\CubicDesign\<AppName> and its desktop and Start menu shortcuts }
-  UninstalledDisplayName = 'Light Template Full';          { The name of the product as the user reads it }
   UninstalledClassName   = '';                             { AppData.SingleInstClassName of the product, to see whether it still runs. Empty = the product is not a single-instance program, so this program cannot see it running and does not wait for it }
   UninstallerAppName     = 'Light Template Uninstaller';   { The AppName of this uninstaller. Its own, so its settings never go into the settings folder of the product. It also names the Temp subfolder of the copy, so it must not be empty }
 
@@ -81,12 +82,13 @@ TYPE
     FeedbackSent: Boolean;
     function  RecycleFolder(CONST Folder: string): Boolean;
     function  RecycleShortcut(CONST Folder, ShortcutName, InstallFolder: string): Boolean;
-    function  CheckInstallFolder(CONST Folder: string): string;
+    function  FindSettingsFolder(CONST InstallFolder: string): string;
     function  WaitUntilProductCloses: Boolean;
     procedure RemoveAssociations  (CONST InstallFolder: string);
     procedure RemoveAssociationsIn(Root: HKEY; View: LongWord; CONST InstallFolder: string);
     procedure RemoveAssociation   (Root: HKEY; View: LongWord; CONST Ext, ProgId: string);
     procedure RemoveRegistryKeys  (CONST InstallFolder: string);
+    procedure RemoveStartUpEntry  (CONST InstallFolder: string);
     procedure DeleteKeyLogged     (Reg: TRegistry; CONST Key: string; Announce: Boolean = FALSE);
   public
     procedure FormPostInitialize; override;
@@ -105,10 +107,10 @@ IMPLEMENTATION {$R *.dfm}
 USES
    Winapi.ShlObj, Winapi.ActiveX, System.IOUtils,
    LightCore, LightCore.IO, LightCore.TextFile, LightCore.AppData,
-   LightVcl.Common.IO, LightCore.Win.IO, LightVcl.Common.Dialogs, LightCore.Win.Window, LightVcl.Common.ExecuteShell, LightVcl.Common.Shell, LightVcl.Visual.AppData;
+   LightVcl.Common.IO, LightCore.Win.IO, LightVcl.Common.Dialogs, LightCore.Win.Window, LightVcl.Common.ExecuteShell, LightVcl.Common.Shell, LightVcl.Visual.AppData,
+   UninstallPaths;
 
 CONST
-  UninstallerExe    = 'Uninstall.exe';                  { In <install folder>\System\. TAppData.RegisterUninstaller expects this name and this folder (LightVcl.Visual.AppData.pas) }
   ParamUninstall    = 'uninstall';                      { First parameter of the copy. ParamStr(2) is the install folder }
   PortableMarker    = 'portable.marker';                { Read by TAppDataCore.Create: settings next to the exe }
   ClassesKey        = 'Software\Classes\';
@@ -333,14 +335,13 @@ procedure TfrmMain.btnUninstallClick(Sender: TObject);
 VAR
    InstallFolder, SettingsFolder, Problem, LogFile: string;
 begin
- InstallFolder := Trail(edtPath.Path);
- SettingsFolder:= Trail(TPath.Combine(TPath.GetHomePath, UninstalledAppName));    { The same formula as TAppDataCore.AppDataFolder }
+ InstallFolder:= Trail(edtPath.Path);
 
  mmoLog.Clear;
  mmoLog.AddInfo('Uninstall process started...');
 
  { # Check the folder }
- Problem:= CheckInstallFolder(InstallFolder);
+ Problem:= InstallFolderProblem(InstallFolder);
  if Problem <> '' then
   begin
    mmoLog.AddError('Cannot uninstall from '+ InstallFolder);
@@ -363,12 +364,9 @@ begin
   end;
 
  { # Confirmation }
- if MesajYesNo('Do you approve the deletion of the following items?'
-           +CRLF+ '  '+ InstallFolder
-           +CRLF+ '  '+ SettingsFolder
-           +CRLF+ '  The file associations of '+ UninstalledDisplayName
-           +CRLF+ '  Desktop icon'
-           +CRLF+ '  Start menu icon')                                     { Always test for mrYes, never for mrNo: http://capnbry.net/blog/?p=46 }
+ InstallFolder := Trail(ExpandFileName(InstallFolder));                 { After the check, which refuses a relative path. The question shows the folder that really goes }
+ SettingsFolder:= FindSettingsFolder(InstallFolder);
+ if MesajYesNo(ConfirmationText(InstallFolder, SettingsFolder))         { Always test for mrYes, never for mrNo: http://capnbry.net/blog/?p=46 }
  then mmoLog.AddInfo('The user approved the deletion.')
  else
   begin
@@ -377,17 +375,27 @@ begin
   end;
 
  { # Folders }
- if NOT RecycleFolder(InstallFolder) then
+ if NOT HasProductName(InstallFolder) then
   begin
-   MessageInfo(InstallFolder+ CRLF+ 'This folder is locked by a 3rd party application. Please try to delete it manually.');
-   ExecuteExplorer(InstallFolder);
-  end;
+   mmoLog.AddWarn('Program folder kept, because its name does not start with "'+ FolderNameStart+ '". Please delete it by hand: '+ InstallFolder);
+   MessageInfo('The program folder was not deleted, because its name does not start with "'+ FolderNameStart+ '":'+ CRLF+ InstallFolder+ CRLF+ CRLF+ 'Please delete it by hand. First check that it holds no files of yours or of other programs.');
+  end
+ else
+   if RecycleInstallation(InstallFolder)
+   then mmoLog.AddInfo('Folder '+ InstallFolder+ ' deleted to the Recycle Bin.')
+   else
+    begin
+     mmoLog.AddWarn('Folder '+ InstallFolder+ ' not deleted, or only in part. Probably another application is locking it.');
+     MessageInfo(InstallFolder+ CRLF+ 'This folder is locked by a 3rd party application. Please try to delete it manually.');
+     ExecuteExplorer(InstallFolder);
+    end;
 
- if DirectoryExists(SettingsFolder)
+ if SettingsFolder <> ''
  then RecycleFolder(SettingsFolder);
 
  { # Registry }
  RemoveAssociations(InstallFolder);
+ RemoveStartUpEntry(InstallFolder);
  RemoveRegistryKeys(InstallFolder);
 
  { # Shortcuts }
@@ -411,7 +419,7 @@ begin
 
  if NOT FeedbackSent then
   begin
-   MessageInfo('Please tell us why you uninstalled the program so we can make it better. CRLF CRLF CONSTRUCTIVE feedback is always appreciated. CRLF CRLF Thank you.');
+   MessageInfo('Please tell us why you uninstalled the program so we can make it better.'+ CRLF+ CRLF+ 'CONSTRUCTIVE feedback is always appreciated.'+ CRLF+ CRLF+ 'Thank you.');
    ExecuteURL(AppData.ProductUninstal);
   end;
 
@@ -422,48 +430,24 @@ begin
 end;
 
 
-{ Returns '' when Folder can be deleted as an installation of the product, else the reason why not }
-function TfrmMain.CheckInstallFolder(CONST Folder: string): string;
-CONST
-   SourceMasks: array[0..4] of string = ('*.dpr', '*.dproj', '*.dpk', '*.pas', '*.dfm');
-   DevFolders : array[0..2] of string = ('.git', '__history', '__recovery');    { __history and __recovery are written by the Delphi IDE, so they mark a source folder even when its root holds no source file }
-VAR
-   SourceFiles: TStringList;
-   Mask, Sub, Refusal: string;
+{ The settings folder of the product, or '' when there is none or it must stay. A folder that stays is named in the log, with the reason }
+function TfrmMain.FindSettingsFolder(CONST InstallFolder: string): string;
+VAR Registered, Reason: string;
 begin
- if (Folder = '') OR NOT DirectoryExists(Folder)
- then EXIT('The folder does not exist.');
+ Result:= Trail(TPath.Combine(TPath.GetHomePath, UninstalledAppName));   { The same formula as TAppDataCore.AppDataFolder }
+ if NOT DirectoryExists(Result)
+ then EXIT('');
 
- if SameFolder(Folder, ExtractFileDrive(Folder))
- then EXIT('This is the root of a drive.');
+ Registered:= AppData.ReadInstallationFolder(UninstalledAppName);
+ if SettingsBelongHere(Registered, InstallFolder)
+ then Reason:= NoRecycleBinReason(Result)                                { RecycleItem deletes for good on a drive with no Recycle Bin }
+ else Reason:= 'it does not belong to this installation. '+ UninstalledDisplayName+ ' used it from: '+ Registered;
 
- if FolderIsSpecial(Folder)
- then EXIT('This is a Windows special folder.');
-
- Refusal:= RecycleItemRefusal(Folder);       { The check RecycleItem runs: a protected folder (also a folder directly under a drive root), a junction }
- if Refusal <> ''
- then EXIT('This folder cannot be sent to the Recycle Bin: '+ Refusal+ '. Delete it yourself.');
-
- if NOT FileExists(Trail(Folder)+ 'System\'+ UninstallerExe)
- then EXIT('This folder does not hold an installation of '+ UninstalledDisplayName+ ': System\'+ UninstallerExe+ ' is missing.');
-
- { A development folder is never an installation. The source folder of a product can hold System\Uninstall.exe as well, so these two checks are what keep the source code safe when a user types or browses to it }
- for Sub in DevFolders do
-  if DirectoryExists(Trail(Folder)+ Sub)
-  then EXIT('This folder holds a '+ Sub+ ' folder. It is a development folder, not an installation.');
-
- for Mask in SourceMasks do
+ if Reason <> '' then
   begin
-   SourceFiles:= ListFilesOf(Folder, Mask, FALSE, FALSE);
-   TRY
-     if SourceFiles.Count > 0
-     then EXIT('This folder holds source code ('+ SourceFiles[0]+ '). It is a development folder, not an installation.');
-   FINALLY
-     FreeAndNil(SourceFiles);
-   END;
+   mmoLog.AddWarn('Settings folder kept: '+ Result+ ' - '+ Reason);
+   Result:= '';
   end;
-
- Result:= '';
 end;
 
 
@@ -642,6 +626,32 @@ begin
      then DeleteKeyLogged(Reg, CubicDesignKey+ UninstalledAppName, TRUE)
      else mmoLog.AddWarn('Registry key HKCU\'+ CubicDesignKey+ UninstalledAppName+ ' kept: it belongs to another installation ('+ Value+ ')');
     end;
+ FINALLY
+   FreeAndNil(Reg);
+ END;
+end;
+
+
+{ The entry that starts the product together with Windows. TAppData.RunSelfAtStartUp writes it }
+procedure TfrmMain.RemoveStartUpEntry(CONST InstallFolder: string);
+VAR
+   Reg: TRegistry;
+   Command: string;
+begin
+ Reg:= TRegistry.Create(KEY_READ OR KEY_WRITE);
+ TRY
+   Reg.RootKey:= HKEY_CURRENT_USER;
+   if NOT Reg.OpenKey(RunKey, FALSE)
+   OR NOT Reg.ValueExists(RunValueName)
+   then EXIT;
+
+   Command:= ReadStringValue(Reg, RunValueName);
+   if NOT IsOurStartUpCommand(Command, InstallFolder)
+   then mmoLog.AddWarn('Start-up entry kept, because it does not start the program in this folder: '+ Command)
+   else
+     if Reg.DeleteValue(RunValueName)
+     then mmoLog.AddInfo('Start-up entry removed: HKCU\'+ RunKey+ ', '+ RunValueName)
+     else mmoLog.AddWarn('Cannot remove the start-up entry HKCU\'+ RunKey+ ', '+ RunValueName+ ': '+ Reg.LastErrorMsg);
  FINALLY
    FreeAndNil(Reg);
  END;

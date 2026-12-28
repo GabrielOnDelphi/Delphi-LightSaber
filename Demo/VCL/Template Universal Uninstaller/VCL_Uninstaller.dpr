@@ -14,6 +14,7 @@ uses
   Vcl.Themes,
   Vcl.Styles,
   UninstallerForm in 'UninstallerForm.pas' {frmMain},
+  UninstallPaths in 'UninstallPaths.pas',
   LightVcl.Visual.AppData in '..\..\..\FrameVCL\LightVcl.Visual.AppData.pas',
   LightVcl.Visual.AppDataForm in '..\..\..\FrameVCL\LightVcl.Visual.AppDataForm.pas',
   LightCore.AppData in '..\..\..\LightCore.AppData.pas',

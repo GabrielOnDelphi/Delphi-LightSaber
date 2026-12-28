@@ -102,6 +102,7 @@
             <Form>frmMain</Form>
             <FormType>dfm</FormType>
         </DCCReference>
+        <DCCReference Include="UninstallPaths.pas"/>
         <DCCReference Include="..\..\..\FrameVCL\LightVcl.Visual.AppData.pas"/>
         <DCCReference Include="..\..\..\FrameVCL\LightVcl.Visual.AppDataForm.pas"/>
         <DCCReference Include="..\..\..\LightCore.AppData.pas"/>
