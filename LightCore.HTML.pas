@@ -23,6 +23,7 @@ USES
  function  GenerateHTMLHeader   (CONST Title, MetaDescription, Keywords, CssFile: string): string;  { Old name: GenerateStandardHTMLHeader }
  function  HtmlEscape           (CONST S: string): string;                                          { Escape &<>" so plain text is safe inside HTML markup and double-quoted attribute values }
  function  HtmlUnescape         (CONST S: string): string;                                          { Reverse of HtmlEscape: decode ONLY the four entities it emits (&amp; &lt; &gt; &quot;); &amp; last }
+ function  HtmlDecode           (CONST S: string): string;                                          { As TNetEncoding.HTML.Decode, but safe for a text that ends in the middle of an entity. Knows &amp; &apos; &lt; &gt; &quot; and the numbers (&#39; &#x27;), not &nbsp; }
 
  { Tags }
  function  FindQuoteStart       (CONST HtmlTag: string; StartAt: Integer): Integer;
@@ -69,6 +70,7 @@ USES
 IMPLEMENTATION
 
 USES
+   System.NetEncoding,
    LightCore.IO, LightCore.Internet, LightCore.TextFile;
 
 
@@ -85,7 +87,7 @@ USES
 function FixHtmlFormatings(Body: TStringList): string;
 VAR
    i: Integer;
-   s, s2: string;
+   s: string;
 
   { Removes exactly one CRLF from the end. RemoveLastEnter removes up to 2 CR/LF characters, which on POSIX (CRLF = LF) also eats the empty line before. }
   function removeOneLineBreak(CONST Text: string): string;
@@ -108,19 +110,7 @@ begin
      Continue;
     end;
 
-   s2:= Copy(s, 1, 4);
-   if (s2= '</a>')
-   OR (s2= '</p>')
-   OR (s2= '</li')
-   OR (s2= '</sp')
-   OR (s2= '</td')
-   OR (s2= '</h1')
-   OR (s2= '</h2')
-   OR (s2= '</h3')
-   OR (s2= '</h4')
-   OR (s2= '</h5')
-   OR (s2= '</h6')
-   OR (s2= '</ti')
+   if System.StrUtils.MatchStr(Copy(s, 1, 4), ['</a>', '</p>', '</li', '</sp', '</td', '</h1', '</h2', '</h3', '</h4', '</h5', '</h6', '</ti'])
    then Result:= removeOneLineBreak(Result)+ s+ CRLF
    else Result:= Result+ s+ CRLF;
   end;
@@ -282,6 +272,17 @@ begin
 end;
 
 
+{ TNetEncoding.HTML.Decode takes a number entity with no ';' up to the end of the text ('it&#39') as complete, steps over the closing #0 and goes on
+  behind the end of the string (System.NetEncoding.pas, THTMLEncoding.DoDecode). So each '&#' behind the last ';' stays text here.
+  A '&#' with a ';' further on is safe: when the characters between them are no number, Decode leaves them as they are }
+function HtmlDecode(CONST S: string): string;
+VAR Last: Integer;
+begin
+  Last   := LastDelimiter(';', S);
+  Result := TNetEncoding.HTML.Decode(Copy(S, 1, Last) + StringReplace(Copy(S, Last + 1, MaxInt), '&#', '&amp;#', [rfReplaceAll]));
+end;
+
+
 
 
 
@@ -347,94 +348,62 @@ end;
   HTML URL  is the location of server of that page }
 function MakeLinksRelativeToRoot(CONST HTMLBody, HtmlUrl: string): string;
 VAR
-   Tag, url, Lower: string;
-   Offset, iEnd, iStart1, iStart2: Integer;
+   Lower, Html: string;
+
+  { Rewrites the attribute Attrib of every tag that starts with TagStart. TagStart ends with a space }
+  procedure convertTags(CONST TagStart, Attrib: string);
+  VAR
+     Tag, URL: string;
+     Offset, iEnd, iStart1, iStart2: Integer;
+  begin
+   Offset:= 1;
+   REPEAT
+     iStart1:= PosEx(TagStart, Lower, Offset);
+
+     if iStart1> 0 then
+      begin
+       iStart2:= PosEx(' '+ Attrib, Lower, iStart1+2);
+       if iStart2> 0
+       then
+        begin
+          iEnd:= PosEx('>', Lower, iStart1+ Length(TagStart));
+
+          if (iEnd> 0) AND (iStart2< iEnd)
+          then
+           begin
+            Tag:= LightCore.CopyTo(Html, iStart1, iEnd);
+
+            URL:= ExtractAttribValue(Tag, Attrib);
+            if URL = ''
+            then Offset:= iEnd+ 1                    { No (quoted) value -> leave the tag untouched. Without this guard ReplaceAttribValue returns '' and the whole tag would be silently DELETED from the page (same guard as LightCore.Internet.HTMLImg) }
+            else
+             begin
+              URL:= MakeLinkRelativeToRoot(HtmlUrl, URL);
+
+              { Put the new URL back into the tag }
+              Tag:= ReplaceAttribValue(Tag, Attrib, URL);
+              Offset:= iEnd+1;  {todo-optimization: here instead of 1 I should use the number of extra characters added (for example '../../../' means that I inserted 9 extra chars }
+
+              Html:= System.Copy(Html, 1, iStart1-1) + Tag + Copy(Html, iEnd+1, MaxInt);
+              Lower:= LowerCase(Html);
+             end;
+           end
+          else
+           Offset:= iStart1+ 3;
+        end
+       else Offset:= iStart1+ 3;
+      end
+     else Offset:= Length(Html);
+   UNTIL Offset>= Length(Html);
+  end;
+
 begin
- Result:= HTMLBody;
- Lower:= LowerCase(Result);   { Tag names are case-insensitive: search in a lowercase copy. LowerCase maps only A..Z, so the positions in Lower are the positions in Result. }
+ Html:= HTMLBody;
+ Lower:= LowerCase(Html);   { Tag names are case-insensitive: search in a lowercase copy. LowerCase maps only A..Z, so the positions in Lower are the positions in Html. }
 
- { Process <a> tags }
- Offset:= 1;
- REPEAT
-   iStart1:= PosEx('<a ', Lower, Offset);
-
-   if iStart1> 0 then
-    begin
-     iStart2:= PosEx(' href', Lower, iStart1+2);
-     if iStart2> 0
-     then
-      begin
-        iEnd:= PosEx('>', Lower, iStart1+7);
-
-        if (iEnd> 0) AND (iStart2< iend)
-        then
-         begin
-          Tag:= LightCore.CopyTo(Result, iStart1, iEnd);
-
-          URL:= ExtractAttribValue(Tag, 'href');
-          if URL = ''
-          then Offset:= iEnd+ 1                    { No (quoted) href value -> leave the tag untouched. Without this guard ReplaceAttribValue returns '' and the whole tag would be silently DELETED from the page (same guard as LightCore.Internet.HTMLImg) }
-          else
-           begin
-            URL:= MakeLinkRelativeToRoot(HtmlUrl, URL);
-
-            { Put the new URL back into the tag }
-            Tag:= ReplaceAttribValue(Tag, 'href', URL);
-            offset:= iEnd+1;  {todo-optimization: here instead of 1 I should use the number of extra characters added (for example '../../../' means that I inserted 9 extra chars }
-
-            Result:= System.Copy(Result, 1, iStart1-1) + Tag + Copy(Result, iEnd+1, MaxInt);
-            Lower:= LowerCase(Result);
-           end;
-         end
-        else
-         Offset:= iStart1+ 3;
-      end
-     else Offset:= iStart1+ 3;
-    end
-   else Offset:= Length(Result);
- UNTIL Offset>= Length(Result);
-
-
- { Process <img> tags }
- Offset:= 1;
- REPEAT
-   iStart1:= PosEx('<img ', Lower, Offset);
-
-   if iStart1> 0 then
-    begin
-     iStart2:= PosEx(' src', Lower, iStart1+2);
-     if iStart2> 0
-     then
-      begin
-        iEnd:= PosEx('>', Lower, iStart1+6);
-
-        if (iEnd> 0) AND (iStart2< iend)
-        then
-         begin
-          Tag:= LightCore.CopyTo(Result, iStart1, iEnd);
-
-          URL:= ExtractAttribValue(Tag, 'src');
-          if URL = ''
-          then Offset:= iEnd+ 1                    { No (quoted) src value -> leave the tag untouched. Without this guard ReplaceAttribValue returns '' and the whole tag would be silently DELETED from the page (same guard as LightCore.Internet.HTMLImg) }
-          else
-           begin
-            URL:= MakeLinkRelativeToRoot(HtmlUrl, URL);
-
-            { Put the new URL back into the tag }
-            Tag:= ReplaceAttribValue(Tag, 'src', URL);
-            offset:= iEnd+1;  {todo-optimization: here instead of 1 I should use the number of extra characters added (for example '../../../' means that I inserted 9 extra chars }
-
-            Result:= System.Copy(Result, 1, iStart1-1) + Tag + Copy(Result, iEnd+1, MaxInt);
-            Lower:= LowerCase(Result);
-           end;
-         end
-        else
-         Offset:= iStart1+ 3;
-      end
-     else Offset:= iStart1+ 3;
-    end
-   else Offset:= Length(Result);
- UNTIL Offset>= Length(Result);
+ convertTags('<a ',   'href');
+ convertTags('<img ', 'src');
+ Result:= Html;
 end;
 
 

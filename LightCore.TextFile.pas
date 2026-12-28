@@ -482,59 +482,12 @@ TYPE
 { ALSO SEE TEncoding.GetBufferEncoding!!!!!!!!!!!!!!!!!!!! }
 
 function IsValidUtf8File(const FileName: string): Boolean;
-const
-  BufferSize = 8192; // Read in 8KB chunks
 var
   Stream: TFileStream;
-  Buffer: array[0..BufferSize-1] of Byte;
-  I, j, BytesRead: Integer;
-  SequenceLen: Integer;
 begin
-  Result := True; // Assume valid UTF-8 unless proven otherwise
-
   Stream := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
   try
-    repeat
-      BytesRead := Stream.Read(Buffer[0], BufferSize);
-      if BytesRead = 0 then Break;
-
-      I := 0;
-      while I < BytesRead do
-      begin
-        if Buffer[I] <= 127
-        then SequenceLen := 1               // ASCII (single byte)
-        else
-          if (Buffer[I] and $E0) = $C0      // 2-byte sequence: 110xxxxx 10xxxxxx
-          then SequenceLen := 2
-          else
-            if (Buffer[I] and $F0) = $E0    // 3-byte sequence: 1110xxxx 10xxxxxx 10xxxxxx
-            then SequenceLen := 3
-            else
-              if (Buffer[I] and $F8) = $F0  // 4-byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
-              then SequenceLen := 4
-              else Exit(False);             // Invalid first byte
-
-        // Sequence extends beyond this chunk?
-        if I + SequenceLen > BytesRead then
-          if BytesRead < BufferSize
-          then Exit(False)                  // Last chunk: file really ends with an incomplete sequence
-          else
-            begin                           // Chunk boundary: rewind to the sequence start and validate it in the next chunk
-              Stream.Position := Stream.Position - (BytesRead - I);
-              Break;
-            end;
-
-        // Check continuation bytes
-        for j := 1 to SequenceLen - 1 do
-          if (Buffer[I + j] and $C0) <> $80
-          then Exit(False);                 // Invalid continuation byte
-
-        Inc(I, SequenceLen);
-      end;
-    until BytesRead < BufferSize;
-    // NOTE: no "last byte is a continuation byte" check here! A valid file ENDS with continuation
-    // bytes whenever its last character is multi-byte (e.g. 'café' ends with $A9). Incomplete
-    // sequences are already rejected by the I + SequenceLen > BytesRead check above.
+    Result:= IsValidUtf8Stream(Stream);
   finally
     FreeAndNil(Stream);
   end;
@@ -551,16 +504,16 @@ begin
 end;
 
 
-// Not tested!
- function IsValidUtf8Stream(Stream: TStream): Boolean;
+{ Reads the stream from its start. How it works: see the comment above IsValidUtf8File }
+function IsValidUtf8Stream(Stream: TStream): Boolean;
 const
-  BufferSize = 8192;
+  BufferSize = 8192;    // Read in 8KB chunks
 var
   Buffer: array[0..BufferSize-1] of Byte;
   I, BytesRead: Integer;
   SequenceLen: Integer;
 begin
-  Result := True;
+  Result := True;       // Assume valid UTF-8 unless proven otherwise
   Stream.Position := 0;
   repeat
     BytesRead := Stream.Read(Buffer[0], BufferSize);
@@ -570,15 +523,15 @@ begin
     while I < BytesRead do
     begin
       if Buffer[I] <= 127 then
-        SequenceLen := 1
+        SequenceLen := 1                              // ASCII (single byte)
       else if (Buffer[I] and $E0) = $C0 then
-        SequenceLen := 2
+        SequenceLen := 2                              // 110xxxxx 10xxxxxx
       else if (Buffer[I] and $F0) = $E0 then
-        SequenceLen := 3
+        SequenceLen := 3                              // 1110xxxx 10xxxxxx 10xxxxxx
       else if (Buffer[I] and $F8) = $F0 then
-        SequenceLen := 4
+        SequenceLen := 4                              // 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
       else
-        Exit(False);
+        Exit(False);                                  // Invalid first byte
 
       // Sequence extends beyond this chunk?
       if I + SequenceLen > BytesRead then
@@ -592,23 +545,14 @@ begin
 
       for var J := 1 to SequenceLen - 1 do
         if (Buffer[I + J] and $C0) <> $80 then
-          Exit(False);
+          Exit(False);                                // Invalid continuation byte
 
       Inc(I, SequenceLen);
     end;
   until BytesRead < BufferSize;
   // NOTE: no "last byte is a continuation byte" check here! A valid stream ENDS with continuation
-  // bytes whenever its last character is multi-byte. Incomplete sequences are already rejected above.
+  // bytes whenever its last character is multi-byte (e.g. 'café' ends with $A9). Incomplete sequences are already rejected above.
 end;
-
-{
-function DetectTextEncoding(const s: string): TEncoding;
-begin
-  if IsValidUtf8File(FileName)       // If no BOM, check if the content is valid UTF-8
-  then Result:= TEncoding.UTF8   // file is valid UTF-8 without BOM
-  else Result := TEncoding.ANSI; // assume ANSI
-end;
-}
 
 
 
@@ -665,39 +609,17 @@ end;
 function ConvertToAnsi(CONST FileName: string): boolean;
 var
   OutFileName: string;
-  AnsiStr: AnsiString;
-  UTF8String: TStringStream;
-  InputFile, OutputFile: TFileStream;
 begin
   Result:= LightCore.TextFile.DetectFileEncoding {was DetectEncoding}(FileName)= TEncoding.UTF8;
   if Result then
     begin
       OutFileName:= FileName+ '.temp';
-      InputFile  := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
-      UTF8String := TStringStream.Create('', TEncoding.UTF8);
-      try
-        UTF8String.CopyFrom(InputFile, InputFile.Size);
-
-        VAR Decoded:= UTF8String.DataString;
-        if (Decoded <> '') AND (Decoded[1] = #$FEFF)
-        then Delete(Decoded, 1, 1);        { A UTF8 BOM decodes to U+FEFF; without stripping it, the ANSI output would start with a '?' }
-        AnsiStr    := AnsiString(Decoded);
-        OutputFile := TFileStream.Create(OutFileName, fmCreate);
-        try
-          if Length(AnsiStr) > 0
-          then OutputFile.WriteBuffer(AnsiStr[1], Length(AnsiStr));
-        finally
-          FreeAndNil(OutputFile);
-        end;
-      finally
-        FreeAndNil(InputFile);
-        FreeAndNil(UTF8String);
-      end;
+      StringToFileA(OutFileName, StringFromFile(FileName, TEncoding.UTF8), woOverwrite);   { StringFromFile cuts the BOM. With it, the ANSI output would start with a '?' }
 
       // Replace the original file with the one
       BackupFileBak(FileName);
-      TFile.Delete(FileName);
-      TFile.Move(OutFileName, FileName);
+      if NOT AtomicReplaceFile(OutFileName, FileName)
+      then raise EInOutError.Create('Cannot replace the file: '+ FileName);
     end;
 end;
 
@@ -743,8 +665,8 @@ begin
 
   // Replace the original file with the one
   BackupFileBak(FileName);
-  TFile.Delete(FileName);
-  TFile.Move(OutFileName, FileName);
+  if NOT AtomicReplaceFile(OutFileName, FileName)
+  then raise EInOutError.Create('Cannot replace the file: '+ FileName);
 
   Result:= True;  // We indicate that we added BOM
 end;
@@ -778,8 +700,8 @@ begin
 
   // Replace the original file with the one
   BackupFileBak(FileName);
-  TFile.Delete(FileName);
-  TFile.Move(OutFileName, FileName);
+  if NOT AtomicReplaceFile(OutFileName, FileName)
+  then raise EInOutError.Create('Cannot replace the file: '+ FileName);
 
   Result:= True;                     // We indicate that we removed BOM
 end;

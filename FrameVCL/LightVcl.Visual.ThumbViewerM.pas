@@ -55,7 +55,6 @@ TYPE
   private
     FThumbReady: TNotifyEvent;
     FBkgThread: TBkgImgLoader;                                                                     { Worker thread }
-    ThreadProgress: Integer;                                                                       { I increment this var every time the working thread finishes resizing an image }
     procedure stopWorker;
    protected
     procedure Resize;        override;
@@ -181,7 +180,6 @@ procedure TCubicThumbs.Clear;
 begin
  stopWorker;
  ThumbList.Clear;                                                                                 { Free existing objects }
- ThreadProgress:= 0;
  TopRow:= 0;                                                                                       { Reset scrollbar }  { Necessary to make sure that the next line won't scroll the Self to the first line. This is futile since we will clear anyway the grid }
  RowCount:= 1;
  ColCount:= 1;
@@ -271,10 +269,6 @@ begin
  Resize.MaxHeight    := ThumbHeight;
  PThumb^.BMP:= LoadAndStretch(FilePath, Resize);                                                   { Returns NIL for unloadable images (placeholder is drawn) }
 
- { Note: do NOT touch ThreadProgress here. It is the worker thread's queue cursor;
-   incrementing it for a synchronously-added picture shifts all subsequent
-   worker thumbnails by one slot when AddPicture is called while the worker runs. }
-
  ComputeCellCount;                                                                                 { Recompute cells }
  AssignThumbsToCells;                                                                              { Show thumbnail }
 
@@ -291,11 +285,12 @@ end;
 --------------------------------------------------------------------------------------------------}
 
 { Receives notifications from worker thread each time a thumbnail is ready.
-  The bitmap is retrieved from the thread's queue and assigned to the corresponding ThumbList entry.
+  The bitmap is retrieved from the thread's queue and assigned to the ThumbList entry of its file.
+  A file that cannot be loaded sends no message, so its entry keeps BMP = NIL (the placeholder is drawn).
   Note: Messages may arrive after thread termination - must check FBkgThread is still valid. }
 procedure TCubicThumbs.WMThumbnailReady(VAR AMessage: TMessage);
 VAR BMP: TBitmap;
-    ACol, ARow: Integer;
+    FileIndex, ACol, ARow: Integer;
 begin
  { Guard against messages arriving after thread was freed }
  if NOT Assigned(FBkgThread) then EXIT;
@@ -304,27 +299,23 @@ begin
    (Progress) are already freed. Skip - the thread destructor frees the queued bitmaps. }
  if csDestroying in ComponentState then EXIT;
 
- BMP:= FBkgThread.PopPicture;
+ BMP:= FBkgThread.PopPicture(FileIndex);                                                            { The worker got the files in the order of ThumbList. AddPicture adds only at the end }
  if BMP = NIL then EXIT;                                                                            { Queue was empty - nothing to process }
 
- { Safety check: ensure ThreadProgress is within bounds }
- if (ThreadProgress < 0) OR (ThreadProgress >= ThumbList.Count) then
+ if FileIndex >= ThumbList.Count then
   begin
    FreeAndNil(BMP);
    EXIT;
   end;
 
- ThumbList.Phumbs[ThreadProgress]^.BMP:= BMP;
+ ThumbList.Phumbs[FileIndex]^.BMP:= BMP;
 
  { Refresh cell for this new thumbnail }
- ListIndex2Cells(ThreadProgress, ACol, ARow);
+ ListIndex2Cells(FileIndex, ACol, ARow);
  InvalidateCell(ACol, ARow);
 
- { Increment progress }
- Inc(ThreadProgress);
-
- Progress.Hint:= IntToStr(Progress.Position+1) + ' of ' + IntToStr(Progress.Max);
- Progress.StepIt;
+ Progress.Position:= FileIndex+1;
+ Progress.Hint:= IntToStr(Progress.Position) + ' of ' + IntToStr(Progress.Max);
  Progress.Update;
 
  { Event: a new thumbnail was generated for an image by the worker thread }
@@ -476,8 +467,6 @@ end;
 
 procedure TCubicThumbs.SetCellSize;
 begin
- if csCreating in ControlState then EXIT;
-
  DefaultColWidth := ThumbWidth + (CellSpacing* 2);
  DefaultRowHeight:= ThumbHeight+ (CellSpacing* 2) + Canvas.TextHeight('Tp');
 end;
@@ -522,7 +511,7 @@ end;
 procedure TCubicThumbs.Resize;                                                                     { http://stackoverflow.com/questions/14727765/how-do-i-respond-to-a-resize-event-in-my-custom-grid-control }
 begin
  inherited Resize;
- if (csCreating in ControlState) OR (ThumbList= NIL) then EXIT;                                    { Design time / No image loaded }
+ if ThumbList= NIL then EXIT;                                                                      { Design time / No image loaded }
 
  if ThumbList.Count> 0 then
   begin

@@ -122,8 +122,6 @@ TYPE
     function  RowIsVisible (aRow: integer): Boolean;
     procedure ShowCellHint (X,Y:Integer);                                                                  { pop-up a hint with the cell's content }
     procedure CMFontChanged(VAR Message: TMessage); message CM_FONTCHANGED;
-   // procedure BeginUpdate2;                                                                              { Stop the Grid from updateing itself to avoid flicker }
-   // procedure EndUpdate;
     procedure ClearObjAssignment;
 
     { Resize }
@@ -361,8 +359,6 @@ end;
 
 procedure TBaseStrGrid.FixFixedRow;
 begin
-  if (csCreating in ControlState) then Exit;
-
   if RowCount > 1
   then
     FixedRows := 1
@@ -671,7 +667,7 @@ end;
 procedure TBaseStrGrid.setCursorPos(CONST Value: Integer);
 VAR Sel: TGridRect;
 begin
- if (csCreating in ControlState) OR (RowCount= 1) then EXIT;
+ if RowCount= 1 then EXIT;
  Assert(Value > -1, 'TBaseStrGrid.setCursorPos - Row < 0');
 
  if Value<> Row then
@@ -691,8 +687,6 @@ end;
 
 function TBaseStrGrid.FixCursor: Integer;                                                           { is working only if you don't use MultiSelect}
 begin
- if (csCreating in ControlState) then EXIT(0);
-
  Result:= Row;
  if Result<= HeaderRow
  then
@@ -926,7 +920,7 @@ procedure TBaseStrGrid.doAutoRowHeight;      { Update row's height based on the 
 begin
  if (Parent<> NIL) then                                            { This prevents the 'Control has no Parent window' message that happens during construction IF the control is created as RunTime (not at the design time) }
   begin
-   Repaint;                                                      { I need this here in order to let the previous font to paint itself. Else I will not get the correct font height with TextHeight in the line below. For details see: http://stackoverflow.com/questions/7053419/how-to-automatically-resize-tstringgrid-row }
+   Canvas.Font.Assign(Font);                                     { The canvas gets the font of the grid only when a cell is painted (TCustomGrid.Paint). Without this line TextHeight measures the old font, always so for a hidden grid. See: http://stackoverflow.com/questions/7053419/how-to-automatically-resize-tstringgrid-row }
    DefaultRowHeight:= Canvas.TextHeight('X')+ 5;
   end;
 end;
@@ -978,20 +972,6 @@ end;
 
 
  
-
-(*
-// https://stackoverflow.com/questions/2421646/how-to-change-controls-simultaneously-without-repainting-each-one
-procedure TBaseStrGrid.BeginUpdate;  { Stop the Grid from updateing itself to avoid flicker }
-begin
- Perform(WM_SETREDRAW, 0, 0);
-end;
-
-procedure TBaseStrGrid.EndUpdate;
-begin
- Perform(WM_SETREDRAW, 1, 0);
- Invalidate;                         { Now force repaint }
-end;
-*)
 
 
 
@@ -1072,6 +1052,7 @@ function TBaseStrGrid.ResizeColHeader(aCol: Integer): Integer;
 begin
  //if Parent= NIL then EXIT; { This prevents the 'Control has no Parent window' message that happens during construction IF the control is created as RunTime (not at the design time) }
 
+ Canvas.Font.Assign(Font);                          { Before the first painting the canvas has its own default font }
  Result:= Canvas.TextWidth(Cells[ACol, 0]) + (TextSpacing* 2);
 
  NotHigherThan (Result, ScaleValue(MaxColWidth));   { Ensure maxwidth }
@@ -1079,25 +1060,6 @@ begin
 
  ColWidths[ACol]:= Result;
 end;
-
-(*
-{ Resize column to match the length of the header text }
-procedure TBaseStrGrid.ResizeColHeader(aCol: Integer);
-VAR Width: Integer;
-begin
- //if Parent= NIL then EXIT; { This prevents the 'Control has no Parent window' message that happens during construction IF the control is created as RunTime (not at the design time) }
-
- Width:= Canvas.TextWidth(Cells[ACol, 0]) + (HeaderSpacing* 2);
-
- if Width< MinColWidth
- then Width:= MinColWidth                                                                         { Ensure minimum width }
- else
-   if Width > MaxColWidth
-   then Width:= MaxColWidth;
-
- ColWidths[ACol]:= Width;
-end;         *)
-
 
 
 {--------------------------------------------------------------------------------------------------

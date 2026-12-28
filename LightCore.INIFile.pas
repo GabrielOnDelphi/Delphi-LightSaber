@@ -185,22 +185,10 @@ end;
 { Reads font settings from INI file. Returns defaults if font entry not found. }
 function TIniFileEx.ReadFont(CONST Ident: string): FontStruct;
 begin
- if ValueExists(FSection, Ident+ 'Name')
- then
-   begin
-     Result.Name  := ReadString (FSection, Ident+ 'Name',  'Arial');
-     Result.Color := TColor     (ReadInteger(FSection, Ident+ 'Color', 0));
-     Result.Size  := ReadInteger(FSection, Ident+ 'Size',  8);
-     Result.Style := TFontStyles(Byte(ReadInteger(FSection, Ident+ 'Style', 0)));
-   end
- else
-   begin
-     { Return sensible defaults }
-     Result.Name  := 'Arial';
-     Result.Color := TColor(0);   { clBlack }
-     Result.Size  := 8;
-     Result.Style := [];
-   end;
+ Result.Name  := ReadString (FSection, Ident+ 'Name',  'Arial');
+ Result.Color := TColor     (ReadInteger(FSection, Ident+ 'Color', 0));   { 0 = clBlack }
+ Result.Size  := ReadInteger(FSection, Ident+ 'Size',  8);
+ Result.Style := TFontStyles(Byte(ReadInteger(FSection, Ident+ 'Style', 0)));
 end;
 
 { Writes font settings to INI file.

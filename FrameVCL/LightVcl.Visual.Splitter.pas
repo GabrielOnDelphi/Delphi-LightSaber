@@ -103,10 +103,8 @@ IMPLEMENTATION {$R *.res}
 
 { TCubicSplitter }
 
-{$IF NOT DEFINED(CLR)}
 type
   TWinControlAccess = class(TWinControl);
-{$ENDIF}
 
 constructor TCubicSplitter.Create(AOwner: TComponent);
 begin
@@ -214,10 +212,6 @@ begin
         if ActiveControl <> nil then
         begin
           FActiveControl := ActiveControl;
-{$IF DEFINED(CLR)}
-          FOldKeyDown := @FocusKeyDown;
-          (FActiveControl as IControl).HookDelegate('OnKeyDown', @FOldKeyDown);
-{$ELSE}
           { An exception in OnMoved leaves MouseUp before StopSizing, so our handler can still be installed here.
             Saved as "the old handler" it would call itself without end at the next key press. Keep the one saved before. }
           CurrentKeyDown := TWinControlAccess(FActiveControl).OnKeyDown;
@@ -226,7 +220,6 @@ begin
           or (TMethod(CurrentKeyDown).Data <> TMethod(OwnKeyDown).Data)
           then FOldKeyDown := CurrentKeyDown;
           TWinControlAccess(FActiveControl).OnKeyDown := FocusKeyDown;
-{$ENDIF}
         end;
       if ResizeStyle in [rsLine, rsPattern] then DrawLine;
     end;
@@ -270,10 +263,8 @@ procedure TCubicSplitter.FocusKeyDown(Sender: TObject; var Key: Word; Shift: TSh
 begin
   if Key = VK_ESCAPE then
     StopSizing
-{$IF NOT DEFINED(CLR)}
   else if Assigned(FOldKeyDown) then
     FOldKeyDown(Sender, Key, Shift);
-{$ENDIF}
 end;
 
 
@@ -379,20 +370,11 @@ begin
     if FLineVisible then DrawLine;
     FControl := nil;
     ReleaseLineDC;
-{$IF DEFINED(CLR)}
-    if Assigned(FActiveControl) and Assigned(FOldKeyDown) then
-    begin
-      (FActiveControl as IControl).UnhookDelegate('OnKeyDown', @FOldKeyDown);
-      FActiveControl := nil;
-      FOldKeyDown := nil;
-    end;
-{$ELSE}
     if Assigned(FActiveControl) then
     begin
       TWinControlAccess(FActiveControl).OnKeyDown := FOldKeyDown;
       FActiveControl := nil;
     end;
-{$ENDIF}
   end;
   if Assigned(FOnMoved) then
     FOnMoved(Self);

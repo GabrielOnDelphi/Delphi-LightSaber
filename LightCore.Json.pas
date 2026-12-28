@@ -366,17 +366,12 @@ begin
     Result:= TRUE;
   EXCEPT
     on E: Exception do
-      if (E is EStreamError) OR (E is EInOutError) OR (E is EOSError)      // EFOpenError is an EStreamError
-      then
-        begin
-          LastError:= 'Cannot open '+ FilePath+ ' - '+ E.Message;
-          FreeAndNil(Stream);
-        end
-      else
-        begin
-          FreeAndNil(Stream);
-          raise;
-        end;
+      begin
+        FreeAndNil(Stream);
+        if NOT ((E is EStreamError) OR (E is EInOutError) OR (E is EOSError))      // EFOpenError is an EStreamError
+        then raise;
+        LastError:= 'Cannot open '+ FilePath+ ' - '+ E.Message;
+      end;
   END;
 end;
 

@@ -77,6 +77,23 @@ USES
 {--------------------------------------------------------------------------------------------------
                               SHORTCUTS (LNK)
 --------------------------------------------------------------------------------------------------}
+{ Writes the shortcut LnkFile. A shortcut that Windows could not write goes into AppDataCore's log. }
+procedure saveShortcut(CONST TargetExe, WorkFolder, LnkFile: string);
+VAR
+  Link: IShellLink;
+  Answer: HRESULT;
+begin
+  Link:= CreateComObject(CLSID_ShellLink) as IShellLink;
+  Link.SetArguments('');                                                                            { Example argument: 'C:\AUTOEXEC.BAT' }
+  Link.SetPath(PChar(TargetExe));
+  Link.SetWorkingDirectory(PChar(WorkFolder));
+
+  Answer:= (Link as IPersistFile).Save(PChar(LnkFile), False);
+  if Failed(Answer)
+  then TAppDataCore.LogError('The shortcut was not written: '+ LnkFile+ '. '+ SysErrorMessage(Cardinal(Answer)));
+end;
+
+
 { Creates a Windows shortcut (.lnk) file.
   ShortcutName: The name of the shortcut (without .lnk extension).
   ShortcutTo: The target path that the shortcut will point to.
@@ -84,22 +101,10 @@ USES
   Note: CoInitialize must be called before this function. Application.Initialize does this automatically. }
 procedure CreateShortcutEx(CONST ShortcutName, ShortcutTo: string; OnDesktop: Boolean);
 var
-  MyObject  : IUnknown;
-  MySLink   : IShellLink;
-  MyPFile   : IPersistFile;
-  Directory : String;
-  WFileName : WideString;
+  Directory: string;
 begin
  Assert(ShortcutName <> '', 'ShortcutName cannot be empty!');
  Assert(ShortcutTo <> '', 'ShortcutTo cannot be empty!');
-
- MyObject:= CreateComObject(CLSID_ShellLink);
- MySLink := MyObject as IShellLink;
- MyPFile := MyObject as IPersistFile;
-
- MySLink.SetArguments('');                                                                          { Example argument: 'C:\AUTOEXEC.BAT' }
- MySLink.SetPath(PChar(ShortcutTo));
- MySLink.SetWorkingDirectory(PChar(AppDataCore.AppFolder));                                        { Using AppFolder avoids issues when running from read-only media }
 
  if OnDesktop
  then Directory:= GetDesktopFolder
@@ -109,9 +114,7 @@ begin
    CreateDir(Directory);                                                                           {shortcut on start menu}
   end;
 
- { CREATE FILE }
- WFileName := Directory+ ShortCutName+ '.lnk';                                                     {numele shortcut-ului}
- MyPFile.Save(PWChar(WFileName), False);
+ saveShortcut(ShortcutTo, AppDataCore.AppFolder, Directory+ ShortcutName+ '.lnk');                 { Using AppFolder avoids issues when running from read-only media }
 end;
 
 
@@ -132,19 +135,9 @@ end;
 
 { Deletes a Start Menu shortcut. Provide only the name (without .lnk extension). }
 function DeleteStartMenuShortcut(CONST ShortcutName: string): Boolean;
-VAR
-  Directory: String;
-  MyReg: TRegIniFile;
 begin
   Assert(ShortcutName <> '', 'ShortcutName cannot be empty!');
-
-  MyReg:= TRegIniFile.Create('Software\MicroSoft\Windows\CurrentVersion\Explorer');
-  TRY
-    Directory:= MyReg.ReadString('Shell Folders', 'Start Menu', '');
-    Result:= DeleteFile(Directory + '\' + ShortCutName + '.lnk');
-  FINALLY
-    FreeAndNil(MyReg);
-  END;
+  Result:= DeleteFile(GetStartMenuFolder+ ShortcutName+ '.lnk');
 end;
 
 
@@ -160,41 +153,16 @@ end;
     http://delphi.about.com/od/adptips2006/qt/app2sendtomenu.htm
 --------------------------------------------------------------------------------------------------}
 procedure CreateShortcut_SendTo(CONST ShortcutName: string);
-CONST
-   SentToIDL= CSIDL_SENDTO;
 VAR
-   IObject : IUnknown;
-   ISLink  : IShellLink;
-   IPFile  : IPersistFile;
-   PIDL    : PItemIDList;
-   InFolder  : array[0..MAX_PATH] of Char;
-   TargetName: String;
-   LinkName  : WideString;
+   Folder: string;
 begin
  Assert(ShortcutName <> '', 'ShortcutName cannot be empty!');
 
- TargetName:= ParamStr(0);
+ Folder:= GetSpecialFolder(CSIDL_SENDTO);
+ if Folder = ''
+ then raise Exception.Create('CreateShortcut_SendTo: Cannot resolve the SendTo folder path!');
 
- IObject:= CreateComObject(CLSID_ShellLink);
- ISLink  := IObject as IShellLink;
- IPFile  := IObject as IPersistFile;
-
- ISLink.SetPath(PChar(TargetName));
- ISLink.SetWorkingDirectory(PChar(ExtractFilePath(TargetName)));
-
- { Get the location of the "special folder".
-   The returned PIDL is allocated by the shell and must be released with CoTaskMemFree, otherwise it leaks. }
- OleCheck(SHGetSpecialFolderLocation(0, SentToIDL, PIDL));
- TRY
-   if NOT SHGetPathFromIDList(PIDL, InFolder)
-   then raise Exception.Create('CreateShortcut_SendTo: Cannot resolve the SendTo folder path!');
- FINALLY
-   CoTaskMemFree(PIDL);
- END;
-
- LinkName := Format('%s\%s.lnk',[InFolder, shortcutName]) ;
-
- IPFile.Save(PWChar(LinkName), False) ;
+ saveShortcut(ParamStr(0), ExtractFilePath(ParamStr(0)), Trail(Folder)+ ShortcutName+ '.lnk');
 end;
 
 
@@ -421,7 +389,7 @@ begin
  Rg:= TRegistry.Create;
  TRY
    Rg.RootKey:= HKEY_CLASSES_ROOT;
-   StringFromGUID2(GUID, BufGUID, SizeOf(BufGUID));
+   StringFromGUID2(GUID, BufGUID, Length(BufGUID));
 
    if NOT Rg.OpenKey(FileExt, False) then EXIT;
 
@@ -462,7 +430,7 @@ begin
   Reg:= TRegistry.Create(KEY_ALL_ACCESS);
   TRY
     Reg.RootKey:= HKEY_CLASSES_ROOT;
-    StringFromGUID2(GUID, BufGUID, SizeOf(BufGUID));
+    StringFromGUID2(GUID, BufGUID, Length(BufGUID));
     FileType:= FileExt;
 
     if FileType <> '*' then
@@ -480,28 +448,6 @@ begin
     FreeAndNil(Reg);
   END;
 end;
-
-
-(*
-procedure DoContextMenuVerb(AFolder: TShellFolder; Verb: PChar);       { executes a command }
-var
-  ICI: TCMInvokeCommandInfo;
-  CM: IContextMenu;
-  PIDL: PItemIDList;
-begin
-  if AFolder = nil then Exit;
-  FillChar(ICI, SizeOf(ICI), #0);
-  with ICI do begin
-    cbSize := SizeOf(ICI);
-    fMask := CMIC_MASK_ASYNCOK;
-    hWND := 0;
-    lpVerb := Verb;
-    nShow := SW_SHOWNORMAL;
-    end; {with ICI..}
-  PIDL := AFolder.RelativeID;
-  AFolder.ParentShellFolder.GetUIObjectOf(0, 1, PIDL, IID_IContextMenu, nil, CM);
-  CM.InvokeCommand(ICI);
-end; *)
 
 
 {--------------------------------------------------------------------------------------------------
@@ -545,25 +491,6 @@ begin
  ShowDesktopFilePath:= Trail(GetSpecialFolder(CSIDL_APPDATA))+'Microsoft\Internet Explorer\Quick Launch\Show Desktop.scf';
  StringToFileA(ShowDesktopFilePath, ShowDesktopContent, woOverwrite);
 end;
-
-
-
-
-{ MINIMIZE ALL
-  Does not work:
-
-1
-procedure ShowDesktop(CONST YesNo : Boolean);
-  setwindowlong ptr(getwindow(self.Handle,GW_OWNER),GWL_STYLE,0);
-  setwindowlong ptr(getwindow(self.Handle,GW_OWNER),GWL_EXSTYLE,0);
-
-2
-procedure ShowDesktop(CONST YesNo : Boolean);
-VAR h : THandle;
-  h := FindWindow('ProgMan', nil) ;
-  h := GetWindow(h, GW_CHILD) ;
-  ShowWindow(h, SW_SHOW);
-  ShowWindow(h, SW_HIDE);                                                      }
 
 
 { Registers an uninstaller in Windows Programs and Features (Add/Remove Programs).

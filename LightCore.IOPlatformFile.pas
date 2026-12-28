@@ -301,19 +301,18 @@ begin
   begin
     InStream.ReadBuffer(B, 1);
 
+    if Assigned(Notify)
+    then begin
+      Inc(BytesProcessed);
+      Notify(nkProgress, BytesProcessed);
+    end;
+
     if PendingCR then
      begin
        OutStream.WriteBuffer(Pair, 2);      { the held-back CR, written as a full CRLF }
        PendingCR:= FALSE;
        if B = CHAR_LF
-       then begin                     { that LF belonged to the CR - already written }
-         if Assigned(Notify) then
-          begin
-            Inc(BytesProcessed);
-            Notify(nkProgress, BytesProcessed);
-          end;
-         CONTINUE;
-       end;
+       then CONTINUE;                 { that LF belonged to the CR - already written }
      end;
 
     if B = CHAR_CR
@@ -322,15 +321,9 @@ begin
       if B = CHAR_LF
       then OutStream.WriteBuffer(Pair, 2)   { solitary LF -> CRLF }
       else OutStream.WriteBuffer(B, 1);
-
-    if Assigned(Notify)
-    then begin
-      Inc(BytesProcessed);
-      Notify(nkProgress, BytesProcessed);
-    end;
   end;
 
-  if PendingCR                        { CR as the very last byte of the file }
+  if PendingCR                      { CR as the very last byte of the file }
   then OutStream.WriteBuffer(Pair, 2);
 
   { Signal completion }
@@ -357,21 +350,24 @@ end;
 
 { The four file-based conversions raise on a UTF-16 file (see refuseUtf16), before the output file is created }
 
-{ File-based conversion: Windows to Unix line endings }
-procedure WinToUnix(CONST InputFile, OutputFile: String; Notify: TConvertNotify);
+TYPE
+  TStreamConverter = procedure(InStream: TStream; OutStream: TStream; Notify: TConvertNotify);
+
+{ Converts InputFile into OutputFile with Converter. Caller is the name of the public routine, for the error messages. }
+procedure convertFile(CONST Caller, InputFile, OutputFile: string; Converter: TStreamConverter; Notify: TConvertNotify);
 VAR
    InpStream: TBufferedFileStream;
    OutStream: TBufferedFileStream;
 begin
   if NOT FileExists(InputFile)
-  then raise Exception.Create('WinToUnix: Input file does not exist: ' + InputFile);
+  then raise Exception.Create(Caller+ ': Input file does not exist: ' + InputFile);
 
   InpStream:= TBufferedFileStream.Create(InputFile, fmOpenRead OR fmShareDenyWrite, 1*mb);
   TRY
-    refuseUtf16(InpStream, 'WinToUnix: UTF-16 files are not supported: ' + InputFile);
+    refuseUtf16(InpStream, Caller+ ': UTF-16 files are not supported: ' + InputFile);
     OutStream:= TBufferedFileStream.Create(OutputFile, fmCreate OR fmOpenWrite, 1*mb);
     TRY
-      WinToUnix(InpStream, OutStream, Notify);
+      Converter(InpStream, OutStream, Notify);
     FINALLY
       FreeAndNil(OutStream);
     END;
@@ -381,26 +377,17 @@ begin
 end;
 
 
+{ File-based conversion: Windows to Unix line endings }
+procedure WinToUnix(CONST InputFile, OutputFile: String; Notify: TConvertNotify);
+begin
+  convertFile('WinToUnix', InputFile, OutputFile, WinToUnix, Notify);
+end;
+
+
 { File-based conversion: Unix to Windows line endings }
 procedure UnixToWin(CONST InputFile, OutputFile: String; Notify: TConvertNotify);
-VAR
-   InpStream: TBufferedFileStream;
-   OutStream: TBufferedFileStream;
 begin
-  if NOT FileExists(InputFile)
-  then raise Exception.Create('UnixToWin: Input file does not exist: ' + InputFile);
-
-  InpStream:= nil;
-  OutStream:= nil;  
-  TRY
-    InpStream:= TBufferedFileStream.Create(InputFile, fmOpenRead OR fmShareDenyWrite, 1*mb);
-    refuseUtf16(InpStream, 'UnixToWin: UTF-16 files are not supported: ' + InputFile);
-    OutStream:= TBufferedFileStream.Create(OutputFile, fmCreate OR fmOpenWrite, 1*mb);
-    UnixToWin(InpStream, OutStream, Notify);
-  FINALLY
-    FreeAndNil(OutStream); 
-    FreeAndNil(InpStream);
-  END;
+  convertFile('UnixToWin', InputFile, OutputFile, UnixToWin, Notify);
 end;
 
 
@@ -437,24 +424,8 @@ end;
 
 { File-based conversion: any mix of CR / LF / CRLF to Windows CRLF }
 procedure AnyToWin(CONST InputFile, OutputFile: String; Notify: TConvertNotify);
-VAR
-   InpStream: TBufferedFileStream;
-   OutStream: TBufferedFileStream;
 begin
-  if NOT FileExists(InputFile)
-  then raise Exception.Create('AnyToWin: Input file does not exist: ' + InputFile);
-
-  InpStream:= nil;
-  OutStream:= nil;
-  TRY
-    InpStream:= TBufferedFileStream.Create(InputFile, fmOpenRead OR fmShareDenyWrite, 1*mb);
-    refuseUtf16(InpStream, 'AnyToWin: UTF-16 files are not supported: ' + InputFile);
-    OutStream:= TBufferedFileStream.Create(OutputFile, fmCreate OR fmOpenWrite, 1*mb);
-    AnyToWin(InpStream, OutStream, Notify);
-  FINALLY
-    FreeAndNil(OutStream);
-    FreeAndNil(InpStream);
-  END;
+  convertFile('AnyToWin', InputFile, OutputFile, AnyToWin, Notify);
 end;
 
 

@@ -227,6 +227,24 @@ begin
 end;
 
 
+{ Puts the options of the caller, or the defaults, into the client. Options gets the values used }
+procedure configure(HttpClient: THTTPClient; HttpOptions: PHttpOptions; OUT Options: RHttpOptions);
+begin
+  if HttpOptions = NIL
+  then Options.Reset
+  else Options:= HttpOptions^;
+
+  HttpClient.UserAgent         := Options.UserAgent;
+  HttpClient.Accept            := ACCEPT_ANY;
+  HttpClient.HandleRedirects   := Options.HandleRedirects;
+  HttpClient.MaxRedirects      := Options.MaxRedirects;
+  HttpClient.AllowCookies      := Options.AllowCookies;
+  HttpClient.ResponseTimeout   := Options.ResponseTimeout;
+  HttpClient.ConnectionTimeout := Options.ConnectionTimeout;
+  HttpClient.SecureProtocols   := [THTTPSecureProtocol.TLS12, THTTPSecureProtocol.TLS13];
+end;
+
+
 { GET for the download routines }
 function getUrl(HttpClient: THTTPClient; CONST URL: string; Body: TStream; CONST Headers: TNetHeaders; Cancel: TDownloadCancel): IHTTPResponse;
 VAR Uri: TURI;               { Not a hidden one: see probeOnce }
@@ -259,20 +277,9 @@ begin
   Result:= NIL;
   ErrorMsg:= '';  { Empty means success }
 
-  if HttpOptions = nil
-  then Options.Reset
-  else Options:= HttpOptions^;
-
   HttpClient:= THTTPClient.Create;
   try
-    HttpClient.UserAgent         := Options.UserAgent;
-    HttpClient.Accept            := ACCEPT_ANY;
-    HttpClient.HandleRedirects   := Options.HandleRedirects;
-    HttpClient.MaxRedirects      := Options.MaxRedirects;
-    HttpClient.AllowCookies      := Options.AllowCookies;
-    HttpClient.ResponseTimeout   := Options.ResponseTimeout;
-    HttpClient.ConnectionTimeout := Options.ConnectionTimeout;
-    HttpClient.SecureProtocols   := [THTTPSecureProtocol.TLS12, THTTPSecureProtocol.TLS13];
+    configure(HttpClient, HttpOptions, Options);
 
     Result:= TMemoryStream.Create;
     try
@@ -338,22 +345,10 @@ begin
   Result:= '';
   ErrorMsg:= '';
 
-  if HttpOptions = nil
-  then Options.Reset
-  else Options:= HttpOptions^;
-
   HttpClient:= THTTPClient.Create;
   try
     try
-      HttpClient.UserAgent         := Options.UserAgent;
-      HttpClient.Accept            := ACCEPT_ANY;
-      HttpClient.HandleRedirects   := Options.HandleRedirects;
-      HttpClient.MaxRedirects      := Options.MaxRedirects;
-      HttpClient.AllowCookies      := Options.AllowCookies;
-      HttpClient.ResponseTimeout   := Options.ResponseTimeout;
-      HttpClient.ConnectionTimeout := Options.ConnectionTimeout;
-      HttpClient.SecureProtocols   := [THTTPSecureProtocol.TLS12, THTTPSecureProtocol.TLS13];
-
+      configure(HttpClient, HttpOptions, Options);
       HttpResponse:= getUrl(HttpClient, URL, nil, CustomHeaders, Cancel);
 
       if HttpResponse.StatusCode = HTTP_STATUS_OK
@@ -438,19 +433,10 @@ begin
   Result:= Default(RUrlProbe);
   Result.FinalUrl:= URL;
 
-  if HttpOptions = NIL
-  then Options.Reset
-  else Options:= HttpOptions^;
-
   HttpClient:= THTTPClient.Create;
   try
-    HttpClient.UserAgent         := Options.UserAgent;
-    HttpClient.Accept            := ACCEPT_ANY;
-    HttpClient.HandleRedirects   := FALSE;
-    HttpClient.AllowCookies      := Options.AllowCookies;
-    HttpClient.ResponseTimeout   := Options.ResponseTimeout;
-    HttpClient.ConnectionTimeout := Options.ConnectionTimeout;
-    HttpClient.SecureProtocols   := [THTTPSecureProtocol.TLS12, THTTPSecureProtocol.TLS13];
+    configure(HttpClient, HttpOptions, Options);
+    HttpClient.HandleRedirects:= FALSE;      { The loop below follows them }
 
     Hops     := 0;
     Permanent:= TRUE;

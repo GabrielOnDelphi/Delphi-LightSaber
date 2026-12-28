@@ -84,6 +84,9 @@ type
     [Test]
     procedure TestTileBitmapMirror_OneRow;
 
+    [Test]
+    procedure TestTileBitmapMirror_EveryPixel;
+
     { FlipDown Tests }
     [Test]
     procedure TestFlipDown_BasicCall;
@@ -403,6 +406,62 @@ begin
     begin
       TileBitmapMirror(FBitmap, 300, 100, TileType);
     end);
+end;
+
+
+{ The tile has 2x2 pixels, each with its own color: A B on the first row, C D on the second.
+  The output has 2x2 tiles. A dot is a pixel that no tile covers. }
+procedure TTestGraphFX.TestTileBitmapMirror_EveryPixel;
+
+  function tiled(Horizon, Vertical, OneRow: Boolean): string;
+  VAR
+    TileType: RTileType;
+    BMP: TBitmap;
+    x, y: Integer;
+  begin
+    TileType.Horizon := Horizon;
+    TileType.Vertical:= Vertical;
+    TileType.OneRow  := OneRow;
+
+    Result:= '';
+    BMP:= TBitmap.Create;
+    TRY
+      BMP.PixelFormat:= pf24bit;
+      BMP.SetSize(2, 2);
+      BMP.Canvas.Pixels[0, 0]:= clRed;
+      BMP.Canvas.Pixels[1, 0]:= clLime;
+      BMP.Canvas.Pixels[0, 1]:= clBlue;
+      BMP.Canvas.Pixels[1, 1]:= clYellow;
+
+      TileBitmapMirror(BMP, 4, 4, TileType);
+
+      for y:= 0 to BMP.Height-1 do
+       begin
+        if y > 0
+        then Result:= Result+ ' ';
+        for x:= 0 to BMP.Width-1 do
+          case BMP.Canvas.Pixels[x, y] of
+            clRed   : Result:= Result+ 'A';
+            clLime  : Result:= Result+ 'B';
+            clBlue  : Result:= Result+ 'C';
+            clYellow: Result:= Result+ 'D';
+          else
+            Result:= Result+ '.';
+          end;
+       end;
+    FINALLY
+      FreeAndNil(BMP);
+    END;
+  end;
+
+begin
+  Assert.AreEqual('ABAB CDCD ABAB CDCD', tiled(FALSE, FALSE, FALSE), 'No mirror');
+  Assert.AreEqual('ABBA CDDC ABBA CDDC', tiled(TRUE , FALSE, FALSE), 'Horizontal');
+  Assert.AreEqual('ABAB CDCD CDCD ABAB', tiled(FALSE, TRUE , FALSE), 'Vertical');
+  Assert.AreEqual('ABBA CDDC CDDC ABBA', tiled(TRUE , TRUE , FALSE), 'Both directions');
+  Assert.AreEqual('.... ABAB CDCD ....', tiled(FALSE, FALSE, TRUE ), 'One row, no mirror');
+  Assert.AreEqual('.... ABBA CDDC ....', tiled(TRUE , FALSE, TRUE ), 'One row, horizontal');
+  Assert.AreEqual('.... ABBA CDDC ....', tiled(TRUE , TRUE , TRUE ), 'One row ignores the vertical mirror');
 end;
 
 

@@ -130,7 +130,6 @@ TYPE
     class VAR Unattended: Boolean;
 
     constructor Create(CONST aAppName: string; CONST WindowClassName: string= ''; MultiThreaded: Boolean= FALSE); virtual;
-    procedure  AfterConstruction; override;
     destructor Destroy; override;                            // This is called automatically by "Finalization" in order to call it as late as possible }
 
    {--------------------------------------------------------------------------------------------------
@@ -199,7 +198,7 @@ TYPE
     class procedure LogWarn  (CONST Msg: string; PopUp: TLogAutoPop= laAuto);  static;   // PopUp = laNever: see LogError
     class procedure LogClear;                      static;
 
-    procedure PopUpLogWindow;
+    procedure PopUpLogWindow; virtual;   // Shows the window of the newest viewer of RamLog. Also called when a warning/error finds no viewer (TRamLog.OnNoViewer), so a descendant can create the log window here.
 
     property  ShowLogOnError: Boolean read FShowOnError write setShowOnError;    // Automatically show the visual log form when warnings/errors are added to the log. This way the user is informed about the problems.
   end;
@@ -282,6 +281,7 @@ begin
   Assert(RamLog = NIL, 'Log already created!');  // Call this as soon as possible so it can catch all Log messages generated during app start up. A good place might be in your DPR file before Application.CreateForm(TMainForm, frmMain)
   RamLog:= TRamLog.Create(FShowOnError, NIL, MultiThreaded);
   RamLog.PeriodicSave:= TRUE;   // PeriodicLogSave.logbin belongs to the application log; every other TRamLog keeps it FALSE
+  RamLog.OnNoViewer:= PopUpLogWindow;
   RamLog.OverflowName:= 'LargeLogSave';   // LargeLogSave.logbin belongs to the application log; every other TRamLog gets 'LargeLogSave_<N>'
 
   { App settings }
@@ -298,11 +298,6 @@ begin
   ProductSupport := DefaultHomePage;
   ProductWelcome := DefaultHomePage;
   ProductUninstal:= DefaultHomePage;
-end;
-
-procedure TAppDataCore.AfterConstruction;
-begin
-  inherited AfterConstruction;
 end;
 
 { This destructor is called automatically from the "Finalization" section.
@@ -836,7 +831,7 @@ begin
     StartMinim    := IniFileObj.Read('StartMinim'         , StartMinim);
     Minimize2Tray := IniFileObj.Read('Minimize2Tray'      , Minimize2Tray);
     Opacity       := IniFileObj.Read('Opacity'            , Opacity);
-    FShowOnError  := IniFileObj.Read('ShowOnError'        , FShowOnError);
+    ShowLogOnError:= IniFileObj.Read('ShowOnError'        , ShowLogOnError);   // The setter passes it to RamLog, which exists already
     VAR HintStyle := IniFileObj.Read('HintStyle', Ord(HintType));
     if (HintStyle >= Ord(Low(THintType))) AND (HintStyle <= Ord(High(THintType)))
     then HintType:= THintType(HintStyle)                                // A cast does not range-check
@@ -845,10 +840,6 @@ begin
     LastFile      := IniFileObj.Read('LastFile'           , LastFile);
     FLastFolder   := IniFileObj.Read('LastFolder'         , FLastFolder);
     UserPath      := IniFileObj.Read('UserPath'           , UserPath);
-
-    // Apply loaded setting to RamLog (it was created before LoadSettings)
-    if RamLog <> NIL
-    then RamLog.ShowonError:= FShowOnError;
   finally
     FreeAndNil(IniFileObj);
   end;

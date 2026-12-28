@@ -43,7 +43,6 @@ TYPE
   TEnhStrGrid= class(TBaseStrGrid)
    private
     Ascending          : Boolean;                                                                       { Sorting order }
-    FMouseSrtShift     : Boolean;
     FMouseSort         : TMouseSortType;
     FMouseSwitch       : Boolean;
     FForceKeepHdr      : Boolean;
@@ -55,7 +54,6 @@ TYPE
     {EVENTS}
     FOnSort            : TCellEvent;
     FEndEdit           : TCellEvent;
-    FOnUserChangedCell : TSetEditEvent;
     procedure setHighlight       (CONST Value: string);
    protected
     procedure WndProc(VAR Message: TMessage); override;
@@ -99,8 +97,6 @@ TYPE
     procedure CopyColumn;
     procedure PasteFromClipboard;
     procedure ImportColumnFromClpbrd;                                                                   { Put the clipboard content into the grid, at the current Column, starting at the current Row. }
-    {$IFDEF AllowCSV}
-    procedure ImportCSV(CsvBody: AnsiString; Separator: Char= ',');  {$ENDIF AllowCSV}
 
     { STUFF }
     function  WholeGridRect: TRect;
@@ -130,7 +126,7 @@ procedure Register;
 
 IMPLEMENTATION {$R *.res}
 
-USES LightCore.Colors, LightCore.TextFile, LightVcl.Common.Clipboard;
+USES LightCore.Colors, LightCore.HTML, LightCore.TextFile,LightVcl.Common.Clipboard;
 
 
 
@@ -140,7 +136,6 @@ begin
 
  Ascending        := TRUE;
  FMouseSort       := msNoSort;
- FMouseSrtShift   := TRUE;
  FMouseSwitch     := FALSE;
  FForceKeepHdr    := FALSE;
  SortedCol        := -1;                                                                           { Reset 'Sort' sign in header }
@@ -195,8 +190,7 @@ VAR
     CellText: string;
     xStart: Integer;
 begin
- if (csCreating in ControlState)
- OR NOT DefaultDrawing then
+ if NOT DefaultDrawing then
   begin
    inherited;
    EXIT;
@@ -604,55 +598,6 @@ begin
  END;
 end;
 
-{$IFDEF AllowCSV}
-procedure TEnhStrGrid.ImportCSV(CsvBody: AnsiString; Separator: Char= ',');
-VAR
-   CSV: TCSVFile;
-   Rw: Integer;
-   Cl: Integer;
-begin
- Assert(CsvBody > '');
-
- CSV:= LoadCsvFromString(CsvBody, Separator);
- TRY
-   //del CSV.Separator:= AnsiChar(Separator);
-
-   RowCount:= CSV.RowCount;
-   ColCount:= CSV.FieldCount;
-
-   CSV.First;
-   for Rw:= 0 to RowCount-1 DO
-    begin
-     for Cl:= 0 to ColCount-1
-      DO Cells[Cl, Rw]:= CSV.Fields[Cl];
-
-     if NOT CSV.EOF then CSV.Next;
-    end;
-
- FINALLY
-  FreeAndNil(CSV);
- END;
-end;
-{$ENDIF AllowCSV}
-
-
-{EXAMPLE
-
-function LoadCsvFromString(CONST S: string): TCSVFile;
-
-begin
- Assert(s > '');
- Stream:= TStream.Create;
- TRY
-  Stream.Write(@s, Length(s)* SizeOf(s[1]));
-  Result:= TCSVFile.Create(Stream);
- FINALLY
-  FreeAndNil(Stream);           <------ don't free it. still on use!
- END;
-end;
-}
-
-
 
 procedure TEnhStrGrid.CopyColumn;  { Copy current column to clipboard }
 VAR s: string;
@@ -731,6 +676,7 @@ begin
       s:= Cells[cl, lin];
       if Length(s) > SplitEvery
       then s:= InsertCharEvery(' ', s, SplitEvery);                                              { If the string is too long, add spaces so the browser can wrap it }
+      s:= HtmlEscape(s);                                                                         { After the spaces, else a space could cut an entity such as &lt; in two }
 
       if lin = 0
       then Result:= Result + '  <th width="'+IntToStr(ColWidths[cl])+'" scope="col">'+ s + '</th>' + CRLFw
@@ -772,12 +718,6 @@ Procedure TEnhStrGrid.SortColumn(CONST ColumnToSort: Integer);
 Begin
  Cursor:= crHourglass;
  TRY
-  { Close editor }
-  if  Editormode
-  AND (goAlwaysShowEditor in Options)
-  AND (Assigned(FOnUserChangedCell))
-  then FOnUserChangedCell(Self, Col, Row, Cells[col, row]);
-
   SortedCol:= ColumnToSort;
   BeginUpdate;
 
@@ -835,37 +775,6 @@ begin
 end;
 
 
-{Slow because it converts text to int. To be used on columns that contain ONLY numbers
-procedure TEnhStrGrid.NaturalSort(iFrom, iTo, SortCol: Integer);                                              { In this procedure the algorithm expects numbers on that colum and not text
-VAR I, J: Integer;
-    P: Integer;
-begin
- REPEAT
-  I := iFrom;
-  J := iTo;
-  P := StrToInt(Cells[SortCol, (iFrom + iTo) shr 1]);
-
-  REPEAT
-    while StrToInt(Cells[SortCol, I])< P DO Inc(I);
-    while StrToInt(Cells[SortCol, J])> P DO Dec(J);
-
-    if I <= J then
-      begin
-       if I <> J
-       then SwapRowText( I, J );
-       Inc(I);
-       Dec(J);
-      end;
-  UNTIL I > J;
-
-  if iFrom< J
-  then NaturalSort(iFrom, J, SortCol);
-  iFrom:= I;
- UNTIL I >= iTo;
-end; }
-
-
-
 procedure TEnhStrGrid.ReverseOrder;
 VAR I, J: Integer;
 begin
@@ -892,20 +801,6 @@ Begin
  for k:= 0 to ColCount-1
   DO Cols[k].Exchange(i, j);
 end;
-
-
-{procedure TEnhStrGrid.SwapRows(R1, R2: Integer);
-VAR Temp: TObject;
-begin
-
- Assert(R1>= FixedRows);
- Assert(R2>= FixedRows);
- Assert(R2< rowCount);
-
- Temp:= Items[R1];
- FItems[R1]:= FItems[R2];
- FItems[R2]:= Temp;
-end; }
 
 
 procedure TEnhStrGrid.Help;

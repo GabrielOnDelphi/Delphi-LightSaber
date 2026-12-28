@@ -1254,6 +1254,9 @@ procedure OpenURL(const URL: string);
 { MACOS is also defined on iOS, so the macOS-only code (AppKit) sits inside IFNDEF IOS }
 var
   Link: string;
+{$IFDEF MSWINDOWS}
+  Answer: HINST;
+{$ENDIF}
 {$IFDEF MACOS}{$IFNDEF IOS}
   NSURL_: NSURL;
 {$ENDIF}{$ENDIF}
@@ -1273,7 +1276,9 @@ begin
   Link:= StringReplace(Link, '"', '%22', [rfReplaceAll]);
 
   {$IFDEF MSWINDOWS}
-  ShellExecute(0, 'open', PChar(Link), NIL, NIL, SW_SHOWNORMAL);
+  Answer:= ShellExecute(0, 'open', PChar(Link), NIL, NIL, SW_SHOWNORMAL);
+  if Answer <= 32       { https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shellexecutew }
+  then TAppDataCore.LogWarn('OpenURL: Windows could not open the link (error '+ IntToStr(Answer)+ '): '+ Copy(Link, 1, 300));
   {$ENDIF}
 
   {$IFDEF MACOS}{$IFNDEF IOS}

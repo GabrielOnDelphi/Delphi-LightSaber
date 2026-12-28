@@ -32,6 +32,8 @@ UNIT LightCore.Process;
 
   Also see:
      https://github.com/HemulGM/TProcessDelphi - TProcess allows one to capture the output from an executable in a cross platform way without using low level API calls and pipes (this is a wrapper around them).
+     https://stackoverflow.com/questions/42637165
+     https://github.com/habanada/NativeStack
 
 =============================================================================================================}
 
@@ -45,10 +47,6 @@ USES
  function ProcessRunning   (CONST ExeFileName: string): Boolean;
  function KillProcess      (CONST ExeName: string): Boolean;
 {$ENDIF}
-
-{ Historical note: GetProcessExeFromHandle and GetProcessExeFromName were considered
-  but abandoned due to issues. See: https://stackoverflow.com/questions/42637165
-  The implementations below reference TProcessInfo which is not available. }
 
 IMPLEMENTATION
 {$IFDEF MSWINDOWS}
@@ -192,37 +190,6 @@ begin
   END;
 end;
 {$ENDIF}
-
-
-{-------------------------------------------------------------------------------------------------------------
-   ARCHIVED CODE - Not functional (references undefined types TProcessInfo/TProcessItem)
-   Kept for historical reference only.
--------------------------------------------------------------------------------------------------------------
-function GetProcessExeFromHandle(hWnd: HWND): string;
-var
-  ProcID: DWORD;
-  ProcessInfo: TProcessInfo;
-  ProcessItem: TProcessItem;
-begin
-  Result:= '';
-  GetWindowThreadProcessId(hWnd, @ProcID);
-  ProcessInfo:= TProcessInfo.Create(nil);
-  try
-    ProcessItem:= ProcessInfo.RunningProcesses.FindByID(ProcID);
-    if Assigned(ProcessItem)
-    then Result:= ProcessItem.ExeFile;
-  finally
-    FreeAndNil(ProcessInfo);
-  end;
-end;
-
-
-function GetProcessExeFromName(Caption: string): string;
-begin
-  Result:= GetProcessExeFileFromHandle(FindWindow(NIL, Caption));
-end;
--------------------------------------------------------------------------------------------------------------}
-
 
 
 

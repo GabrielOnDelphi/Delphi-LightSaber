@@ -115,6 +115,7 @@ TYPE
        DefaultSaveInterval= 60;          // Default value for FSaveInterval (seconds).
      var
        ShowOnError: Boolean; // Automatically show the visual log form when warnings/errors are added to the log. This way the user is informed about the problems.
+       OnNoViewer: TThreadMethod; // Called instead of PopUpWindow when a warning/error must show a window, but no observer is registered. The handler can create the window. It runs in the thread that logged the message, so it must switch to the main thread by itself.
        PeriodicSave: Boolean; // TRUE = every SaveInterval seconds the log is saved to AppDataFolder\PeriodicLogSave.logbin. FALSE by default: that file belongs to the application log, so only TAppDataCore sets it (for AppDataCore.RamLog). A second log saving there would overwrite the application log's save.
        OverflowName: string;  // File name (no folder, no extension) of this log's overflow save, in AppDataFolder. Default 'LargeLogSave_<N>', N = the creation number of this log in the process; TAppDataCore sets 'LargeLogSave' for AppDataCore.RamLog. Every log needs its own name, or one log's overflow save overwrites another's.
      constructor Create(aShowOnError: Boolean; Observer: ILogObserver; MultiThreaded: Boolean= FALSE);
@@ -537,12 +538,15 @@ end;
 
 
 { Convenience for the warning/error paths.
-  No early-out via GetObservers here — both NotifyLogObserver and PopUpWindow already guard themselves with their own read of the observer list, so a pre-check would just acquire FObserverLock a redundant third time. }
+  OnNoViewer is called here and not in PopUpWindow, because its handler ends with a call to PopUpWindow. }
 procedure TRamLog.NotifyLogObserverAndShow;
 begin
   NotifyLogObserver;
-  if ShowOnError
-  then PopUpWindow;
+  if NOT ShowOnError then EXIT;
+
+  if Assigned(OnNoViewer) AND (GetObserver = NIL)
+  then OnNoViewer
+  else PopUpWindow;
 end;
 
 

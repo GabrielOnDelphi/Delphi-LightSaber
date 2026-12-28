@@ -65,7 +65,7 @@ USES
 {==================================================================================================
    SYSTEM Screen
 ===================================================================================================
-   Also see LightVcl.Common.PowerUtils.pas: Monitor Off, ScreenSaver On, IsScreenSaverOn
+   Also see LightVcl.Common.Hw.PowerUtils.pas: Monitor Off, ScreenSaver On, IsScreenSaverOn
 ==================================================================================================}
 {$IFDEF MSWINDOWS}
  function  GetDisplayModes: string;                                                               { Returns the resolutions supported }

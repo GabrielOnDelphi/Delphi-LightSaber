@@ -224,9 +224,9 @@
         <DCCReference Include="LightCore.Keyboard.pas"/>
         <DCCReference Include="LightCore.EnvironmentVar.pas"/>
         <DCCReference Include="LightCore.SystemConsole.pas"/>
-        <DCCReference Include="LightCore.CpuUsageProcess.pas"/>
-        <DCCReference Include="LightCore.ProcessCpuMonitor.pas"/>
-        <DCCReference Include="LightCore.ProcessDiskMonitor.pas"/>
+        <DCCReference Include="LightCore.Hw.CpuUsageProcess.pas"/>
+        <DCCReference Include="LightCore.Hw.ProcessCpuMonitor.pas"/>
+        <DCCReference Include="LightCore.Hw.ProcessDiskMonitor.pas"/>
         <DCCReference Include="LightCore.MutexSingleInstance.pas"/>
         <DCCReference Include="LightCore.Graphics.pas"/>
         <DCCReference Include="LightCore.CmdLine.pas"/>

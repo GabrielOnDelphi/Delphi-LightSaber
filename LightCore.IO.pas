@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.IO;
 
 {=============================================================================================================
-   2026.12.25
+   2026.12.26
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -606,17 +606,7 @@ end;
   POSIX: case-sensitive comparison — '/Test1' and '/test1/me.txt' return FALSE. }
 function SameFolderFromFile(Path1, Path2: string): Boolean;
 begin
- Path1:= ExtractFilePath(Path1);
- Path2:= ExtractFilePath(Path2);
-
- Path1:= Trail(Path1);
- Path2:= Trail(Path2);
-
- {$IFDEF MSWINDOWS}
- Result:= SameText(Path1, Path2);
- {$ELSE}
- Result:= Path1 = Path2;
- {$ENDIF}
+ Result:= SameFolder(ExtractFilePath(Path1), ExtractFilePath(Path2));
 end;
 
 
@@ -976,89 +966,38 @@ begin
 end;
 
 
+{ TRUE if FileName has one of these extensions. Write them in uppercase, with the dot.
+  Not MatchStr: it compares by the language rules of Windows, which ignore invisible characters such as U+200E. }
+function hasExtension(CONST FileName: string; CONST Extensions: array of string): Boolean;
+VAR FileExt, Extension: string;
+begin
+  FileExt:= ExtractFileExtUp(FileName);
+  for Extension in Extensions do
+    if FileExt = Extension then EXIT(TRUE);
+  Result:= FALSE;
+end;
+
+
 { Video files supported by FFVCL (cFrameServerAVI) }
 function IsVideo(CONST AGraphFile: string): Boolean;
-VAR sExtension: string;
 begin
-  sExtension:= ExtractFileExtUp(AGraphFile);
-  Result:=
-     (sExtension= '.AVI')  OR
-     (sExtension= '.MKV')  OR
-     (sExtension= '.MPEG') OR
-     (sExtension= '.MP4')  OR
-     (sExtension= '.MP' )  OR
-     (sExtension= '.MPG')  OR
-     (sExtension= '.WMV')  OR
-     (sExtension= '.VOB')  OR
-     (sExtension= '.ASF')  OR
-     (sExtension= '.OGM')  OR
-     (sExtension= '.AVS')  OR
-     (sExtension= '.MOV')  OR
-     (sExtension= '.3GP')  OR
-     (sExtension= '.RM' )  OR
-     (sExtension= '.RMVB') OR
-     (sExtension= '.NSV')  OR
-     (sExtension= '.TP' )  OR
-     (sExtension= '.TS' )  OR
-     (sExtension= '.FLV')  OR
-     (sExtension= '.DAT')  OR
-     (sExtension= '.AVM');
+  Result:= hasExtension(AGraphFile,
+    ['.AVI', '.MKV', '.MPEG', '.MP4', '.MP', '.MPG', '.WMV', '.VOB', '.ASF', '.OGM', '.AVS',
+     '.MOV', '.3GP', '.RM', '.RMVB', '.NSV', '.TP', '.TS', '.FLV', '.DAT', '.AVM']);
 end;
 
 
 { Generic video file detection. It doesn't mean I have support for all those files in my app }
 function IsVideoGeneric(CONST AGraphFile: string): Boolean;
-VAR sExtension: string;
 begin
-  sExtension:= ExtractFileExtUp(AGraphFile);
-  Result:=
-     { GLOBAL }
-     (sExtension= '.AVI')  OR
-     (sExtension= '.MKV')  OR
-     (sExtension= '.DIVX') OR
-     (sExtension= '.VOB')  OR
-     { MOTION PICT }
-     (sExtension= '.MPG')  OR
-     (sExtension= '.MPEG') OR
-     (sExtension= '.MP4')  OR
-     (sExtension= '.MP2')  OR
-     (sExtension= '.MP')   OR
-     (sExtension= '.M4P')  OR
-     { MS }
-     (sExtension= '.ASF')  OR
-     (sExtension= '.WMA')  OR
-     (sExtension= '.WM' )  OR
-     (sExtension= '.ASX')  OR
-     (sExtension= '.WMV')  OR
-     (sExtension= '.WVX')  OR
-     (sExtension= '.WMX')  OR
-     (sExtension= '.WPL')  OR
-     (sExtension= '.WMD')  OR
-     (sExtension= '.IVF')  OR
-     (sExtension= '.WAX')  OR
-     (sExtension= '.M1V')  OR
-     (sExtension= '.DRV-MS') OR
-     { WEB }
-     (sExtension= '.WEBM') OR
-     (sExtension= '.F4V')  OR
-     (sExtension= '.FLV')  OR
-     { MAC }
-     (sExtension= '.OGV')  OR
-     (sExtension= '.QT')   OR
-     (sExtension= '.MOV')  OR
-     (sExtension= '.RM')   OR
-     { MOBILE }
-     (sExtension= '.AMV')  OR
-     (sExtension= '.3GP')  OR
-     (sExtension= '.NSV')  OR
-     { others }
-     (sExtension= '.AVM')  OR
-     (sExtension= '.AVS')  OR
-     (sExtension= '.DAT')  OR
-     (sExtension= '.RP' )  OR
-     (sExtension= '.OGM')  OR
-     (sExtension= '.RMVB') OR
-     (sExtension= '.TS' );
+  Result:= hasExtension(AGraphFile, [
+    { GLOBAL }      '.AVI', '.MKV', '.DIVX', '.VOB',
+    { MOTION PICT } '.MPG', '.MPEG', '.MP4', '.MP2', '.MP', '.M4P',
+    { MS }          '.ASF', '.WMA', '.WM', '.ASX', '.WMV', '.WVX', '.WMX', '.WPL', '.WMD', '.IVF', '.WAX', '.M1V', '.DRV-MS',
+    { WEB }         '.WEBM', '.F4V', '.FLV',
+    { MAC }         '.OGV', '.QT', '.MOV', '.RM',
+    { MOBILE }      '.AMV', '.3GP', '.NSV',
+    { others }      '.AVM', '.AVS', '.DAT', '.RP', '.OGM', '.RMVB', '.TS']);
 end;
 
 
@@ -1705,15 +1644,10 @@ begin
   s:= System.Copy(s, Length(s) - 4, 5);
   ReplaceChar(s, '-', ':');
 
-  TRY
-    { Use local TFormatSettings to avoid modifying global state (thread-safe) }
-    LocalFormat:= TFormatSettings.Create;
-    LocalFormat.TimeSeparator:= ':';
-    Result:= StrToTimeDef(s, 0, LocalFormat);
-  EXCEPT
-    on E: EConvertError do
-      Result:= 0;
-  END;
+  { Use local TFormatSettings to avoid modifying global state (thread-safe) }
+  LocalFormat:= TFormatSettings.Create;
+  LocalFormat.TimeSeparator:= ':';
+  Result:= StrToTimeDef(s, 0, LocalFormat);
 end;
 
 
@@ -1803,22 +1737,14 @@ var
   ByteCountA, ByteCountB: Integer;
 begin
   SetLength(BufferA, BufferSize);
-  try
-    SetLength(BufferB, BufferSize);
-    try
-      repeat
-        ByteCountA := A.Read(BufferA[0], BufferSize);
-        ByteCountB := B.Read(BufferB[0], BufferSize);
+  SetLength(BufferB, BufferSize);
+  repeat
+    ByteCountA := A.Read(BufferA[0], BufferSize);
+    ByteCountB := B.Read(BufferB[0], BufferSize);
 
-        Result := (ByteCountA = ByteCountB);
-        Result := Result and CompareMem(BufferA, BufferB, ByteCountA);
-      until (ByteCountA <> BufferSize) or (ByteCountB <> BufferSize) or not Result;
-    finally
-      SetLength(BufferB, 0);
-    end;
-  finally
-    SetLength(BufferA, 0);
-  end;
+    Result := (ByteCountA = ByteCountB);
+    Result := Result and CompareMem(BufferA, BufferB, ByteCountA);
+  until (ByteCountA <> BufferSize) or (ByteCountB <> BufferSize) or not Result;
 end;
 
 
@@ -2284,13 +2210,8 @@ function FileMoveToDir(CONST From_FullPath, To_DestFolder: string; Overwrite: Bo
 begin
   TRY
     ForceDirectoriesE(To_DestFolder);
-    if Overwrite
-    then Result:= FileMoveTo(From_FullPath, Trail(To_DestFolder) + ExtractFileName(From_FullPath), TRUE)
-    else
-     begin
-      TFile.Move(From_FullPath, Trail(To_DestFolder) + ExtractFileName(From_FullPath));
-      Result:= NOT TFile.Exists(From_FullPath);  { Success if source no longer exists }
-     end;
+    Result:= FileMoveTo(From_FullPath, Trail(To_DestFolder) + ExtractFileName(From_FullPath), Overwrite)
+         AND (Overwrite OR NOT TFile.Exists(From_FullPath));                                        { Without Overwrite, a source that still exists is a failure }
   EXCEPT
     on E: EInOutError do                                                                            { Includes EFileNotFoundException, EDirectoryNotFoundException, EPathTooLongException }
       begin
@@ -3332,77 +3253,6 @@ begin
 end;
 
 
-{ UNUSED - Alternative implementation of RemoveEmptyFolders using FindFirst/FindNext.
-  Kept for reference. Works with UNC paths. Uses recursive local function approach. }
-procedure RemoveEmptyFolders_Alternative(const RootFolder: string);
-var
-  SRec: TSearchRec;
-  listDir: TStringList;
-  cnt: integer;
-
-  { List folder in TStringList }
-  procedure GetFolder(Path : string) ;
-  var
-    sPath, sSearch: string;
-    listSubDir: TStringList;
-    cnt: Integer;
-  begin
-    sPath := IncludeTrailingPathDelimiter(Path) ;
-    sSearch := sPath+'*.*';
-
-    { Get folder from root }
-    if FindFirst(sSearch, faAnyFile, SRec) = 0 then
-    TRY
-      repeat
-        if ((SRec.Attr and faDirectory) = faDirectory) and (SRec.Name <> '.') and (SRec.Name <> '..') then
-        begin
-          listDir.Add(sPath+sRec.Name) ;
-        end;
-      until FindNext(SRec) <> 0;
-    FINALLY
-     System.SysUtils.FindClose(SRec);
-    END;
-
-    { Find SubDirs }
-    listSubDir := TStringList.Create;
-    TRY
-      if FindFirst(sSearch, faAnyFile, SRec) = 0 then
-      TRY
-        REPEAT
-          if ((SRec.Attr and faDirectory) = faDirectory) and (SRec.Name <> '.') and (SRec.Name <> '..')
-          then listSubDir.Add(sPath + SRec.Name) ;
-        UNTIL  FindNext(SRec) <> 0;
-      FINALLY
-       System.SysUtils.FindClose(SRec);
-      END;
-
-      for cnt := 0 to listSubDir.Count - 1 DO
-        GetFolder(listSubDir[cnt]) ;
-
-    FINALLY
-       FreeAndNil ( listSubDir )
-    END;
-  end;
-
-begin
-  listDir:= TStringList.Create;
-  TRY
-    { List }
-    GetFolder(RootFolder) ;
-
-    { Sort}
-    ListDir.Sort;
-
-    { Delete }
-    for cnt:= 0 to listDir.Count-1 DO
-      if TDirectory.IsEmpty(listDir[cnt])
-      then RemoveDir(listDir[cnt]);
-  FINALLY
-     FreeAndNil (listDir)
-  END;
-end;
-
-
 { Same as System.SysUtils.DeleteFile, but works better on FMX (says Gemini) }
 function TryDeleteFile(CONST FileName: string): Boolean;
 begin
@@ -3623,7 +3473,10 @@ end;
    On a drive with no Recycle Bin (DriveHasRecycleBin is False: a network path, a removable drive, a subst drive)
    SHFileOperation deletes for good and still reports success. RecycleItemShell deletes there too, and logs a warning.
    A caller that must ask the user first calls DriveHasRecycleBin before RecycleItemShell.
-   Not checked: a Recycle Bin that the user switched off, and an item larger than the Recycle Bin can hold.
+   Not checked: a Recycle Bin that the user switched off, and an item larger than the Recycle Bin can hold. Windows deletes such an item for good.
+   For these two the call passes FOF_WANTNUKEWARNING, except with TotalSilence and while TAppDataCore.Unattended is True.
+   By the documentation of Microsoft, Windows then asks before it deletes for good. [UNVERIFIED]: never tested with such a Recycle Bin or such an item.
+   On a network path the flag changes nothing: Windows asks only when ShowConfirm is True.
 --------------------------------------------------------------------------------------------------}
 function RecycleItemShell(CONST ItemName: string; OwnerWnd: HWND; CONST DeleteToRecycle, ShowConfirm, TotalSilence: Boolean): Boolean;
 VAR
@@ -3668,6 +3521,10 @@ begin
 
  if DeleteToRecycle
  then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_ALLOWUNDO;
+
+ { Partially overrides FOF_NOCONFIRMATION: learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shfileopstructw }
+ if DeleteToRecycle AND NOT TotalSilence AND NOT TAppDataCore.Unattended
+ then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_WANTNUKEWARNING;
 
  if TotalSilence
  then SHFileOpStruct.fFlags:= SHFileOpStruct.fFlags OR FOF_NO_UI
@@ -3784,32 +3641,79 @@ end;
    LIST FILES/FOLDERS
 --------------------------------------------------------------------------------------------------}
 
-{ if DigSubdirectories is false, it will return only the top level directories, else it will return also the subdirectories of subdirectories.
-  Works also with Hidden/System folders. Source Marco Cantu Delphi 2010 HandBook
-  Works with UNC paths}
+{ Lists the subfolders of a folder.
+
+  Parameters:
+    aFolder          - The folder to search. May be relative or a UNC path
+    ReturnFullPath   - True: aFolder, as the caller wrote it, plus the rest of the path, with a delimiter at the end.
+                       False: only the folder names, without a delimiter, so a name can appear more than once
+    DigSubdirectories- True: all levels. False: only the subfolders that are directly in aFolder
+
+  Returns a TStringList that the CALLER MUST FREE. aFolder itself is not in it.
+  Order: each folder is followed by its own subfolders.
+  Hidden and system folders are listed. Junctions and symbolic links are listed, also when their target is gone, and followed.
+  A subfolder over MAX_PATH is listed, but what lies below it is missing, unless aFolder has the \\?\ prefix (see addExtendedPrefix).
+
+  Raises Exception when aFolder does not exist. }
 function ListDirectoriesOf(CONST aFolder: string; CONST ReturnFullPath, DigSubdirectories: Boolean): TStringList;
 VAR
+  Root: string;
   i: Integer;
-  strPath: string;
-  pathList: system.Types.TStringDynArray;
+  {$IFNDEF MSWINDOWS}
+  Paths: TArray<string>;
+  {$ENDIF}
+
+   { Parent ends in a delimiter. The paths that go into Result do not. A folder that cannot be read counts as empty }
+   procedure addSubfoldersOf(CONST Parent: string);
+   VAR
+     Entry: TSearchRec;
+     More: Boolean;
+   begin
+     if FindFirst(Parent+ '*', faAnyFile, Entry) <> 0 then EXIT;
+     TRY
+       REPEAT
+         if ((Entry.Attr AND faDirectory) <> 0)
+         AND (Entry.Name <> '.')
+         AND (Entry.Name <> '..') then
+          begin
+           Result.Add(Parent+ Entry.Name);
+           if DigSubdirectories
+           then addSubfoldersOf(Parent+ Entry.Name+ PathDelim);
+          end;
+         More:= FindNext(Entry) = 0;
+       UNTIL NOT More;
+     FINALLY
+       System.SysUtils.FindClose(Entry);
+     END;
+   end;
+
 begin
- if NOT System.IOUtils.TDirectory.Exists (aFolder)
+ if NOT TDirectory.Exists(aFolder)
  then RAISE Exception.Create('Folder does not exist! '+ CRLFw+ aFolder);
+
+ { '\', '/' and the ':' of a drive already separate the folder from the next name }
+ Root:= aFolder;
+ if NOT IsDelimiter(TPath.DirectorySeparatorChar+ TPath.AltDirectorySeparatorChar+ TPath.VolumeSeparatorChar, Root, Length(Root))
+ then Root:= Root+ PathDelim;
 
  Result:= TStringList.Create;
  TRY
-   if DigSubdirectories
-   then pathList:= TDirectory.GetDirectories(aFolder, TSearchOption.soAllDirectories, NIL)
-   else pathList:= TDirectory.GetDirectories(aFolder, TSearchOption.soTopDirectoryOnly, NIL);
-   for strPath in pathList
-    DO Result.Add(Trail(strPath));  { Trail is mandatory for ExtractLastFolder to work properly }
+   addSubfoldersOf(Root);
 
-   { Remove full path }
-   if NOT ReturnFullPath then
-    for i:= 0 to Result.Count-1 DO
-     Result[i]:= ExtractLastFolder(Result[i]);
+   {$IFNDEF MSWINDOWS}
+   { Windows gives the names of an NTFS folder in alphabetical order, other systems do not }
+   Paths:= Result.ToStringArray;
+   TArray.Sort<string>(Paths);
+   Result.Clear;
+   Result.AddStrings(Paths);
+   {$ENDIF}
+
+   for i:= 0 to Result.Count- 1 do
+     if ReturnFullPath
+     then Result[i]:= Result[i]+ PathDelim
+     else Result[i]:= TPath.GetFileName(Result[i]);
  EXCEPT
-   FreeAndNil(Result);   { Don't leak the list if GetDirectories raises (folder deleted mid-scan) }
+   FreeAndNil(Result);
    RAISE;
  END;
 end;
@@ -3861,111 +3765,180 @@ begin
 end;
 
 
-{ Lists all files in a folder matching specified file type patterns.
+{ Lists the files of a folder that match one or more file types.
 
   Parameters:
-    aFolder          - Root folder to search (must exist, raises exception if not)
-    FileType         - File mask(s), e.g., '*.*' or '*.exe;*.bin' (semicolon-separated)
-    ReturnFullPath   - True: return full paths; False: return filenames only
-    DigSubdirectories- True: search all subfolders recursively; False: top-level only
-    ExcludeFolders   - Optional list of folders to exclude from search (nil = exclude none)
+    aFolder          - The folder to search. May be relative or a UNC path
+    FileType         - One or more masks, separated by ';' ('*.exe;*.bin'). Case is ignored. A space belongs to the mask.
+                       '*' and '*.*' mean all files, also those without an extension. An empty mask fits no file
+    ReturnFullPath   - True: aFolder, as the caller wrote it, plus the rest of the path. False: only the file names, so a name can appear more than once
+    DigSubdirectories- True: also the files of all subfolders. False: only the files that are directly in aFolder
+    ExcludeFolders   - Full paths of subfolders to skip, each with everything below it (nil = skip none). Never applied to aFolder itself
 
   Returns a TStringList that the CALLER MUST FREE.
-  Includes hidden/system files.
-  Works with UNC paths.
-  Raises EFolderPathTooLong when aFolder has MAXPATH or more characters.
-  Lists a subfolder longer than MAXPATH too, through its \\?\ form; the names come back in the plain form.
-  Based on code from Marco Cantu Delphi 2010 HandBook. }
+  Order: the files of a folder, then its subfolders one by one, each followed by its own subfolders.
+  Hidden and system files are listed. Junctions and symbolic links are followed; one whose target is gone is skipped in silence.
+  A subfolder over MAX_PATH is listed too, and its files come back without the \\?\ prefix.
+
+  Raises EFolderPathTooLong when aFolder has MAXPATH or more characters, and Exception when aFolder does not exist. }
 function ListFilesOf(CONST aFolder, FileType: string; CONST ReturnFullPath, DigSubdirectories: Boolean; ExcludeFolders: TStrings= nil): TStringList;
 VAR
+  FileTypes: TStringDynArray;
+  Masks: TObjectList<TMask>;              { The masks of FileTypes that were needed so far }
+  Pending: TList<string>;                 { Subfolders still to read, relative to aFolder ('' = aFolder itself). The last one is read next }
+  FileNames, SubNames: TList<string>;     { What the folder that was read last holds }
+  DiskRoot, RelFolder, DiskFolder, ShownFolder, Name: string;
   i: Integer;
-  s, Sub, Root, RootX: string;
-  SubFolders, FileList: TStringDynArray;
-  MaskArray: TStringDynArray;
-  Predicate: TDirectory.TFilterPredicate;
 
-   { Lists the folder through Folder, its \\?\ form (or the plain form, for the root): a plain path over MAX_PATH is
-     refused by FindFirstFileW, and by TDirectory.GetFiles on Windows before 10.0.14393 (TPath.CheckPathLength).
-     The names come back in the plain form, aFolder, so the caller never sees the prefix. }
-   procedure ListFiles(CONST aFolder, Folder: string);
-   VAR strFile: string;
+   { Folder + delimiter, unless Folder ends in one ('\', '/' or the ':' of a drive) }
+   function openEnded(CONST Folder: string): string;
    begin
-    Predicate:=
-          function(const Path: string; const SearchRec: TSearchRec): Boolean
-          VAR Mask: string;
-          begin
-            for Mask in MaskArray DO
-              if (Mask = '*') OR (Mask = '*.*')                     { Windows convention: '*.*' means ALL files. System.Masks would require a literal dot, silently skipping extensionless files (README, Makefile, .git\HEAD...) — that made CopyFolder/MoveFolder lose such files! }
-              OR System.Masks.MatchesMask(SearchRec.Name, Mask)
-              then EXIT(TRUE);
-            EXIT(FALSE);
-          end;
-
-    FileList:= TDirectory.GetFiles (Folder, Predicate);
-    for strFile in FileList DO
-     if strFile<> ''         { Bug somewhere here: it returns two empty entries ('') here. Maybe the root folder?  }
-     then
-       if (Folder <> aFolder) AND strFile.StartsWith(Folder)
-       then Result.Add(aFolder+ Copy(strFile, Length(Folder)+ 1, MaxInt))   { Back to the plain form }
-       else Result.Add(strFile);
+     Result:= Folder;
+     if NOT IsDelimiter(TPath.DirectorySeparatorChar+ TPath.AltDirectorySeparatorChar+ TPath.VolumeSeparatorChar, Folder, Length(Folder))
+     then Result:= Result+ PathDelim;
    end;
 
-   function IsExcluded(const CheckFor: string): Boolean;
+   { A mask is built when the first file gets to it. So an invalid mask raises only when a file is tested against it }
+   function fitsFileType(CONST FileName: string): Boolean;
+   VAR Nr: Integer;
    begin
-     if ExcludeFolders = nil
-     then Exit(False);
+     Result:= FALSE;
+     Nr:= 0;
+     while (Nr < Length(FileTypes)) AND NOT Result do
+      begin
+       if Nr = Masks.Count
+       then Masks.Add(TMask.Create(FileTypes[Nr]));
+       Result:= Masks[Nr].Matches(FileName);
+       Inc(Nr);
+      end;
+   end;
 
-     for var sExcluded in ExcludeFolders do
-       if SameFolder(sExcluded, CheckFor)
-       or ((Length(CheckFor) > Length(sExcluded))    { IsSubfolder ignores the order of its parameters: without this test, every PARENT of an excluded folder is excluded too }
-           and IsSubfolder(sExcluded, CheckFor))
-       then Exit(True);
-     Result:= False;
+   { TRUE when Folder is a line of ExcludeFolders or lies below one }
+   function isExcluded(CONST Folder: string): Boolean;
+   VAR Line, Start: string;
+   begin
+     Result:= FALSE;
+     if ExcludeFolders = NIL then EXIT;
+     for Line in ExcludeFolders do
+      if Line <> '' then
+       begin
+        Start:= Copy(Trail(Folder), 1, Length(Trail(Line)));
+        if SameFolder(Start, Line) then EXIT(TRUE);
+       end;
+   end;
+
+   { Fills FileNames and SubNames. A folder that cannot be read counts as empty }
+   procedure readFolder(CONST Folder: string);
+   VAR
+     Entry: TSearchRec;
+     TakeFiles: Boolean;
+   begin
+     FileNames.Clear;
+     SubNames.Clear;
+
+     { FALSE for a link whose target another program holds open for writing: its own files are left out, its subfolders are not.
+       CopyFolder relies on it: it counts such a link as one failure (linkHeldOpen).
+       Not DirectoryExists of this unit: that one refuses a folder whose name ends in a space, and MoveFolder would lose its files. }
+     TakeFiles:= System.SysUtils.DirectoryExists(Folder);
+
+     if FindFirst(openEnded(Folder)+ '*', faAnyFile, Entry) = 0 then
+       TRY
+         REPEAT
+           if (Entry.Attr AND faDirectory) = 0
+           then
+            begin
+             if TakeFiles AND fitsFileType(Entry.Name)
+             then FileNames.Add(Entry.Name);
+            end
+           else
+             if DigSubdirectories AND (Entry.Name <> '.') AND (Entry.Name <> '..')
+             then SubNames.Add(Entry.Name);
+         UNTIL FindNext(Entry) <> 0;
+       FINALLY
+         System.SysUtils.FindClose(Entry);
+       END;
+
+     {$IFNDEF MSWINDOWS}
+     FileNames.Sort;     { Windows gives the names of an NTFS folder in alphabetical order, other systems do not }
+     {$ENDIF}
    end;
 
 begin
- { We need this in order to prevent the EPathTooLongexception (reported by some users) }
- if aFolder.Length >= MAXPATH
+ if Length(aFolder) >= MAXPATH
  then RAISE EFolderPathTooLong.Create('Path is longer than '+ IntToStr(MAXPATH)+ ' characters!');
 
- if NOT System.IOUtils.TDirectory.Exists (aFolder)
- then RAISE exception.Create('Folder does not exist! '+ CRLFw+ aFolder);
+ if NOT TDirectory.Exists(aFolder)
+ then RAISE Exception.Create('Folder does not exist! '+ CRLFw+ aFolder);
 
- Result:= TStringList.Create;
+ { The \\?\ form, because a subfolder can be over MAX_PATH. It needs the complete path }
+ if DigSubdirectories
+ then DiskRoot:= addExtendedPrefix(ExpandFileName(aFolder))
+ else DiskRoot:= aFolder;
+
+ { A device path (\\.\C:\...) has no such form. An empty list would tell the caller that the folder holds no files }
+ if NOT System.SysUtils.DirectoryExists(DiskRoot)
+ then RAISE Exception.Create('Folder does not exist! '+ CRLFw+ DiskRoot);
+
+ FileTypes:= SplitString(FileType, ';');
+ for i:= 0 to High(FileTypes) do
+   if FileTypes[i] = '*.*'
+   then FileTypes[i]:= '*';     { For System.Masks, '*.*' asks for a dot in the name }
+
+ Masks    := NIL;
+ Pending  := NIL;
+ FileNames:= NIL;
+ SubNames := NIL;
+ Result   := TStringList.Create;
  TRY
-   { Split FileType in subcomponents }
-   MaskArray:= System.StrUtils.SplitString(FileType, ';');
+  TRY
+   Masks    := TObjectList<TMask>.Create;
+   Pending  := TList<string>.Create;
+   FileNames:= TList<string>.Create;
+   SubNames := TList<string>.Create;
 
-   { Search the parent folder }
-   ListFiles(aFolder, ExtendedLengthPath(aFolder));
-
-   { Search in all subfolders.
-     The walk runs in the \\?\ form of the full path: below a subfolder over MAX_PATH, FindFirst refuses the plain form,
-     so TDirectory.GetDirectories would stop there in silence, and so would DirectoryExists.
-     Each subfolder goes back to the caller's own spelling of aFolder (relative, '..', '/'), as before. }
-   if DigSubdirectories then
+   Pending.Add('');
+   while Pending.Count > 0 do
     begin
-     Root := IncludeTrailingPathDelimiter(aFolder);
-     RootX:= IncludeTrailingPathDelimiter(addExtendedPrefix(ExpandFileName(aFolder)));
-     SubFolders:= TDirectory.GetDirectories(RootX, TSearchOption.soAllDirectories, NIL);
-     for s in SubFolders DO
-       begin
-         Sub:= Root+ Copy(s, Length(RootX)+ 1, MaxInt);
-         if NOT IsExcluded(Sub)
-         { This solves the problem caused by broken 'Symbolic Link' folders.
-           The RTL routine: DirectoryExists of this unit answers FALSE for a folder whose name ends in a space (made by Linux or by a NAS).
-           Its files would be skipped in silence, and MoveFolder would then delete them without a copy. }
-         AND System.SysUtils.DirectoryExists(s)
-         then ListFiles(Sub+ PathDelim, s+ PathDelim);   { With the delimiter at the end, GetFullPathName (TDirectory.GetFiles calls it) keeps a space at the end of the name }
-       end;
-    end;
+     RelFolder:= Pending.Last;
+     Pending.Delete(Pending.Count- 1);
 
-   { Remove full path }
-   if NOT ReturnFullPath then
-     for i:= 0 to Result.Count-1 DO
-       Result[i]:= TPath.GetFileName(Result[i]);
+     if RelFolder = '' then
+      begin
+       DiskFolder := DiskRoot;
+       ShownFolder:= openEnded(aFolder);
+      end
+     else
+      begin
+       DiskFolder := Trail(DiskRoot)+ RelFolder;
+       ShownFolder:= Trail(aFolder)+ RelFolder+ PathDelim;
+       RelFolder  := RelFolder+ PathDelim;
+      end;
+
+     readFolder(DiskFolder);
+
+     for Name in FileNames do
+       if ReturnFullPath
+       then Result.Add(ShownFolder+ Name)
+       else Result.Add(Name);
+
+     { Backwards, so that the first subfolder is read next }
+     for i:= SubNames.Count- 1 downto 0 do
+       if NOT isExcluded(Trail(aFolder)+ RelFolder+ SubNames[i])
+       then Pending.Add(RelFolder+ SubNames[i]);
+
+     {$IFNDEF MSWINDOWS}
+     Pending.Sort;       { Folders in the order of their whole path }
+     Pending.Reverse;
+     {$ENDIF}
+    end;
+  FINALLY
+   FreeAndNil(SubNames);
+   FreeAndNil(FileNames);
+   FreeAndNil(Pending);
+   FreeAndNil(Masks);
+  END;
  EXCEPT
-   FreeAndNil(Result);   { Don't leak the list if the folder vanishes mid-scan (GetDirectories/GetFiles can raise) }
+   FreeAndNil(Result);
    RAISE;
  END;
 end;
