@@ -418,7 +418,7 @@ end;
 
 procedure TTestFormReminder.TestConstant_ReminderFontName;
 begin
-  Assert.AreEqual('Arial', REMINDER_FONT_NAME, 'REMINDER_FONT_NAME should be Arial');
+  Assert.AreEqual('Segoe UI', REMINDER_FONT_NAME, 'REMINDER_FONT_NAME should be Segoe UI');
 end;
 
 

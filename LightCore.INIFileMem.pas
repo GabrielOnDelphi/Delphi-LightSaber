@@ -479,9 +479,9 @@ end;
 { Reads font settings from INI file. Returns defaults if font entry not found. }
 function TMemIniFileEx.ReadFont(CONST Ident: string): FontStruct;
 begin
- Result.Name  := ReadString (FSection, Ident+ 'Name',  'Arial');
+ Result.Name  := ReadString (FSection, Ident+ 'Name',  'Segoe UI');
  Result.Color := TColor     (ReadInteger(FSection, Ident+ 'Color', 0));   { 0 = clBlack }
- Result.Size  := ReadInteger(FSection, Ident+ 'Size',  8);
+ Result.Size  := ReadInteger(FSection, Ident+ 'Size',  9);
  Result.Style := TFontStyles(Byte(ReadInteger(FSection, Ident+ 'Style', 0)));
 end;
 

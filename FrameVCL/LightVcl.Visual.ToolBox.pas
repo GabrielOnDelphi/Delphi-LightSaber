@@ -161,7 +161,7 @@ begin
  FTopBar.AutoSize    := FALSE;
  FTopBar.Color       := TColors.Navy;
  FTopBar.Font.Color  := TColors.White;
- FTopBar.Font.Name   := 'Tahoma';
+ FTopBar.Font.Name   := 'Segoe UI';
  FTopBar.Font.Style  := [System.UITypes.TFontStyle.fsBold];
  FTopBar.ParentFont  := FALSE;
  FTopBar.Layout      := tlCenter;

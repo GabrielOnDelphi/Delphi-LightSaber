@@ -595,8 +595,8 @@ begin
   Result:= ValueExists(FSection, Ident+ 'Name');
   if Result then
   begin
-    Font.Family := ReadString  (FSection, Ident+ 'Name',  'Arial');
-    Font.Size   := ReadFloat   (FSection, Ident+ 'Size',  8);       { Write() stores Size with WriteFloat (FMX TFont.Size is Single). ReadInteger would fail on fractional sizes (e.g. '10.5') and silently fall back to 8. }
+    Font.Family := ReadString  (FSection, Ident+ 'Name',  'Segoe UI');
+    Font.Size   := ReadFloat   (FSection, Ident+ 'Size',  9);       { Write() stores Size with WriteFloat (FMX TFont.Size is Single). ReadInteger would fail on fractional sizes (e.g. '10.5') and silently fall back to 9. }
     Font.Style  := TFontStyles(BYTE(ReadInteger(FSection, Ident+ 'Style', 0)));
   end;
 end;

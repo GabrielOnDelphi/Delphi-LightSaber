@@ -85,7 +85,7 @@ begin
   FMarker.Top         := FProgress.Height;
   FMarker.Caption     := '^';
   FMarker.Font.Height := -12;
-  FMarker.Font.Name   := 'Tahoma';
+  FMarker.Font.Name   := 'Segoe UI';
   FMarker.Font.Style  := [fsBold];
   FMarker.AutoSize    := TRUE;
 end;

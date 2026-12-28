@@ -878,10 +878,10 @@ begin
   Result:= ValueExists(FSection, Ident + 'Name');
   if Result then
     begin
-      Font.Name   := ReadString(FSection, Ident + 'Name', 'Arial');
+      Font.Name   := ReadString(FSection, Ident + 'Name', 'Segoe UI');
       Font.CharSet:= TFontCharSet(ReadInteger(FSection, Ident + 'CharSet', 0));
       Font.Color  := TColor(ReadInteger(FSection, Ident + 'Color', 0));
-      Font.Size   := ReadInteger(FSection, Ident + 'Size', 8);
+      Font.Size   := ReadInteger(FSection, Ident + 'Size', 9);
       Font.Style  := TFontStyles(Byte(ReadInteger(FSection, Ident + 'Style', 0)));
     end;
 end;

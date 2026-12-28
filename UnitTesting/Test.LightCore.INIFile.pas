@@ -408,8 +408,8 @@ var
 begin
   ReadFont:= FIniFile.ReadFont('NonExistentFont');
 
-  Assert.AreEqual('Arial', ReadFont.Name);
-  Assert.AreEqual(8, ReadFont.Size);
+  Assert.AreEqual('Segoe UI', ReadFont.Name);
+  Assert.AreEqual(9, ReadFont.Size);
   Assert.AreEqual(Integer(0), Integer(ReadFont.Color), 'Default color should be black (0)');
   Assert.AreEqual(Byte(0), Byte(ReadFont.Style), 'Default style should be empty');
 end;
