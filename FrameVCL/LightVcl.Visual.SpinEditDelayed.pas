@@ -32,7 +32,6 @@ UNIT LightVcl.Visual.SpinEditDelayed;
 INTERFACE
 
 {$D+}
-{$WARN GARBAGE OFF}   {Silent the: 'W1011 Text after final END' warning }
 
 USES
   System.SysUtils, System.Classes, Vcl.Samples.Spin, Vcl.Controls, Vcl.StdCtrls, Vcl.ExtCtrls;
