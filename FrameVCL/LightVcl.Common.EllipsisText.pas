@@ -59,7 +59,6 @@ begin
   ScratchBmp:= nil;
 
   Result := S;
-  UniqueString(Result);
 
   // Use our own canvas if "Canvas" was nil.
   // Note: a raw TCanvas.Create has NO handle (base TCanvas.CreateHandle is a no-op), so TextRect on it
@@ -155,19 +154,12 @@ end;
 function DrawStringEllipsis(CONST s: string; Canvas: TCanvas; aRect: TRect): integer;
 var
   Buf: array of Char;
-  BufLen: Integer;
 begin
-  // DrawText with DT_MODIFYSTRING modifies the buffer in-place.
-  // We must supply a writable buffer large enough to hold modifications.
-  BufLen := Length(s) + 16; // allocate a little extra for ellipsis/changes
-  if BufLen < 32
-  then BufLen := 32; // ensure a minimum buffer size
+  // DrawText with DT_MODIFYSTRING modifies the buffer in-place, and may add up to 4 characters (MSDN, DrawText).
+  SetLength(Buf, Length(s) + 5);        // +1 for null terminator
+  StrPLCopy(PChar(Buf), s, Length(s));  // Writes a terminating #0
 
-  SetLength(Buf, BufLen + 1); // +1 for null terminator
-  // copy original text into the buffer (StrPLCopy writes a terminating #0)
-  StrPLCopy(PChar(Buf), s, BufLen);
-
-  // cchText is the LENGTH OF THE STRING, not the buffer capacity (MSDN, DrawText). Passing BufLen made
+  // cchText is the LENGTH OF THE STRING, not the buffer capacity (MSDN, DrawText). Passing the capacity made
   // DrawText render the trailing #0 fillers as real characters (.notdef boxes in some fonts) and feed
   // them into the ellipsis-fitting logic. The extra buffer space is still required for DT_MODIFYSTRING.
   Result:= DrawText(Canvas.Handle, PChar(Buf), Length(s), aRect,

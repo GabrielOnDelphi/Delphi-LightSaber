@@ -3,7 +3,7 @@ UNIT LightVcl.Common.ExecuteShell;
 {=============================================================================================================
    SYSTEM - Execute Process (ShellExecute)
 
-   2026.12.25
+   2026.12.26
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 ==============================================================================================================
@@ -99,8 +99,9 @@ function ExecuteFileAndWait(CONST ExeFile: string; Params: string = '';
   Hide: Boolean = FALSE; WaitTime: Cardinal = INFINITE): Boolean;
 
 { Executes file with administrator elevation (UAC prompt).
-  A missing file RAISES. Returns TRUE if the user granted elevation and the process started, FALSE if the user cancelled the UAC prompt. }
-function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND = 0): Boolean;
+  A missing file RAISES. Returns TRUE if the user granted elevation and the process started, FALSE if the user cancelled the UAC prompt.
+  Wait: returns only when that process has ended. No message is handled meanwhile, so the windows of the caller stand still. }
+function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND = 0; Wait: Boolean = FALSE): Boolean;
 
 
 { ShellExecute utility functions }
@@ -246,10 +247,11 @@ end;
 
    Parameters:
      hWnd    - Owner window handle for the UAC dialog (0 for no owner)
+     Wait    - Wait for the end of the process. WaitForSingleObject: the user cannot use the windows of the caller meanwhile
 
    See: learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow
 ---------------------------------------------------------------------------------------------------------------}
-function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND = 0): Boolean;
+function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND = 0; Wait: Boolean = FALSE): Boolean;
 VAR
   ShellInfo: TShellExecuteInfo;
 begin
@@ -263,8 +265,15 @@ begin
   ShellInfo.lpFile:= PChar(ExeFile);
   ShellInfo.lpParameters:= PChar(Params);
   ShellInfo.nShow:= SW_SHOWNORMAL;
+  if Wait
+  then ShellInfo.fMask:= ShellInfo.fMask OR SEE_MASK_NOCLOSEPROCESS;
 
   Result:= ShellExecuteEx(@ShellInfo);
+  if Result AND Wait AND (ShellInfo.hProcess <> 0) then
+   begin
+    WaitForSingleObject(ShellInfo.hProcess, INFINITE);
+    CloseHandle(ShellInfo.hProcess);
+   end;
 end;
 
 
@@ -379,28 +388,36 @@ end;
 {---------------------------------------------------------------------------------------------------------------
    ExecuteExplorerSelect
 
-   Opens Windows Explorer at the file's location and selects the file.
-   Uses SHOpenFolderAndSelectItems API for proper selection behavior.
+   Opens the folder of FileName in Windows Explorer, with the file selected.
+   FileName is a full path with backslashes. The shell does not read a relative name, '/' or the \\?\ prefix.
+   The calling thread needs COM. The main thread of a VCL program has it (TApplication.Create calls OleInitialize).
 
    Returns:
-     A missing file RAISES. Returns FALSE when the shell could not build an item id list for the file.
+     A missing file, or a folder, RAISES. Returns FALSE when the shell cannot read the name or cannot open the window.
 
-   See: http://stackoverflow.com/questions/15300999/open-windows-explorer-directory-select-a-specific-file-in-delphi
+   See:
+     https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shparsedisplayname
+     https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems
+     https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-ilfree
 ---------------------------------------------------------------------------------------------------------------}
 function ExecuteExplorerSelect(FileName: string): Boolean;
 VAR
-  ItemIDList: PItemIDList;
+  ShellItem: PItemIDList;     { How the shell names the file. Allocated by the shell, freed here }
+  Unused: DWORD;
 begin
-  Result:= FALSE;
-  if not FileExists(FileName) then RAISE Exception.Create('ExecuteExplorerSelect: file not found: ' + FileName);
+  if NOT FileExists(FileName)
+  then RAISE Exception.Create('ExecuteExplorerSelect: file not found: ' + FileName);
 
-  ItemIDList:= ILCreateFromPath(PChar(FileName));
-  if ItemIDList <> NIL then
-    TRY
-      Result:= SHOpenFolderAndSelectItems(ItemIDList, 0, NIL, 0) = S_OK;
-    FINALLY
-      ILFree(ItemIDList);
-    END;
+  ShellItem:= NIL;
+  Unused:= 0;
+  if Failed(SHParseDisplayName(PChar(FileName), NIL, ShellItem, 0, Unused)) then EXIT(FALSE);
+
+  TRY
+    { With a count of 0, the first parameter is the item to select, and its parent is the folder to open }
+    Result:= SHOpenFolderAndSelectItems(ShellItem, 0, NIL, 0) = S_OK;
+  FINALLY
+    ILFree(ShellItem);
+  END;
 end;
 
 
@@ -418,9 +435,6 @@ end;
 procedure ExecuteControlPanel_ScreenRes;
 VAR
   App: string;
-  CmdLine: string;
-  StartupInfo: TStartupInfo;
-  ProcessInfo: TProcessInformation;
 begin
   App:= GetWinDir + 'system32\control.exe';
   if NOT FileExists(App) then
@@ -429,19 +443,8 @@ begin
       EXIT;
     end;
 
-  CmdLine:= App + ' desk.cpl,Settings@Settings';
-
-  FillChar(StartupInfo, SizeOf(StartupInfo), 0);
-  StartupInfo.cb:= SizeOf(StartupInfo);
-
-  if CreateProcess(NIL, PChar(CmdLine), NIL, NIL, FALSE, 0, NIL, NIL, StartupInfo, ProcessInfo) then
-    begin
-      { Close handles - we don't need to wait for control panel }
-      CloseHandle(ProcessInfo.hThread);
-      CloseHandle(ProcessInfo.hProcess);
-    end
-  else
-    RaiseLastOSError;
+  if NOT ExecuteProc(App + ' desk.cpl,Settings@Settings')
+  then RaiseLastOSError;
 end;
 
 

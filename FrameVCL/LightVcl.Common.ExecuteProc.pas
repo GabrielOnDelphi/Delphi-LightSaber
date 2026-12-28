@@ -89,7 +89,7 @@ IMPLEMENTATION
 
 USES
    System.Math,
-   LightVcl.Common.IO, LightCore, LightCore.SystemConsole, LightCore.TextFile, LightVcl.Common.Dialogs;
+   LightCore, LightCore.SystemConsole, LightCore.TextFile, LightVcl.Common.Dialogs;
 
 
 {---------------------------------------------------------------------------------------------------------------

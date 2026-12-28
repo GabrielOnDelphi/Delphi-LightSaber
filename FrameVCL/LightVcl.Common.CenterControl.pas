@@ -291,22 +291,9 @@ end;
   If the child is larger than the parent, positions it at 0.
   Note: Does not account for controls aligned with alLeft, alRight, etc. }
 procedure CenterChild(Ctrl, Parent: TControl);
-VAR NewLeft, NewTop: Integer;
 begin
- if Ctrl = NIL
- then raise Exception.Create('CenterChild: Ctrl parameter cannot be nil');
- if Parent = NIL
- then raise Exception.Create('CenterChild: Parent parameter cannot be nil');
-
- NewLeft:= (Parent.ClientWidth - Ctrl.Width) div 2;
- if NewLeft < 0                             { Child is wider than parent }
- then Ctrl.Left:= 0
- else Ctrl.Left:= NewLeft;
-
- NewTop:= (Parent.ClientHeight - Ctrl.Height) div 2;
- if NewTop < 0                              { Child is taller than parent }
- then Ctrl.Top:= 0
- else Ctrl.Top:= NewTop;
+ CenterChildX(Ctrl, Parent);                { Also refuses a NIL parameter }
+ Ctrl.Top:= Max(0, (Parent.ClientHeight - Ctrl.Height) div 2);
 end;
 
 
@@ -314,17 +301,13 @@ end;
   If the child is wider than the parent, positions it at 0.
   Note: Does not account for controls aligned with alLeft, alRight, etc. }
 procedure CenterChildX(Ctrl, Parent: TControl);
-VAR NewLeft: Integer;
 begin
  if Ctrl = NIL
  then raise Exception.Create('CenterChildX: Ctrl parameter cannot be nil');
  if Parent = NIL
  then raise Exception.Create('CenterChildX: Parent parameter cannot be nil');
 
- NewLeft:= (Parent.ClientWidth - Ctrl.Width) div 2;
- if NewLeft < 0                             { Child is wider than parent }
- then Ctrl.Left:= 0
- else Ctrl.Left:= NewLeft;
+ Ctrl.Left:= Max(0, (Parent.ClientWidth - Ctrl.Width) div 2);
 end;
 
 

@@ -115,7 +115,7 @@
         <DCCReference Include="FormAsyncMessage.pas"/>
         <DCCReference Include="LightVcl.Common.CenterControl.pas"/>
         <DCCReference Include="LightVcl.Common.Clipboard.pas"/>
-        <DCCReference Include="LightVcl.Common.CpuMonitor.pas"/>
+        <DCCReference Include="LightVcl.Common.Hw.CpuMonitor.pas"/>
         <DCCReference Include="LightVcl.Common.CursorGuard.pas"/>
         <DCCReference Include="LightVcl.Common.Debugger.pas"/>
         <DCCReference Include="LightVcl.Common.Dialogs.pas"/>
@@ -129,7 +129,7 @@
         <DCCReference Include="LightVcl.Common.LogViewer.pas"/>
         <DCCReference Include="LightVcl.Common.MemoInputBox.pas"/>
         <DCCReference Include="LightVcl.Common.PopUp.pas"/>
-        <DCCReference Include="LightVcl.Common.PowerUtils.pas"/>
+        <DCCReference Include="LightVcl.Common.Hw.PowerUtils.pas"/>
         <DCCReference Include="LightVcl.Common.Reports.pas"/>
         <DCCReference Include="LightVcl.Common.Shell.pas"/>
         <DCCReference Include="LightVcl.Common.System.pas"/>

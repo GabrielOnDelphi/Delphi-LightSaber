@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.IniFile;
 
 {=============================================================================================================
-   2026.12.25
+   2026.12.27
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Same as LightCore.INIFile but adds support for forms to save themselves to disk.
@@ -241,6 +241,8 @@ end;
 procedure TIniFileApp.WriteCtrlPos(Ctrl: TControl);
 VAR
   SavedState: TWindowState;
+  HasPlace: Boolean;
+  Place: TRect;
 
   { Convert a current-DPI pixel value to its 96-DPI canonical equivalent for INI storage.
     MulDiv (Winapi.Windows) multiplies in 64-bit and rounds to nearest, so a 1px control at 144 PPI saves as 1 (not 0) and the round-trip stays stable.
@@ -253,12 +255,7 @@ VAR
 
   { The state the form should come back in. Never wsMinimized: an application that restores itself minimized looks like it did not start at all, and AppData.StartMinim is the setting for that - not an accident of how the user happened to close the program.
     GetWindowPlacement reports the state that is still there behind a minimized window: WPF_RESTORETOMAXIMIZED (Winapi.Windows) means the window goes back to maximized when restored.
-    Position and size need no extra care: TWinControl.UpdateBounds (Vcl.Controls.pas) reads rcNormalPosition and not GetWindowRect while the window is iconic, so Left/Top/Width/Height hold the last normal position and never the -32000,-32000 park position. In FMX the OS park position IS mirrored straight into Form.Left/Top - that bug does not exist here.
-
-    KNOWN LIMIT, pre-existing and NOT fixed here: rcNormalPosition is in WORKSPACE coordinates for a top-level window without WS_EX_TOOLWINDOW - its origin is the top-left of the work area, not of the screen.
-    With the taskbar docked at the TOP or LEFT edge those two origins differ, and UpdateBounds copies the value into FLeft/FTop verbatim, so a form saved while minimized reloads shifted by the taskbar size and creeps a little further each time.
-    It does not happen with the default bottom taskbar. Microsoft describes exactly this failure:
-    https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-windowplacement }
+    Position and size: see NormalPlace. }
   function StateToPersist: TWindowState;
   VAR Placement: TWindowPlacement;
   begin
@@ -276,6 +273,30 @@ VAR
       then Result:= wsMaximized;
   end;
 
+  { The place that an enlarged or minimized window goes back to. FALSE: the bounds of the form are right.
+    The form does not know it: Left, Top, Width and Height of an enlarged form are the enlarged place, and WindowState:= wsNormal moves only a form that is showing (TCustomForm.SetWindowState, Vcl.Forms.pas).
+    So a form that was enlarged and then hidden in the tray lost its normal place.
+    rcNormalPosition starts at the top left of the work area, not of the monitor. That differs with the taskbar at the top or left edge, but not for a tool window:
+    https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-windowplacement
+    A form inside another control and an MDI child have a place inside their parent, so they keep the old way. }
+  function NormalPlace(OUT Place: TRect): Boolean;
+  VAR
+    Form: TForm;
+    Placement: TWindowPlacement;
+  begin
+    Form:= TForm(Ctrl);
+    Placement.length:= SizeOf(Placement);
+    if (Form.WindowState = wsNormal) OR (Form.Parent <> NIL) OR (Form.FormStyle = fsMDIChild) OR NOT Form.HandleAllocated OR NOT GetWindowPlacement(Form.Handle, Placement) then EXIT(FALSE);
+
+    Place:= Placement.rcNormalPosition;
+    if GetWindowLong(Form.Handle, GWL_EXSTYLE) AND WS_EX_TOOLWINDOW = 0 then
+     begin
+      VAR Monitor: TMonitor:= Screen.MonitorFromRect(Place);
+      Place.Offset(Monitor.WorkareaRect.Left - Monitor.Left, Monitor.WorkareaRect.Top - Monitor.Top);
+     end;
+    Result:= TRUE;
+  end;
+
 begin
   Assert(Ctrl <> NIL, 'TIniFileApp.WriteCtrlPos: Ctrl is nil');
 
@@ -283,18 +304,21 @@ begin
     begin
       { Capture window state BEFORE unmaximizing, otherwise wsMaximized is never persisted }
       SavedState:= StateToPersist;
+      HasPlace  := NormalPlace(Place);
 
       { Unmaximize form in order to save form position correctly }
       if TForm(Ctrl).WindowState = wsMaximized
       then TForm(Ctrl).WindowState:= wsNormal;
+      if NOT HasPlace
+      then Place:= Ctrl.BoundsRect;
 
       WriteInteger(Ctrl.Name, 'WindowState', Ord(SavedState));
 
       { Save form position (DPI-canonical 96) }
-      WriteInteger(Ctrl.Name, 'Top',    Canonical(Ctrl.Top));
-      WriteInteger(Ctrl.Name, 'Left',   Canonical(Ctrl.Left));
-      WriteInteger(Ctrl.Name, 'Width',  Canonical(Ctrl.Width));
-      WriteInteger(Ctrl.Name, 'Height', Canonical(Ctrl.Height));
+      WriteInteger(Ctrl.Name, 'Top',    Canonical(Place.Top));
+      WriteInteger(Ctrl.Name, 'Left',   Canonical(Place.Left));
+      WriteInteger(Ctrl.Name, 'Width',  Canonical(Place.Width));
+      WriteInteger(Ctrl.Name, 'Height', Canonical(Place.Height));
       WriteInteger(Ctrl.Name, 'PPI',    Ctrl.CurrentPPI);
     end
   else
@@ -341,11 +365,7 @@ begin
   if Ctrl.InheritsFrom(TForm) then
     begin
       { Don't read the size of a form that is not resizable - keep its design-time size. }
-      IsNonResizable:=
-           (TForm(Ctrl).BorderStyle = bsNone)
-        OR (TForm(Ctrl).BorderStyle = bsSingle)
-        OR (TForm(Ctrl).BorderStyle = bsDialog)
-        OR (TForm(Ctrl).BorderStyle = bsToolWindow);
+      IsNonResizable:= TForm(Ctrl).BorderStyle in [bsNone, bsSingle, bsDialog, bsToolWindow];
 
       { Read position. With no position in the INI, center the form on the main form's monitor (multi-monitor safe) }
       if ValueExists(Ctrl.Name, 'Top')
@@ -369,15 +389,13 @@ begin
         end;
       Ctrl.SetBounds(FormPos.X, FormPos.Y, Ctrl.Width, Ctrl.Height);     { One move. When the form lands on a monitor with another scale, CurrentPPI is the scale of that monitor from here on, and the size below uses it }
 
-      { Read size only for resizable forms and only if value exists.
-        Using 0 as default would corrupt the form size. }
-      if (NOT IsNonResizable) AND ValueExists(Ctrl.Name, 'Width')
-      then Ctrl.Width:= FromCanonical(ReadInteger(Ctrl.Name, 'Width', Ctrl.Width));
-      //todo: !!!!!!!!!!!!!!!! use Ctrl.width instead of 0 and get rid of ValueExists
-
-      if (NOT IsNonResizable)
-      //AND ValueExists(Ctrl.Name, 'Height')
-      then Ctrl.Height:= ReadCanonical(Ctrl.Name, 'Height', Ctrl.Height);   { ReadCanonical (not FromCanonical(ReadInteger)) - the default is in CURRENT DPI and must be pre-canonicalised, otherwise a missing key on a HiDPI display inflates the height by CurrentPPI/96 }
+      { Read size only for resizable forms. A missing key keeps the current size.
+        ReadCanonical (not FromCanonical(ReadInteger)) - the default is in CURRENT DPI and must be pre-canonicalised, otherwise a missing key on a HiDPI display inflates the size by CurrentPPI/96 }
+      if NOT IsNonResizable then
+        begin
+          Ctrl.Width := ReadCanonical(Ctrl.Name, 'Width',  Ctrl.Width);
+          Ctrl.Height:= ReadCanonical(Ctrl.Name, 'Height', Ctrl.Height);
+        end;
 
       { A change of monitor above makes Windows send WM_DPICHANGED, and TCustomForm.WMDpiChanged then takes the bounds that Windows proposes. SetBounds does nothing when the form is already there }
       Ctrl.SetBounds(FormPos.X, FormPos.Y, Ctrl.Width, Ctrl.Height);
@@ -464,9 +482,6 @@ begin
   else if Comp.InheritsFrom(TCustomLabeledEdit)
   then WriteString(Comp.Owner.Name, Comp.Name, TCustomLabeledEdit(Comp).Text)
 
-  else if Comp.InheritsFrom(TLabeledEdit)
-  then WriteString(Comp.Owner.Name, Comp.Name, TLabeledEdit(Comp).Text)
-
   { Edit boxes - Don't go down to TCustomEdit to avoid RichLog }
   else if Comp.InheritsFrom(TEdit)
   then WriteString(Comp.Owner.Name, Comp.Name, TEdit(Comp).Text)
@@ -519,19 +534,10 @@ begin
   else if Comp.InheritsFrom(TToggleSwitch)
   then WriteBool(Comp.Owner.Name, Comp.Name, TToggleSwitch(Comp).State = tssOn)
 
-  { Open dialogs - handle unicode limitation }
+  { Open dialogs and save dialogs (TSaveDialog descends from TOpenDialog) - handle unicode limitation }
   else if Comp.InheritsFrom(TOpenDialog) then
     begin
       s:= TOpenDialog(Comp).FileName;     { NOTE: an INI file cannot hold unicode chars - they come back as '?'. Any other character is better, so we substitute '_': if the file name is mangled we can at least recover the FOLDER name, which ReadComp uses for InitialDir. }
-      s:= ReplaceUnicodeChars(s, '_');
-      if s <> ''
-      then WriteString(Comp.Owner.Name, Comp.Name, s);
-    end
-
-  { Save dialogs - handle unicode limitation }
-  else if Comp.InheritsFrom(TSaveDialog) then
-    begin
-      s:= TSaveDialog(Comp).FileName;     { NOTE: an INI file cannot hold unicode chars - they come back as '?'. Any other character is better, so we substitute '_': if the file name is mangled we can at least recover the FOLDER name, which ReadComp uses for InitialDir. }
       s:= ReplaceUnicodeChars(s, '_');
       if s <> ''
       then WriteString(Comp.Owner.Name, Comp.Name, s);
@@ -587,7 +593,8 @@ begin
       if Comp = Application.MainForm then
         begin
           Read('MainFormFont', TForm(Comp).Font);
-          AppDataCore.LastUsedFolder:= ReadString(Comp.Name, 'LastUsedFolder', '');
+          if ValueExists(Comp.Name, 'LastUsedFolder')     { Without the key, the folder that TAppDataCore.LoadSettings read would be lost }
+          then AppDataCore.LastUsedFolder:= ReadString(Comp.Name, 'LastUsedFolder', '');
         end;
     end
 
@@ -632,10 +639,7 @@ begin
       then TNumberBox(Comp).Value:= ReadFloat(Comp.Owner.Name, Comp.Name, 0)
 
       { Labeled edits }
-      else if Comp.InheritsFrom(TLabeledEdit)
-      then TLabeledEdit(Comp).Text:= ReadString(Comp.Owner.Name, Comp.Name, '')
-
-      else 
+      else
 	  if Comp.InheritsFrom(TCustomLabeledEdit)
       then TCustomLabeledEdit(Comp).Text:= ReadString(Comp.Owner.Name, Comp.Name, '')
 
@@ -704,20 +708,12 @@ begin
       else if Comp.InheritsFrom(TColorDialog)
       then TColorDialog(Comp).Color:= ReadColor(Comp.Name, 0)
 
-      { Open dialogs }
+      { Open dialogs and save dialogs (TSaveDialog descends from TOpenDialog) }
       else if Comp.InheritsFrom(TOpenDialog) then
         begin
           s:= ReadString (Comp.Owner.Name, Comp.Name, GetMyDocuments);  { NOTE: INI file does not support unicode chars }
           if DirectoryExists(ExtractFilePath(s))
           then TOpenDialog(Comp).InitialDir:= ExtractFilePath(s);
-        end
-
-      { Save dialogs }
-      else if Comp.InheritsFrom(TSaveDialog) then
-        begin
-          s:= ReadString(Comp.Owner.Name, Comp.Name, GetMyDocuments);
-          if DirectoryExists(ExtractFilePath(s))
-          then TSaveDialog(Comp).InitialDir:= ExtractFilePath(s);
         end
 
       { Font dialogs }
@@ -756,11 +752,9 @@ begin
         OR WinCtrl.InheritsFrom(TSpinEdit)
         OR WinCtrl.InheritsFrom(TEdit)
         OR WinCtrl.InheritsFrom(TNumberBox)
-        OR WinCtrl.InheritsFrom(TLabeledEdit)
         OR WinCtrl.InheritsFrom(TMenuItem)
-        OR WinCtrl.InheritsFrom(TFilterComboBox)
-        OR WinCtrl.InheritsFrom(TCustomLabeledEdit)
-        OR WinCtrl.InheritsFrom(TCustomComboBox)
+        OR WinCtrl.InheritsFrom(TCustomLabeledEdit)   { Also TLabeledEdit }
+        OR WinCtrl.InheritsFrom(TCustomComboBox)      { Also TFilterComboBox }
         OR WinCtrl.InheritsFrom(TTrackBar)
         OR WinCtrl.InheritsFrom(TScrollBar)
         OR WinCtrl.InheritsFrom(TDirectoryListBox)
@@ -769,8 +763,7 @@ begin
         OR WinCtrl.InheritsFrom(TRadioGroup)
         OR WinCtrl.InheritsFrom(TSplitter)
         OR WinCtrl.InheritsFrom(TFontDialog)
-        OR WinCtrl.InheritsFrom(TOpenDialog)
-        OR WinCtrl.InheritsFrom(TSaveDialog)
+        OR WinCtrl.InheritsFrom(TOpenDialog)          { Also TSaveDialog }
         OR WinCtrl.InheritsFrom(TColorDialog)
         { TFrame must NOT be listed here: WriteComp/ReadComp have no TFrame branch, so a whitelisted frame would fall through to TIniFileVCL.WriteComp's 'Unsupported control' raise on every asFull save. Frame CHILDREN are persisted by the ComponentCount recursion in SaveForm/LoadForm, which does not depend on IsSupported. }
         OR WinCtrl.InheritsFrom(THotKey)
