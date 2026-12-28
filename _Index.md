@@ -2694,7 +2694,7 @@ procedure TrackBarChange(Sender: TObject);
 procedure Register;
 ```
 
-## LightVcl.Common.LogViewer (41)
+## LightVcl.Common.LogViewer (49)
 
 ```pascal
 function CalculateColWidth(const ATextLength: Integer; const ACaption: string): Integer;
@@ -2704,6 +2704,12 @@ procedure setRefreshInterval(Value: Integer);
 procedure refreshTimerTimer(Sender: TObject);
 procedure refreshNow;
 procedure readPage;
+function pageRows: Integer;
+procedure scrollTo(Line: Integer);
+function wheelStep: Integer;
+procedure gridWheelDown(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+procedure gridWheelUp (Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+procedure gridKeyDown (Sender: TObject; var Key: Word; Shift: TShiftState);
 function getVisibleText: string;
 function getFollowing: Boolean;
 function timeText(Time: TDateTime): string;
@@ -2718,6 +2724,8 @@ procedure scrollBarChange(Sender: TObject);
 procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
 procedure CreateWnd; override;
 procedure Resize; override;
+function DoMouseWheelDown(Shift: TShiftState; MousePos: TPoint): Boolean; override;
+function DoMouseWheelUp (Shift: TShiftState; MousePos: TPoint): Boolean; override;
 procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 procedure setUpRows;
 function FilteredText: string;
@@ -4675,4 +4683,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3441 public routines across 245 units._
+_3449 public routines across 245 units._
