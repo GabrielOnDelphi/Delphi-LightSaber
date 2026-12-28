@@ -58,10 +58,6 @@ TYPE
     procedure LogError(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
-  public
-    { Called after the main form was fully initialized.
-      Override to perform post-initialization tasks. }
-    procedure FormPostInitialize; override;
   end;
 
 
@@ -84,15 +80,6 @@ begin
   // Connect log events to auto-show the form on errors/warnings
   Log.OnWarn:= LogError;
   Log.OnError:= LogError;
-end;
-
-
-{ Called after the main form is fully initialized.
-  Can be used to perform deferred initialization tasks. }
-procedure TfrmRichLog.FormPostInitialize;
-begin
-  inherited FormPostInitialize;
-  // Note: LoadForm is called automatically by AppData infrastructure
 end;
 
 

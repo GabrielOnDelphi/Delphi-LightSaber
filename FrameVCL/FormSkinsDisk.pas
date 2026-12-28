@@ -107,12 +107,6 @@ begin
 end;
 
 
-function GetStyleDir: string;
-begin
-  Result:= AppData.AppSysDir+ 'Skins\';
-end;
-
-
 { Loads and applies a style from the styles directory.
   DiskShortName: style filename without path (e.g. 'MyStyle.vsf').
   Returns TRUE if the style was loaded and applied. }
@@ -121,7 +115,7 @@ var
   FullPath: string;
   Style: TStyleInfo;
 begin
-  FullPath:= GetStyleDir + DiskShortName;
+  FullPath:= AppData.GetStyleDir + DiskShortName;
 
   if NOT FileExists(FullPath)
   then EXIT(FALSE);
@@ -203,7 +197,7 @@ end;
 procedure TFormStyleDisk.FormCreate(Sender: TObject);
 begin
   PopulateStyles;
-  lblTop.Hint:= 'Style files are located in ' + GetStyleDir;
+  lblTop.Hint:= 'Style files are located in ' + AppData.GetStyleDir;
 end;
 
 
@@ -255,11 +249,11 @@ var
 begin
   lBox.Clear;
   lBox.Items.Add(DefWinTheme);  { First item is the default Windows theme }
-  lblTop.Hint:= GetStyleDir;
+  lblTop.Hint:= AppData.GetStyleDir;
 
-  if NOT DirectoryExists(GetStyleDir) then
+  if NOT DirectoryExists(AppData.GetStyleDir) then
   begin
-    lblTop.Caption:= 'The styles directory could not be located! ' + GetStyleDir + CRLF +
+    lblTop.Caption:= 'The styles directory could not be located! ' + AppData.GetStyleDir + CRLF +
                      'Add styles then click here to refresh the list.';
     lblTop.Color:= clRedBright;
     lblTop.Transparent:= FALSE;
@@ -273,7 +267,7 @@ begin
   end;
 
   { Display all *.vsf files }
-  for FullFileName in TDirectory.GetFiles(GetstyleDir, '*.vsf') do
+  for FullFileName in TDirectory.GetFiles(AppData.GetStyleDir, '*.vsf') do
   begin
     s:= ExtractFileName(FullFileName);
     lBox.Items.Add(s);
@@ -294,8 +288,8 @@ function styleFileIsValid(const DiskShortName: string): Boolean;
 VAR Info: TStyleInfo;
 begin
   TRY
-    Result:= FileExists(GetStyleDir + DiskShortName)
-         AND TStyleManager.IsValidStyle(GetStyleDir + DiskShortName, Info);
+    Result:= FileExists(AppData.GetStyleDir + DiskShortName)
+         AND TStyleManager.IsValidStyle(AppData.GetStyleDir + DiskShortName, Info);
   EXCEPT
     { IsValidStyle opens a TFileStream (Vcl.Themes.pas, TStyleManager.IsValidStyle): a locked file raises EFileStreamError, a truncated one EReadError }
     on E: EStreamError do
@@ -368,7 +362,7 @@ begin
   if (NewStyleName <> DefWinTheme)
   AND NOT styleFileIsValid(NewStyleName) then
    begin
-    AppDataCore.LogWarn('lBoxClick: not a valid VCL style: ' + GetStyleDir + NewStyleName);
+    AppDataCore.LogWarn('lBoxClick: not a valid VCL style: ' + AppData.GetStyleDir + NewStyleName);
     lBox.ItemIndex:= lBox.Items.IndexOf(CurrentStyleName);
     if lBox.ItemIndex < 0
     then lBox.ItemIndex:= 0;

@@ -158,7 +158,6 @@ procedure TfrmSettingsBase.FormPostInitialize;
 begin
   inherited FormPostInitialize;
   CloseOnEscape:= TRUE;    { Set in code, not in the DFM: TLightForm is not registered with the IDE designer (no RegisterCustomModule), so a DFM line for it may stop the designer [UNVERIFIED] }
-  FontDialog.Font.Assign(Font);
   btnCrash.Visible:= AppData.BetaTesterMode;
 end;
 

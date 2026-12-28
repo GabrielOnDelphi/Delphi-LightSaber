@@ -82,7 +82,6 @@ TYPE
     FAdvance: TNotifyEvent;
     FTimeLeft: Integer;               // Number of seconds remaining
     procedure TimesUp;
-    procedure AdvanceTimer;
     procedure UpdateDisplay;
     procedure ExecuteTimerAction;
   public
@@ -105,7 +104,7 @@ USES
   LightCore.AppData,
   LightCore.Colors,
   LightCore.Sound,
-  LightVcl.Common.PowerUtils,
+  LightVcl.Common.Hw.PowerUtils,
   LightVcl.Common.ExecuteShell,
   LightVcl.Common.Dialogs,
   LightVcl.Graph.Desktop,
@@ -160,15 +159,8 @@ end;
    TIMER LOGIC
 --------------------------------------------------------------------------------------------------}
 
-{ Timer event - called every second }
+{ Timer event - called every second. Decrements the timer and checks if time is up }
 procedure TfrmReminder.TimerTimer(Sender: TObject);
-begin
-  AdvanceTimer;
-end;
-
-
-{ Decrements the timer and checks if time is up }
-procedure TfrmReminder.AdvanceTimer;
 begin
   Dec(FTimeLeft);
 
@@ -244,9 +236,9 @@ begin
         MessageError('Reminder time is up!' + sLineBreak + 'No file to execute!');
     end
   else
-  if radSleep.Checked then LightVcl.Common.PowerUtils.SystemSleep
+  if radSleep.Checked then LightVcl.Common.Hw.PowerUtils.SystemSleep
   else
-  if radShutDown.Checked then LightVcl.Common.PowerUtils.WinShutDown(TRUE, FALSE);
+  if radShutDown.Checked then LightVcl.Common.Hw.PowerUtils.WinShutDown(TRUE, FALSE);
 end;
 
 
@@ -276,7 +268,7 @@ end;
 procedure TfrmReminder.btnStopClick(Sender: TObject);
 begin
   Timer.Enabled:= FALSE;
-  spnTime.Color:= clDkGray;    // AdvanceTimer sets the color only while the timer runs
+  spnTime.Color:= clDkGray;    // TimerTimer sets the color only while the timer runs
   UpdateDisplay;
 end;
 

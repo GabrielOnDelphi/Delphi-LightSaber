@@ -49,7 +49,6 @@ object frmRichLog: TfrmRichLog
       ScrollBars = ssBoth
       TabOrder = 1
       WordWrap = False
-      OnError = LogError
     end
     object pnlBottom: TPanel
       Left = 0

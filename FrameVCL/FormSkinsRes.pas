@@ -266,9 +266,7 @@ begin
   Skin:= FPendingSkin;
   FPendingSkin:= '';
 
-  if Skin = DefWinTheme
-  then TStyleManager.SetStyle(TStyleManager.SystemStyleName)
-  else TStyleManager.SetStyle(Skin);
+  TStyleManager.SetStyle(Skin);
 
   { A non-modal selector is still open }
   for i:= 0 to Screen.CustomFormCount-1 do
@@ -302,7 +300,7 @@ begin
   then lblTop.Caption:= 'The skin is applied when this window is closed';
 
   { The list holds TStyleManager.StyleNames, where the default theme is named SystemStyleName ('Windows'), not DefWinTheme }
-  if ((CurrentStyleName = DefWinTheme) OR (CurrentStyleName = TStyleManager.SystemStyleName))
+  if (CurrentStyleName = TStyleManager.SystemStyleName)
   AND Assigned(FOnDefaultStyle)
   then FOnDefaultStyle(Self);
 end;

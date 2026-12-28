@@ -27,24 +27,23 @@ object frmPower: TfrmPower
       482
       440)
     object grpPowerInfo: TCubicGroupBox
-      Left = 14
+      Left = 2
       Top = 52
-      Width = 454
+      Width = 478
       Height = 150
       Anchors = []
       Caption = 'CPU'
       TabOrder = 0
       DesignSize = (
-        454
+        478
         150)
       object pnlCPU: TPanel
         AlignWithMargins = True
-        Left = 117
+        Left = 129
         Top = 38
         Width = 219
         Height = 52
         Hint = 'CPU overload detection'
-        Anchors = [akTop]
         BevelInner = bvSpace
         BevelOuter = bvLowered
         ParentBackground = False
@@ -76,14 +75,13 @@ object frmPower: TfrmPower
       end
       object spnMaxCPU: TCubicSpinEditSplit
         AlignWithMargins = True
-        Left = 46
+        Left = 26
         Top = 116
         Width = 359
         Height = 23
         Hint = 
           'Useful when playing games or other CPU-hungry applications.'#13#10'Set' +
           ' it to 101% to disable it.'
-        Anchors = [akBottom]
         BevelOuter = bvNone
         ParentBackground = False
         ParentColor = True
@@ -108,9 +106,9 @@ object frmPower: TfrmPower
       end
     end
     object grpPowerOpt: TCubicGroupBox
-      Left = 14
+      Left = 2
       Top = 229
-      Width = 454
+      Width = 478
       Height = 158
       Anchors = []
       Caption = 'Battery'

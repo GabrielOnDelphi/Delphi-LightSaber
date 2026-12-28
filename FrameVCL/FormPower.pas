@@ -11,7 +11,7 @@ UNIT FormPower;
      - Battery status (AC/battery power, percentage remaining)
 
    The display is refreshed every 1 second via TimerPwr.
-   CPU data collection is handled by TPowerSettings (in LightVcl.Common.CpuMonitor).
+   CPU data collection is handled by TPowerSettings (in LightVcl.Common.Hw.CpuMonitor).
 
    USAGE:
      PowerSettings:= TPowerSettings.Create;
@@ -29,7 +29,7 @@ USES
   Winapi.Windows, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
   Vcl.StdCtrls, LightVcl.Visual.SpinEdit, Vcl.ExtCtrls,
   LightVcl.Visual.CheckBox, LightVcl.Visual.GroupBox,
-  LightVcl.Visual.AppDataForm, LightVcl.Common.PowerUtils, LightVcl.Common.CpuMonitor,
+  LightVcl.Visual.AppDataForm, LightVcl.Common.Hw.PowerUtils, LightVcl.Common.Hw.CpuMonitor,
   Vcl.ComCtrls;
 
 TYPE
@@ -54,7 +54,6 @@ TYPE
     Initializing: Boolean;            // Prevent OnChange events during initialization
     FLastPowerType: TPowerType;       // Tracks power type for change detection
     procedure CheckSupplyTypeChanged;
-    procedure ShowCpuUtilization;
     procedure PaintPowerTypeOnDesktop(const Msg: string);
     procedure SettingChanged(Sender: TObject);
     procedure ObjectFromGUI;
@@ -104,7 +103,7 @@ begin
   Assert(aSettings <> NIL, 'TfrmPower.Initialize: aSettings cannot be nil');
 
   Settings:= aSettings;
-  FLastPowerType:= LightVcl.Common.PowerUtils.PowerStatus;  // Start from the real power type, so the first timer tick does not announce a change
+  FLastPowerType:= LightVcl.Common.Hw.PowerUtils.PowerStatus;  // Start from the real power type, so the first timer tick does not announce a change
 
   GuiFromObject;
 
@@ -192,10 +191,10 @@ begin
   if (Container.Parent <> NIL) 
   AND Container.Parent.Visible then
     begin
-      ShowCpuUtilization;
-      lblPwrType.Caption:= trs(LightVcl.Common.PowerUtils.PowerStatusString);
+      proCpu.Position:= Settings.LastCpuUsage;   // Collected by the internal timer of TPowerSettings
+      lblPwrType.Caption:= trs(LightVcl.Common.Hw.PowerUtils.PowerStatusString);
 
-      lblBatProc.Caption:= BatteryCaption(LightVcl.Common.PowerUtils.BatteryLeft);
+      lblBatProc.Caption:= BatteryCaption(LightVcl.Common.Hw.PowerUtils.BatteryLeft);
     end;
 end;
 
@@ -206,15 +205,6 @@ begin
   if (Percent >= 0) AND (Percent <= 100)
   then Result:= Format(trs(' Battery left: %d%%'), [Percent])
   else Result:= trs('No battery detected.');
-end;
-
-
-{ Updates the CPU usage progress bar from the TPowerSettings class.
-  CPU data is collected automatically by TPowerSettings' internal timer. }
-procedure TfrmPower.ShowCpuUtilization;
-begin
-  Assert(Settings <> NIL);
-  proCpu.Position:= Settings.LastCpuUsage;
 end;
 
 
@@ -237,7 +227,7 @@ var CurrentPower: TPowerType;
 begin
   Assert(Settings <> NIL);
 
-  CurrentPower:= LightVcl.Common.PowerUtils.PowerStatus;
+  CurrentPower:= LightVcl.Common.Hw.PowerUtils.PowerStatus;
 
   if Settings.NotifyPowerChange
   AND (CurrentPower <> FLastPowerType) then
