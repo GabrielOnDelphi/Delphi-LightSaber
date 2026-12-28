@@ -69,6 +69,7 @@ TYPE
      FNetTimer       : TTimer;                               { NIL until the first network path. First waits for a pause in the typing, then looks for the answer }
      FNetAnswer      : TFunc<TNetworkAnswer>;                { Reads the answer of the running question. NIL = no question runs. An old question keeps its own answer, so nobody reads it }
      FNetPathChanged : Boolean;                              { The path was changed: the answer must also update the buttons and the linked list boxes }
+     function  newButton(CONST aName, aCaption, aHint: string; aWidth, aTabOrder: Integer; aOnClick: TNotifyEvent): TButton;
      function  textHasValidChars: string;
      procedure askNetworkLater;
      procedure cancelNetwork;
@@ -197,12 +198,68 @@ procedure Register;
 IMPLEMENTATION {$R LightVcl.Visual.PathEdit.res}
 
 USES
+   Winapi.Messages, System.Math,
    LightCore.Colors, LightVcl.Visual.Edit, LightVcl.Common.ExecuteShell, LightCore.IO, LightCore.TextFile, LightVcl.Common.IO, LightCore.Win.IO;
 
 CONST
    IconSize = 16;                 { Of the folder icon, at 100 % Windows scale }
+   BtnPadding = 16;               { Of a button: the border and the space around its text, left and right together, at 100 % Windows scale }
    NetTypingPause = 500;          { ms without a change before a network path is checked }
    NetLookPause   = 100;          { ms between two looks for the answer }
+
+
+TYPE
+  { A button that is always wide enough for its text: a translation can be longer than the English word }
+  TPathButton = class(TButton)
+   private
+     FMinWidth: Integer;          { At 100 % Windows scale }
+     procedure fitToText;
+     procedure CMTextChanged(var Msg: TMessage); message CM_TEXTCHANGED;
+     procedure CMFontChanged(var Msg: TMessage); message CM_FONTCHANGED;
+   protected
+     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
+  end;
+
+
+procedure TPathButton.fitToText;
+VAR Bmp: TBitmap;
+begin
+ if FMinWidth = 0 then EXIT;      { Still under construction }
+
+ Bmp:= TBitmap.Create;            { Works also before the button has a window }
+ TRY
+   Bmp.Canvas.Font:= Font;
+   Width:= Max(ScaleValue(FMinWidth), Bmp.Canvas.TextWidth(Caption)+ ScaleValue(BtnPadding));
+ FINALLY
+   FreeAndNil(Bmp);
+ END;
+end;
+
+
+procedure TPathButton.CMTextChanged(var Msg: TMessage);
+begin
+ inherited;
+ fitToText;
+end;
+
+
+procedure TPathButton.CMFontChanged(var Msg: TMessage);
+begin
+ inherited;
+ fitToText;
+end;
+
+
+procedure TPathButton.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+ inherited ChangeScale(M, D, isDpiChange);
+ if NOT isDpiChange
+ then FMinWidth:= MulDiv(FMinWidth, M, D);     { ScaleBy: the PPI, which ScaleValue uses, stays the same }
+ fitToText;
+end;
+
+
+
 
 
 constructor TlightPathEdit.Create(aOwner: TComponent);
@@ -237,61 +294,35 @@ begin
  edtPath.TabOrder            := 0;
  edtPath.ParentFont          := TRUE;
  edtPath.Align               := alClient;
- edtPath.Margins.Left        := 3;
- edtPath.Margins.Top         := 2;
- edtPath.Margins.Right       := 1;
- edtPath.Margins.Bottom      := 1;
+ edtPath.Margins.SetBounds(3, 2, 1, 1);
  edtPath.AlignWithMargins    := TRUE;
 
- btnApply:= TButton.Create(Self);   { The user will write code for its event handler }
- btnApply.Name             := 'ButtonApply';
- btnApply.Parent           := Self;
- btnApply.Visible          := FALSE;                  // Invisible until Changed is triggered. Then it is put to visible ONLY if the user set ShowApplyBtn in Object Inspector
- btnApply.Enabled          := FALSE;                  // Not enabled until Changed is triggered (the user changes the path)
- btnApply.Width            := 48;
- btnApply.Margins.Left     := 1;
- btnApply.Margins.Top      := 1;
- btnApply.Margins.Right    := 1;
- btnApply.Margins.Bottom   := 1;
- btnApply.AlignWithMargins := TRUE;
- btnApply.Align            := alRight;
- btnApply.Hint             := 'Apply changes';
- btnApply.Caption          := 'Apply';
- btnApply.TabOrder         := 1;
- btnApply.OnClick          := btnApplyClick;
+ btnApply  := newButton('ButtonApply'  , 'Apply' , 'Apply changes'                              , 48, 1, btnApplyClick);   { The user will write code for its event handler }
+ btnExplore:= newButton('ButtonExplore', '^'     , 'Locate this file/folder in Windows Explorer', 28, 2, btnExploreClick);
+ btnCreate := newButton('ButtonCreate' , 'Create', 'Create folder'                              , 56, 3, btnCreateClick);  // Width: 48 cut the caption 'Create' in the default font of the application (Segoe UI)
  // Note: FreeNotification(Self) only needed if control is parented to something other than Self
 
- btnExplore:= TButton.Create(Self);
- btnExplore.Name             := 'ButtonExplore';
- btnExplore.Parent           := Self;
- btnExplore.Width            := 28;
- btnExplore.Margins.Left     := 1;
- btnExplore.Margins.Top      := 1;
- btnExplore.Margins.Right    := 1;
- btnExplore.Margins.Bottom   := 1;
- btnExplore.AlignWithMargins := TRUE;
- btnExplore.Align            := alRight;
- btnExplore.Caption          := '^';
- btnExplore.TabOrder         := 2;
- btnExplore.Hint             := 'Locate this file/folder in Windows Explorer';
- btnExplore.OnClick          := btnExploreClick;
+ btnApply.Visible := FALSE;                  // Invisible until Changed is triggered. Then it is put to visible ONLY if the user set ShowApplyBtn in Object Inspector
+ btnApply.Enabled := FALSE;                  // Not enabled until Changed is triggered (the user changes the path)
+ btnCreate.Visible:= FShowCreate;
+ btnCreate.Enabled:= FALSE;                  // Not enabled until Changed is triggered
+end;
 
- btnCreate:= TButton.Create(Self);
- btnCreate.Name             := 'ButtonCreate';
- btnCreate.Parent           := Self;
- btnCreate.Visible          := FShowCreate;
- btnCreate.Enabled          := FALSE;                 // Not enabled until Changed is triggered
- btnCreate.Align            := alRight;
- btnCreate.Width            := 56;            // 48 cut the caption 'Create' in the default font of the application (Segoe UI)
- btnCreate.Margins.Left     := 1;
- btnCreate.Margins.Top      := 1;
- btnCreate.Margins.Right    := 1;
- btnCreate.Margins.Bottom   := 1;
- btnCreate.AlignWithMargins := TRUE;
- btnCreate.Hint             := 'Create folder';
- btnCreate.Caption          := 'Create';
- btnCreate.TabOrder         := 3;
- btnCreate.OnClick          := btnCreateClick;
+
+{ One of the buttons at the right side of the edit box. aWidth = the smallest width: the button grows with its text }
+function TlightPathEdit.newButton(CONST aName, aCaption, aHint: string; aWidth, aTabOrder: Integer; aOnClick: TNotifyEvent): TButton;
+begin
+ Result:= TPathButton.Create(Self);
+ Result.Name            := aName;
+ Result.Parent          := Self;
+ TPathButton(Result).FMinWidth:= aWidth;
+ Result.Margins.SetBounds(1, 1, 1, 1);
+ Result.AlignWithMargins:= TRUE;
+ Result.Align           := alRight;
+ Result.Hint            := aHint;
+ Result.Caption         := aCaption;      // After Name: setting Name also sets the Caption
+ Result.TabOrder        := aTabOrder;
+ Result.OnClick         := aOnClick;
 end;
 
 
@@ -667,19 +698,13 @@ begin
  then EXIT('Path is too long: '+ CRLFw+ edtPath.Text);
 
  { Valid colon }
- if (InputType= itFolder)
- AND NOT LightCore.IO.PathHasValidColon(edtPath.Text)
+ if NOT LightCore.IO.PathHasValidColon(edtPath.Text)
  then EXIT('The path has invalid characters!');
 
 // HasValidFileNameChars only work with file names, not also with full paths
  { Valid chars }
  if (InputType= itFile)
  AND NOT System.IOUtils.TPath.HasValidFileNameChars(extractfilename(edtPath.Text), FALSE)
- then EXIT('The path has invalid characters!');
-
- { Valid colon for files }
- if (InputType= itFile)
- AND NOT LightCore.IO.PathHasValidColon(edtPath.Text)
  then EXIT('The path has invalid characters!');
 
  if (InputType= itFolder) then
@@ -711,7 +736,6 @@ begin
  if (Result = '')
  AND FCheckCanWrite
  AND (InputType= itFolder)
- AND DirectoryExists(edtPath.Text)
  AND NOT CanWriteToFolder(edtPath.Text)
  then EXIT('Cannot write to folder: '+ edtPath.Text);
 end;
