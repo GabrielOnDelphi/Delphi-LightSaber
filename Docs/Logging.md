@@ -50,6 +50,7 @@ One `TRamLog` can have several observers. The usual case: VCL `TAppData.CreateMa
 
 - `Populate` goes to EVERY observer, so each viewer shows the current lines.
 - `PopUpWindow` (warnings/errors with `ShowOnError=TRUE`) goes to the NEWEST observer only: one window popping up is enough. When the newest one unregisters, the one before it gets the pop-ups again.
+- No observer registered: a warning or an error with `ShowOnError=TRUE` calls the event `OnNoViewer` instead. `TAppDataCore` connects it to its virtual `PopUpLogWindow`; the FMX `TAppData` creates the log window there, at the first warning after the main form exists.
 - `RegisterLogObserver` adds an observer; registering the same observer twice changes nothing.
 - `UnregisterLogObserver(Observer)` detaches that observer only. The parameterless `UnregisterLogObserver` detaches EVERY observer (for example to add a million lines without repaints, as `Demo\VCL\Demo LightLog` does).
 
@@ -234,6 +235,7 @@ procedure UnregisterLogObserver; overload;                           // every ob
 procedure NotifyLogObserver;
 procedure NotifyLogObserverAndShow;
 procedure PopUpWindow;
+OnNoViewer: TThreadMethod;   // called instead of PopUpWindow when no observer is registered; runs in the thread that logged the message
 ```
 
 ## TLogViewer (VCL and FMX)
