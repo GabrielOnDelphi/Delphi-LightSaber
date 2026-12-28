@@ -106,7 +106,6 @@ TYPE
     FVKSubscriptionId: TSubscriptionId;
     FVKPaddingApplied: Boolean;   { TRUE while HandleVKStateChange holds Padding.Bottom raised above the virtual keyboard }
     FVKSavedPadding: Single;      { Padding.Bottom as it was before the keyboard raised it (e.g. the Android nav-bar inset) — restored on keyboard hide }
-    procedure SetGuiProperties(Form: TForm);
     procedure HandleVKStateChange(const Sender: TObject; const M: TMessage);
     procedure QueuedPostInitialize;   { Deferred from Loaded via ForceQueue. A NAMED method (not an anonymous block) so Destroy can cancel the pending entry with TThread.RemoveQueuedEvents — an anonymous TThreadProcedure cannot be removed, and a form freed before the queue drains would be dereferenced (use-after-free) when the block finally runs. }
     {$IFDEF ANDROID}
@@ -226,8 +225,6 @@ begin
   inherited Create(AOwner);
 
   Showhint   := TRUE;
-  FFormSaved := FALSE;
-  FSavingInProgress := FALSE;
 end;
 
 
@@ -243,8 +240,6 @@ begin
   AutoState:= asNone;          // must be set before inherited — see Loaded (the asUndefined branch)
   inherited Create(AOwner);
   Showhint   := TRUE;
-  FFormSaved := FALSE;
-  FSavingInProgress := FALSE;
 end;
 
 
@@ -315,8 +310,11 @@ begin
 
   inherited Loaded;
 
-  // Opacity
-  SetGuiProperties(Self);
+  { Apply the opacity of AppData.
+    The form has a window already: FMX creates it in TCommonCustomForm.InitializeNewForm, before the .fmx is streamed and Loaded runs.
+    FMX may replace that window at the first Show; TAppData.formHandleCreated applies the opacity to the new one, so this call is only the first apply.
+    An FMX form has no Font property (FMX.Forms.pas), so there is no font to copy from the main form, as the VCL TAppData does. }
+  AppData.ApplyOpacity(Self);
 
   // Note: we CANNOT set the MainForm caption here. FMX assigns Application.MainForm only AFTER the constructor (and thus Loaded) returns — see RealCreateForms in FMX.Forms.pas. During Loaded, Application.MainForm is still NIL, so any `Self = Application.MainForm` test here is always FALSE. The caption is set in the deferred ForceQueue block at the end of this method, where MainForm is valid.
 
@@ -363,20 +361,7 @@ end;
 { Empty by default. Override in a descendant form to do startup work that should run after the window is on-screen (see the declaration comment + Loaded). }
 procedure TLightForm.FormPostInitialize;
 begin
-  // Show app name
-  if Self=Application.MainForm then MainFormCaption('');
-  
   // Overriding point
-end;
-
-
-{ Apply the opacity of AppData.
-  The form has a window already: FMX creates it in TCommonCustomForm.InitializeNewForm, before the .fmx is streamed and Loaded runs.
-  FMX may replace that window at the first Show; TAppData.formHandleCreated applies the opacity to the new one, so this call is only the first apply.
-  An FMX form has no Font property (FMX.Forms.pas), so there is no font to copy from the main form, as the VCL TAppData does. }
-procedure TLightForm.SetGuiProperties(Form: TForm);
-begin
-  AppData.ApplyOpacity(Form);
 end;
 
 
@@ -653,8 +638,7 @@ begin
        begin
          { Log as well as show: SaveForm runs on the shutdown path; the log gives a post-mortem trail.
            We do NOT re-raise — re-raising here would abort form destruction (DoClose/Destroy path). }
-         if AppData <> NIL
-         then AppData.LogError('Cannot save INI file: '+ IniFile.FileName);
+         AppData.LogError('Cannot save INI file: '+ IniFile.FileName);
        end;
    END;
   FINALLY
@@ -686,8 +670,7 @@ begin
      //CorrectFormPositionScreen [or] CorrectFormPositionDesktop(Self);
    EXCEPT
      ON EIniFileException DO
-       if AppData <> NIL
-       then AppData.LogWarn('Cannot load INI file: '+ IniFile.FileName);
+       AppData.LogWarn('Cannot load INI file: '+ IniFile.FileName);
    END;
   FINALLY
     FreeAndNil(IniFile);
