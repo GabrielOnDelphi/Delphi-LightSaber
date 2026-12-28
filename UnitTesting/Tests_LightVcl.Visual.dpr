@@ -33,6 +33,7 @@ uses
   {$ENDIF }
   DUnitX.TestFramework,
   Test.RunnerChecks in 'Test.RunnerChecks.pas',
+  Test.HiddenDesktop in 'Test.HiddenDesktop.pas',
   { Source units }
   LightCore.AppData,
   LightVcl.Visual.AppData in '..\FrameVCL\LightVcl.Visual.AppData.pas',

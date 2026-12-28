@@ -41,6 +41,7 @@ uses
   Test.LightFmx.Common.Helpers        in 'Test.LightFmx.Common.Helpers.pas',
   Test.LightFmx.Common.IniFile        in 'Test.LightFmx.Common.IniFile.pas',
   Test.LightFmx.Common.LogFilter      in 'Test.LightFmx.Common.LogFilter.pas',
+  Test.HiddenDesktop                  in 'Test.HiddenDesktop.pas',
   Test.LightFmx.Common.LogViewer      in 'Test.LightFmx.Common.LogViewer.pas',
   Test.LightFmx.Graph                 in 'Test.LightFmx.Graph.pas',
   Test.LightFmx.LogForm               in 'Test.LightFmx.LogForm.pas',

@@ -14,6 +14,7 @@ interface
 
 uses
   DUnitX.TestFramework,
+  Test.HiddenDesktop,
   System.SysUtils,
   System.Classes,
   Vcl.Forms,
@@ -96,8 +97,7 @@ type
     procedure TestBtnClearClick_NoException;
 
     { LogError Event Tests }
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestLogError_ShowsFormWhenAutoOpenEnabled;
 
     [Test]

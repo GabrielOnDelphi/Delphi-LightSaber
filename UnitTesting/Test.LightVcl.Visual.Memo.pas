@@ -15,6 +15,7 @@ interface
 
 uses
   DUnitX.TestFramework,
+  Test.HiddenDesktop,
   System.SysUtils,
   System.Classes,
   Winapi.Messages,     { EM_GETFIRSTVISIBLELINE }
@@ -25,7 +26,6 @@ uses
 
 type
   [TestFixture]
-  [Ignore('Shows a window on screen - not run')]
   TTesTLightMemo = class
   private
     FForm: TForm;
@@ -1112,7 +1112,8 @@ end;
 
 
 initialization
-  TDUnitX.RegisterTestFixture(TTesTLightMemo);
+  if OnHiddenDesktop
+  then TDUnitX.RegisterTestFixture(TTesTLightMemo);   { Shows a window }
   TDUnitX.RegisterTestFixture(TTestLightMemoHidden);
 
 end.

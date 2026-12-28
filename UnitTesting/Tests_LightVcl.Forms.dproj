@@ -94,6 +94,7 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
+        <DCCReference Include="Test.HiddenDesktop.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.AppData.pas"/>
         <DCCReference Include="Test.FormAbout.pas"/>
         <DCCReference Include="Test.FormAsyncMessage.pas"/>

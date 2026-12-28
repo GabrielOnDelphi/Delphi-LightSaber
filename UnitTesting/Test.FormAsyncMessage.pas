@@ -14,6 +14,7 @@ interface
 
 uses
   DUnitX.TestFramework,
+  Test.HiddenDesktop,
   System.SysUtils,
   System.Classes,
   Vcl.Forms,
@@ -44,54 +45,42 @@ type
     procedure TestFormHasRequiredComponents;
 
     { MesajAsync Tests }
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_CreatesForm;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_SetsCaption;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_SetsMessage;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_SetsBorderStyle;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_EnablesKeyPreview;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_WithPopupParent;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_WithoutPopupParent;
 
     { MessageAsync Alias Test }
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMessageAsync_IsAlias;
 
     { Convenience Function Tests }
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMessageInfoAsync_SetsInfoCaption;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMessageWarnAsync_SetsWarningCaption;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajWarnAsync_IsLegacyAlias;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMessageErrorAsync_SetsErrorCaption;
 
     { Form Behavior Tests }
@@ -111,16 +100,13 @@ type
     procedure TestBtnOKClick_ClosesForm;
 
     { Edge Case Tests }
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_EmptyMessage;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_EmptyCaption;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestMesajAsync_LongMessage;
   end;
 

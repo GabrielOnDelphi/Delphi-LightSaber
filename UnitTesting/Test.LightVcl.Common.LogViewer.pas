@@ -100,6 +100,30 @@ type
     [Test]
     procedure TestFollow_AutoScrollOff_NeverFollows;
 
+    { Scrolling Tests: the grid holds only the visible lines, so the viewer must scroll for it }
+    [Test]
+    [TestCase('Scroll down on',  'True')]
+    [TestCase('Scroll down off', 'False')]
+    procedure TestWheel_ReachesTheLastAndTheFirstLine(AutoScroll: Boolean);
+    [Test]
+    procedure TestWheel_AfterFilterChange_ReachesTheLastLine;
+    [Test]
+    procedure TestKeys_ReachTheLastAndTheFirstLine;
+    [Test]
+    [TestCase('One line more than fits', '6')]
+    [TestCase('Two pages', '10')]
+    [TestCase('Long log',  '500')]
+    procedure TestThumb_ShowsThePartInView(Lines: Integer);
+    [Test]
+    procedure TestThumb_LogShrinksAndGrows;
+    [Test]
+    [TestCase('Small',  '150')]
+    [TestCase('Middle', '407')]
+    [TestCase('High',   '1000')]
+    procedure TestPage_EveryRowIsFullyVisible(Height: Integer);
+    [Test]
+    procedure TestResize_BottomInViewAgain_Follows;
+
     { Refresh timer + time format Tests }
     [Test]
     procedure TestRefreshInterval_DefaultOff_RedrawsAtOnce;
@@ -140,14 +164,15 @@ CONST
   RowHeight = 22;    { TLogViewer.CreateWnd sets DefaultRowHeight to 22 }
   PageRows  = 5;     { The test viewer shows 5 data rows under the header }
   RunPrefix = 'TestVclLogViewer';
+  GridBorder= 4;     { The border of the grid, top and bottom }
 
 
-{ A viewer with a window, 5 data rows high, on Form }
+{ A viewer with a window, 5 data rows high, on Form. Under each row the grid draws a line of 1 px }
 function NewViewer(Form: TForm): TLogViewer;
 begin
   Result:= TLogViewer.Create(Form);
   Result.Parent:= Form;
-  Result.Height:= RowHeight * (PageRows + 1);
+  Result.Height:= (RowHeight + 1) * (PageRows + 1) + GridBorder;
   Result.HandleNeeded;
 end;
 
@@ -615,6 +640,203 @@ begin
 end;
 
 
+{ Scrolling Tests }
+
+type
+  TGridAccess = class(TStringGrid);   { Makes the protected VisibleRowCount and KeyDown callable }
+
+
+{ Turns the mouse wheel over the grid. Down = towards the newest line }
+procedure turnWheel(Viewer: TLogViewer; Notches: Integer; Down: Boolean);
+CONST WHEEL_NOTCH = 120;    { WHEEL_DELTA of the Windows SDK }
+VAR i, Delta: Integer;
+begin
+  if Down
+  then Delta:= -WHEEL_NOTCH
+  else Delta:=  WHEEL_NOTCH;
+  for i:= 1 to Notches do
+    GridOf(Viewer).Perform(CM_MOUSEWHEEL, MakeWParam(0, Word(Delta)), 0);
+end;
+
+
+procedure pressKey(Viewer: TLogViewer; Key: Word; Times: Integer = 1);
+VAR
+  i: Integer;
+  K: Word;
+begin
+  for i:= 1 to Times do
+    begin
+      K:= Key;
+      TGridAccess(GridOf(Viewer)).KeyDown(K, []);
+    end;
+end;
+
+
+procedure checkBottom(Viewer: TLogViewer; const LastLine, Msg: string);
+begin
+  Assert.IsTrue(Viewer.VisibleText.EndsWith(LastLine), Msg + ': the last line must be in view, but the view shows: ' + Viewer.VisibleText);
+  Assert.AreEqual(PageRows, GridOf(Viewer).RowCount - 1, Msg + ': the page has 5 rows');
+end;
+
+
+procedure TTestLogViewer.TestWheel_ReachesTheLastAndTheFirstLine(AutoScroll: Boolean);
+var Viewer: TLogViewer;
+begin
+  Viewer:= NewViewer(FTestForm);
+  Viewer.AutoScroll:= AutoScroll;
+  AddLines(Viewer, 1, 50);
+
+  turnWheel(Viewer, 60, FALSE);
+  Assert.AreEqual('L1', TopLine(Viewer), 'Wheel up must reach the first line');
+  Assert.IsFalse(Viewer.Following, 'A user who scrolled up must not be followed');
+
+  turnWheel(Viewer, 1, TRUE);
+  Assert.IsTrue(Viewer.TopRow > 0, 'One notch must move the view, not only the selected row');
+  Assert.IsTrue(Viewer.TopRow <= PageRows, 'One notch must not skip lines');
+
+  turnWheel(Viewer, 60, TRUE);
+  checkBottom(Viewer, 'L50', 'Wheel down');
+  Assert.AreEqual(AutoScroll, Viewer.Following, 'At the bottom the view follows again, but only with AutoScroll');
+end;
+
+
+procedure TTestLogViewer.TestWheel_AfterFilterChange_ReachesTheLastLine;
+var
+  Viewer: TLogViewer;
+  i: Integer;
+begin
+  Viewer:= NewViewer(FTestForm);
+  for i:= 1 to 20 do
+    begin
+      Viewer.RamLog.AddInfo('Info ' + IntToStr(i));
+      Viewer.RamLog.AddWarn('Warning ' + IntToStr(i), FALSE, laNever);
+    end;
+
+  turnWheel(Viewer, 60, FALSE);
+  Viewer.Verbosity:= lvWarnings;
+  turnWheel(Viewer, 60, TRUE);
+  checkBottom(Viewer, 'Warning 20', 'Only warnings');
+  Assert.AreEqual(20 - PageRows, Viewer.TopRow);
+
+  turnWheel(Viewer, 60, FALSE);
+  Viewer.Verbosity:= lvVerbose;
+  Assert.AreEqual('Info 1', TopLine(Viewer), 'All levels again');
+end;
+
+
+procedure TTestLogViewer.TestKeys_ReachTheLastAndTheFirstLine;
+var Viewer: TLogViewer;
+begin
+  Viewer:= NewViewer(FTestForm);
+  AddLines(Viewer, 1, 50);
+
+  pressKey(Viewer, VK_HOME);
+  Assert.AreEqual('L1', TopLine(Viewer), 'Home');
+  Assert.AreEqual(1, GridOf(Viewer).Row, 'Home selects the first line');
+
+  pressKey(Viewer, VK_END);
+  checkBottom(Viewer, 'L50', 'End');
+  Assert.AreEqual(PageRows, GridOf(Viewer).Row, 'End selects the last line');
+
+  pressKey(Viewer, VK_UP, 60);
+  Assert.AreEqual('L1', TopLine(Viewer), 'Up');
+  pressKey(Viewer, VK_DOWN, 60);
+  checkBottom(Viewer, 'L50', 'Down');
+
+  pressKey(Viewer, VK_PRIOR, 60);
+  Assert.AreEqual('L1', TopLine(Viewer), 'Page Up');
+  pressKey(Viewer, VK_NEXT, 60);
+  checkBottom(Viewer, 'L50', 'Page Down');
+end;
+
+
+{ What Windows draws: the thumb covers nPage of the nMax - nMin + 1 lines }
+function ThumbOf(Viewer: TLogViewer): string;
+VAR Info: TScrollInfo;
+begin
+  FillChar(Info, SizeOf(Info), 0);
+  Info.cbSize:= SizeOf(Info);
+  Info.fMask := SIF_ALL;
+  Assert.IsTrue(GetScrollInfo(ScrollBarOf(Viewer).Handle, SB_CTL, Info), 'GetScrollInfo failed');
+  Result:= 'thumb ' + IntToStr(Info.nPage) + ' of ' + IntToStr(Info.nMax - Info.nMin + 1) + ' lines at ' + IntToStr(Info.nPos);
+end;
+
+
+procedure TTestLogViewer.TestThumb_ShowsThePartInView(Lines: Integer);
+var Viewer: TLogViewer;
+begin
+  Viewer:= NewViewer(FTestForm);
+  AddLines(Viewer, 1, Lines);
+  Assert.AreEqual('thumb 5 of ' + IntToStr(Lines) + ' lines at ' + IntToStr(Lines - PageRows), ThumbOf(Viewer), 'At the bottom');
+
+  turnWheel(Viewer, Lines, FALSE);
+  Assert.AreEqual('thumb 5 of ' + IntToStr(Lines) + ' lines at 0', ThumbOf(Viewer), 'At the top');
+end;
+
+
+{ TScrollBar.SetParams raises when Max is below PageSize }
+procedure TTestLogViewer.TestThumb_LogShrinksAndGrows;
+var
+  Viewer: TLogViewer;
+  Bar: TScrollBar;
+begin
+  Viewer:= NewViewer(FTestForm);
+  Bar:= ScrollBarOf(Viewer);
+  AddLines(Viewer, 1, 50);
+  Viewer.RamLog.AddWarn('Warning', FALSE, laNever);
+  Assert.IsTrue(Bar.Visible, 'Precondition: 51 lines need the scroll bar');
+
+  Viewer.Verbosity:= lvWarnings;
+  Assert.IsFalse(Bar.Visible, 'One line needs no scroll bar');
+  Viewer.Verbosity:= lvVerbose;
+  Assert.AreEqual('thumb 5 of 51 lines at 46', ThumbOf(Viewer), 'All levels again');
+
+  Viewer.Clear;
+  Assert.IsFalse(Bar.Visible, 'An empty log needs no scroll bar');
+  AddLines(Viewer, 1, 6);
+  Assert.AreEqual('thumb 5 of 6 lines at 1', ThumbOf(Viewer), 'After Clear');
+
+  Viewer.Height:= (RowHeight + 1) * (3 + 1) + GridBorder;
+  Assert.AreEqual('thumb 3 of 6 lines at 3', ThumbOf(Viewer), 'A lower window');
+end;
+
+
+{ The grid counts itself how many rows are fully visible. A row below the window hides the newest line }
+procedure TTestLogViewer.TestPage_EveryRowIsFullyVisible(Height: Integer);
+var
+  Viewer: TLogViewer;
+  Grid: TStringGrid;
+begin
+  Viewer:= NewViewer(FTestForm);
+  Viewer.Height:= Height;
+  AddLines(Viewer, 1, 100);
+  Grid:= GridOf(Viewer);
+
+  Assert.AreEqual(1, Grid.TopRow, 'The grid itself must not scroll');
+  Assert.AreEqual(Grid.RowCount - 1, TGridAccess(Grid).VisibleRowCount, 'Every row of the page must be fully visible');
+  Assert.IsTrue(Grid.ClientHeight - Grid.RowCount * (RowHeight + 1) < RowHeight + 1, 'No room for one more row may stay empty');
+
+  Grid.Row:= Grid.RowCount - 1;       { A click on the last row }
+  Assert.AreEqual(1, Grid.TopRow, 'Selecting the last row must not scroll the grid');
+end;
+
+
+{ The user scrolled up one line, then made the window higher: the last line is in view again }
+procedure TTestLogViewer.TestResize_BottomInViewAgain_Follows;
+var Viewer: TLogViewer;
+begin
+  Viewer:= NewViewer(FTestForm);
+  AddLines(Viewer, 1, 50);
+  ScrollBarOf(Viewer).Position:= 50 - PageRows - 1;
+  Assert.IsFalse(Viewer.Following, 'Precondition: one line above the bottom');
+
+  Viewer.Height:= Viewer.Height + 3*(RowHeight + 1);
+  Assert.IsTrue(Viewer.VisibleText.EndsWith('L50'), 'Precondition: the higher window shows the last line');
+  AddLines(Viewer, 51, 51);
+  Assert.IsTrue(Viewer.VisibleText.EndsWith('L51'), 'The view shows the bottom, so it must follow the new line');
+end;
+
+
 { Refresh timer + time format Tests }
 
 procedure TTestLogViewer.TestRefreshInterval_DefaultOff_RedrawsAtOnce;
@@ -794,7 +1016,7 @@ VAR
       FreeAndNil(BMP);
     end;
     Assert.AreEqual(Grid.DefaultRowHeight, Grid.RowHeights[1], When + ': every row has the default height');
-    Assert.AreEqual(Viewer.ClientHeight div Grid.DefaultRowHeight, Grid.RowCount, When + ': the rows fill the viewer');
+    Assert.AreEqual((Grid.ClientHeight + 1) div (Grid.DefaultRowHeight + 1), Grid.RowCount, When + ': the rows, each with its line of 1 px, fill the viewer');
   end;
 
 begin

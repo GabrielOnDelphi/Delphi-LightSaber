@@ -13,6 +13,7 @@ interface
 
 uses
   DUnitX.TestFramework,
+  Test.HiddenDesktop,
   System.SysUtils,
   System.IOUtils,
   System.Classes,
@@ -110,8 +111,7 @@ type
     [Test]
     procedure TestRestoreMessage_LeavesAFormThatIsHiddenOnPurpose;
 
-    [Test]
-    [Ignore('Shows a window on screen - not run')]
+    [WindowTest]
     procedure TestRestore;
 
     { Startup Tests }
@@ -516,8 +516,13 @@ begin
   if Application.MainForm <> NIL then
   begin
     AppData.StartMinim:= TRUE;
-    AppData.Restore;
-    Assert.IsFalse(AppData.StartMinim, 'StartMinim should be FALSE after Restore');
+    TRY
+      AppData.Restore;
+      Assert.IsFalse(AppData.StartMinim, 'StartMinim should be FALSE after Restore');
+      Assert.IsTrue(Application.MainForm.Visible, 'Restore must show the main form');
+    FINALLY
+      Application.MainForm.Visible:= FALSE;   { The runner hides it. Left visible, it breaks TestScrollToBottom of Test.LightVcl.Visual.RichEdit }
+    END;
   end
   else
     Assert.Pass('Skipped: MainForm not available');

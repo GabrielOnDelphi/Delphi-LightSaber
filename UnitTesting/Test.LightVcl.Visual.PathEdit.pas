@@ -332,7 +332,7 @@ end;
 
 
 { The translator sets the caption after the control was created.
-  Segoe UI 10 is the default font of the application. The frame of a button needs a few pixels at each side of the text }
+  The test uses the default font of the application. The frame of a button needs a few pixels at each side of the text }
 procedure TTesTlightPathEdit.TestButtons_GrowWithTheTranslation(CONST Translation: string; PPI: Integer);
 CONST
   FrameBothSides = 10;       { At 100 % }

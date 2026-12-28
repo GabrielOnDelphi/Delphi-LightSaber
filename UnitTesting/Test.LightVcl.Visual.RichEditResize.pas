@@ -14,6 +14,7 @@ interface
 
 uses
   DUnitX.TestFramework,
+  Test.HiddenDesktop,
   System.SysUtils,
   System.Classes,
   System.UITypes,      { TScrollStyle }
@@ -26,7 +27,6 @@ uses
 
 type
   [TestFixture]
-  [Ignore('Shows a window on screen - not run')]
   TTestRichEditResize = class
   private
     FForm: TForm;
@@ -268,16 +268,15 @@ end;
 
 procedure TTestRichEditResize.TestMinHeight_SetGet;
 begin
-  { One line is far shorter than either minimum, so the control must take exactly MinHeight }
+  { One line is shorter than either minimum, so the control must take exactly MinHeight.
+    Text, not Lines.Add: Lines.Add ends the line with a line break, and the empty line after it counts too (35 pixels in place of 20 with Segoe UI 9) }
   FRichEdit.MinHeight:= 100;
-  FRichEdit.Lines.Clear;
-  FRichEdit.Lines.Add('One line');
+  FRichEdit.Text:= 'One line';
   Application.ProcessMessages;
   Assert.AreEqual(100, FRichEdit.Height, 'Height must equal MinHeight=100');
 
   FRichEdit.MinHeight:= 25;
-  FRichEdit.Lines.Clear;
-  FRichEdit.Lines.Add('One line');      { Change triggers the resize }
+  FRichEdit.Text:= 'Next line';         { Change triggers the resize }
   Application.ProcessMessages;
   Assert.AreEqual(25, FRichEdit.Height, 'Height must follow a lower MinHeight=25');
 end;
@@ -419,7 +418,8 @@ end;
 
 
 initialization
-  TDUnitX.RegisterTestFixture(TTestRichEditResize);
+  if OnHiddenDesktop
+  then TDUnitX.RegisterTestFixture(TTestRichEditResize);   { Shows a window }
   TDUnitX.RegisterTestFixture(TTestRichEditResizeNoWindow);
 
 end.

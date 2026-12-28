@@ -39,6 +39,12 @@
 #   -TimeoutMinutes <n>      per EXE, default 20
 #   -CheckFastMMLog <path>   run no EXE: only judge one FastMM log file by the rule above, print the verdict, exit 0 (accepted) or 1
 #
+# The hidden desktop: the EXEs in $WindowTestExes run on a separate, invisible Windows desktop, through UnitTesting\Run-TestHidden.ps1.
+#   Their tests that show a window run only there (UnitTesting\Test.HiddenDesktop.pas), so no window covers the work of the user.
+#   The other EXEs must stay on the normal desktop: tests of Tests_LightCore and Tests_LightVcl.Graphics look for the taskbar and
+#   for the desktop window of Explorer, or send a key press, and the hidden desktop has none of them.
+#   Without the helper script (a PC that is not Gabriel's), all EXEs run on the normal desktop and the window tests are not registered.
+#
 # Exit codes of this script: 0 = every EXE green; 1 = at least one EXE failed (the lines starting with FAIL say why).
 #
 # Example: powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Projects\LightSaber\UnitTesting\Run-Tests.ps1"
@@ -52,6 +58,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+$HiddenDesktopTool = 'C:\AI\Tools\GUI driving\Start-HiddenDesktop.ps1'
+$WindowTestExes    = 'Tests_LightVcl.Visual', 'Tests_LightVcl.Forms', 'Tests_LightFmx'
 
 $UnitTesting = $PSScriptRoot
 $Root        = Split-Path $UnitTesting -Parent
@@ -211,26 +220,38 @@ foreach ($dpr in $Projects) {
     $exeArgs = @()
     if ($AllowMissingFixtures) { $exeArgs += '--allow-missing-fixtures' }
 
-    $startParams = @{
-        FilePath               = $exe
-        WorkingDirectory       = (Split-Path $exe -Parent)
-        RedirectStandardOutput = $outFile
-        RedirectStandardError  = $errFile
-        NoNewWindow            = $true
-        PassThru               = $true
+    $hidden = $WindowTestExes -contains $name
+    if ($hidden -and -not (Test-Path -LiteralPath $HiddenDesktopTool)) {
+        $hidden = $false
+        $Warnings.Add("WARNING ${name}: $HiddenDesktopTool not found - the tests that show a window did not run")
     }
-    if ($exeArgs.Count -gt 0) { $startParams.ArgumentList = $exeArgs }
+    if ($hidden) {
+        $a = "-Exe '$exe' -OutFile '$outFile' -TimeoutMinutes $TimeoutMinutes"
+        if ($exeArgs.Count -gt 0) { $a += " -ExeArgs '$($exeArgs -join ' ')'" }
+        & $HiddenDesktopTool -Script (Join-Path $UnitTesting 'Run-TestHidden.ps1') -Arguments $a | Out-Null
+        $exitCode = $LASTEXITCODE
+    }
+    else {
+        $startParams = @{
+            FilePath               = $exe
+            WorkingDirectory       = (Split-Path $exe -Parent)
+            RedirectStandardOutput = $outFile
+            RedirectStandardError  = $errFile
+            NoNewWindow            = $true
+            PassThru               = $true
+        }
+        if ($exeArgs.Count -gt 0) { $startParams.ArgumentList = $exeArgs }
 
-    $proc = Start-Process @startParams
-    $null = $proc.Handle   # Without this read, ExitCode stays empty after WaitForExit
-    if (-not $proc.WaitForExit($TimeoutMinutes * 60 * 1000)) {
-        $proc.Kill()
+        $proc = Start-Process @startParams
+        $null = $proc.Handle   # Without this read, ExitCode stays empty after WaitForExit
+        if ($proc.WaitForExit($TimeoutMinutes * 60 * 1000)) { $exitCode = $proc.ExitCode } else { $proc.Kill(); $exitCode = 99 }
+    }
+    if ($exitCode -eq 99) {
         $Failures.Add("FAIL ${name}: still running after $TimeoutMinutes minutes - killed")
         $null = $FailedExe.Add($name)
         Write-Host $Failures[$Failures.Count - 1]
         continue
     }
-    $exitCode = $proc.ExitCode
 
     $lines   = @(Get-Content $outFile -ErrorAction SilentlyContinue)
     $found   = Get-Count $lines 'Found'

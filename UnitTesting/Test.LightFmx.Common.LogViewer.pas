@@ -20,7 +20,8 @@ uses
   FMX.Forms,
   FMX.Types,
   LightCore.LogTypes,
-  LightCore.LogRam;
+  LightCore.LogRam,
+  Test.HiddenDesktop;
 
 type
   [TestFixture]
@@ -138,6 +139,8 @@ type
     procedure TestFollow_NewViewer_FollowsTheNewestLine;
     [Test]
     procedure TestFollow_ScrolledUp_StaysPut;
+    [WindowTest]
+    procedure TestWheel_ReachesTheLastAndTheFirstLine;
     [Test]
     procedure TestFollow_RingDropWhileScrolledUp_KeepsTheSameLines;
   end;
@@ -147,6 +150,9 @@ implementation
 uses
   System.Types,
   System.Rtti,
+  System.Diagnostics,
+  FMX.Controls,
+  FMX.StdCtrls,
   FMX.Graphics,
   FMX.Grid,
   LightFmx.Common.LogViewer;
@@ -839,6 +845,83 @@ begin
   finally
     FreeAndNil(Viewer);
   end;
+end;
+
+
+{ Turns the wheel over the middle of the viewer, then waits: the scroll box moves by an animation, on a timer.
+  The wheel goes to the control under the mouse and then up to its parents, as in TCommonCustomForm.MouseWheel (FMX.Forms.pas). }
+procedure turnWheel(Viewer: TLogViewer; Notches: Integer; Down: Boolean);
+VAR
+  i, Delta: Integer;
+  Handled: Boolean;
+  Obj: IControl;
+  Watch: TStopwatch;
+begin
+  if Down
+  then Delta:= -120
+  else Delta:=  120;
+  for i:= 1 to Notches do
+    begin
+      Handled:= FALSE;
+      Obj:= (Viewer.Root.GetObject as TCommonCustomForm).ObjectAtPoint(Viewer.LocalToScreen(PointF(Viewer.Width / 2, Viewer.Height / 2)));
+      Assert.IsTrue(Obj <> NIL, 'No control under the mouse');
+      while (Obj <> NIL) AND NOT Handled do
+        begin
+          Obj.MouseWheel([], Delta, Handled);
+          if NOT Handled
+          then Supports(Obj.Parent, IControl, Obj);
+        end;
+    end;
+
+  Watch:= TStopwatch.StartNew;
+  while Watch.ElapsedMilliseconds < 1500 do
+    begin
+      Application.ProcessMessages;
+      Sleep(5);
+    end;
+end;
+
+
+{ The vertical scroll bar of the grid, or NIL }
+function findBar(Control: TControl): TScrollBar;
+VAR Child: TControl;
+begin
+  if (Control is TScrollBar) AND Control.Visible AND (TScrollBar(Control).Orientation = TOrientation.Vertical)
+  then EXIT(TScrollBar(Control));
+
+  Result:= NIL;
+  for Child in Control.Controls do
+    begin
+      Result:= findBar(Child);
+      if Result <> NIL then EXIT;
+    end;
+end;
+
+
+procedure TTestFmxLogViewer.TestWheel_ReachesTheLastAndTheFirstLine;
+VAR
+  Viewer: TLogViewer;
+  Bottom: Double;
+  Bar: TScrollBar;
+begin
+  Viewer:= NewFollowViewer(FTestForm);
+  FTestForm.Show;                        { The scroll box that reacts to the wheel exists only in a shown form. Setup makes a new form for each test }
+  Application.ProcessMessages;
+  AddLines(Viewer, 1, 100);
+  Bottom:= 100 * Viewer.RowHeight - Viewer.ViewportSize.Height;
+
+  turnWheel(Viewer, 200, FALSE);
+  Assert.AreEqual(Double(0), Double(Viewer.ViewportPosition.Y), 0.5, 'Wheel up must reach the first line');
+  Assert.IsFalse(Viewer.Following);
+
+  turnWheel(Viewer, 200, TRUE);
+  Assert.IsTrue(Viewer.ViewportPosition.Y >= Bottom - 0.5,
+    'Wheel down must bring the whole last line into view. Position ' + FloatToStr(Viewer.ViewportPosition.Y) + ', needed ' + FloatToStr(Bottom));
+  Assert.IsTrue(Viewer.Following, 'At the bottom the view follows again');
+
+  Bar:= findBar(Viewer);
+  Assert.IsNotNull(Bar, 'The grid shows a vertical scroll bar');
+  Assert.AreEqual(Double(Viewer.ViewportSize.Height / (100 * Viewer.RowHeight)), Double(Bar.ViewportSize / (Bar.Max - Bar.Min)), 0.03, 'The thumb shows the part of the log that is in view');
 end;
 
 
