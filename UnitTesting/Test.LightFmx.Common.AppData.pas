@@ -41,6 +41,8 @@ type
     { Log Form Tests (without actual form creation) }
     [Test]
     procedure TestRamLogExists;
+
+    { CreateForm is tested in Test.LightFmx.Common.AppData.Start.pas }
   end;
 
 implementation

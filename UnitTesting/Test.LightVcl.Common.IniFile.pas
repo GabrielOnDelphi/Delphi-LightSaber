@@ -171,6 +171,17 @@ type
     [Test]
     procedure Test_SaveForm_Maximized_PersistsMaximized;
 
+    { The normal place of a form (at 96 PPI). Hidden: the form was enlarged on the screen and is hidden now, as in the tray. The negative place is on a monitor at the left of the main one }
+    [Test]
+    [TestCase('Normal',                   '0,False,120,100,900,600')]
+    [TestCase('Enlarged',                 '2,False,120,100,900,600')]
+    [TestCase('Minimized',                '1,False,120,100,900,600')]
+    [TestCase('Enlarged, hidden',         '2,True,120,100,900,600')]
+    [TestCase('Normal, negative',         '0,False,-1500,-200,900,600')]
+    [TestCase('Enlarged hidden negative', '2,True,-1500,-200,900,600')]
+    procedure Test_SaveForm_NormalPlace(State: Integer; Hidden: Boolean; Left, Top, Width, Height: Integer);
+    [Test]
+    procedure Test_WriteCtrlPos_ChildControl;
     [Test]
     procedure Test_LoadForm_LegacyMinimizedValue_RestoresNormal;
 
@@ -1158,6 +1169,92 @@ begin
 
     Stored:= Ini.ReadInteger(Form.Name, 'WindowState', -1);
     Assert.AreEqual(Integer(Ord(wsMaximized)), Stored, 'A maximized form must still come back maximized');
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+TYPE
+  { Gives the test access to the protected writeCtrlPos }
+  TIniFileAccess = class(TIniFileApp);
+
+
+{ Nothing is shown on the screen. For the hidden enlarged form the test does what Windows does when it enlarges a window: the state, then the place of the whole monitor.
+  GetWindowPlacement before it makes Windows remember the normal place, as a real enlarge does }
+procedure TTestIniFileApp.Test_SaveForm_NormalPlace(State: Integer; Hidden: Boolean; Left, Top, Width, Height: Integer);
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Placement: TWindowPlacement;
+
+  procedure check(CONST Key: string; Expected: Integer);
+  begin
+    Assert.AreEqual(Expected, Ini.ReadInteger('TestForm', Key, MaxInt), Key);
+  end;
+
+begin
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= TForm.CreateNew(NIL);
+  TRY
+    Form.Name:= 'TestForm';
+    Form.Position:= poDesigned;
+    Form.HandleNeeded;
+    Form.SetBounds(MulDiv(Left, Form.CurrentPPI, 96), MulDiv(Top, Form.CurrentPPI, 96), MulDiv(Width, Form.CurrentPPI, 96), MulDiv(Height, Form.CurrentPPI, 96));
+    if Hidden then
+     begin
+      Placement.length:= SizeOf(Placement);
+      Assert.IsTrue(GetWindowPlacement(Form.Handle, Placement), 'GetWindowPlacement');
+     end;
+    Form.WindowState:= TWindowState(State);
+    if Hidden then
+     begin
+      SetWindowPos(Form.Handle, 0, -8, -8, 2000, 1100, SWP_NOZORDER OR SWP_NOACTIVATE);
+      Assert.AreEqual(-8, Form.Left, 'Precondition: the form has the enlarged place');
+     end;
+    Assert.IsFalse(Form.Visible, 'The test shows nothing on screen');
+
+    Ini.SaveForm(Form, asPosOnly);
+
+    check('Left',   Left);
+    check('Top',    Top);
+    check('Width',  Width);
+    check('Height', Height);
+    if State = Ord(wsMaximized)
+    then check('WindowState', Ord(wsMaximized))
+    else check('WindowState', Ord(wsNormal));
+  FINALLY
+    FreeAndNil(Form);
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+{ A control has no window state: its place on the parent is saved as it is }
+procedure TTestIniFileApp.Test_WriteCtrlPos_ChildControl;
+VAR
+  Ini: TIniFileApp;
+  Form: TForm;
+  Panel: TPanel;
+begin
+  Ini := TIniFileApp.Create('TestSection', FTestIniPath);
+  Form:= TForm.CreateNew(NIL);
+  TRY
+    Form.Name:= 'TestForm';
+    Panel:= TPanel.Create(Form);
+    Panel.Name:= 'Panel1';
+    Panel.Parent:= Form;
+    Form.HandleNeeded;
+    Panel.SetBounds(MulDiv(-20, Panel.CurrentPPI, 96), MulDiv(30, Panel.CurrentPPI, 96), MulDiv(140, Panel.CurrentPPI, 96), MulDiv(50, Panel.CurrentPPI, 96));
+
+    TIniFileAccess(Ini).writeCtrlPos(Panel);
+
+    Assert.AreEqual(-20, Ini.ReadInteger('TestForm', 'Panel1.Left',   MaxInt), 'Left');
+    Assert.AreEqual( 30, Ini.ReadInteger('TestForm', 'Panel1.Top',    MaxInt), 'Top');
+    Assert.AreEqual(140, Ini.ReadInteger('TestForm', 'Panel1.Width',  MaxInt), 'Width');
+    Assert.AreEqual( 50, Ini.ReadInteger('TestForm', 'Panel1.Height', MaxInt), 'Height');
+    Assert.IsFalse(Ini.ValueExists('TestForm', 'Panel1.WindowState'), 'A control has no window state');
   FINALLY
     FreeAndNil(Form);
     FreeAndNil(Ini);

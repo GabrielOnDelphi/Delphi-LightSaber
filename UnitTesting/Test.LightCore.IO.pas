@@ -11,6 +11,7 @@ unit Test.LightCore.IO;
 interface
 
 uses
+  {$IFDEF MSWINDOWS} Winapi.Windows, {$ENDIF}   { First, so that the routines of the units below win }
   DUnitX.TestFramework,
   System.SysUtils,
   System.IOUtils,
@@ -491,6 +492,101 @@ type
     procedure TestRecycleItemSilent_EmptyName_Raises;
     {$ENDIF}
   end;
+
+
+  {$IFDEF MSWINDOWS}
+  { ListFilesOf, the whole contract. Windows only: the expected order is the one in which NTFS lists a folder (by name).
+    The long paths and the folder that ends in a space are in the fixture above. }
+  [TestFixture]
+  TTestListFilesOf = class
+  private
+    FDir: string;   { No delimiter at the end }
+    procedure addFile(CONST RelName: string);
+    procedure checkList(CONST Expected: array of string; CONST Folder, FileType: string; CONST ReturnFullPath, DigSubdirectories: Boolean; CONST Msg: string; ExcludeFolders: TStrings= NIL);
+  public
+    [Setup]
+    procedure Setup;
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure Order_FilesOfAFolderThenItsSubfolders;
+    [Test]
+    procedure TopLevelOnly;
+    [Test]
+    procedure FullPath_KeepsTheSpellingOfTheCaller;
+    [Test]
+    procedure FullPath_RelativeFolder;
+    [Test]
+    procedure NamesOnly_KeepsDuplicates;
+    [Test]
+    procedure Mask_AllFiles_IncludesNamesWithoutExtension;
+    [Test]
+    procedure Mask_SeveralTypes_CaseIgnored_FileListedOnce;
+    [Test]
+    procedure Mask_EmptyPartsAndSpaces;
+    [Test]
+    procedure Mask_MatchesTheNameNotTheFolder;
+    [Test]
+    procedure Mask_Invalid_RaisesOnlyWhenAFileIsTested;
+    [Test]
+    procedure HiddenAndSystem_Listed;
+    [Test]
+    procedure Exclude_OnlyWholeFolderNames;
+    [Test]
+    procedure Exclude_TheRoot_ListsOnlyItsOwnFiles;
+    [Test]
+    procedure EmptyFolder_EmptyList;
+    [Test]
+    procedure MissingFolder_Raises;
+    [Test]
+    procedure Junction_IsFollowed;
+    [Test]
+    procedure Junction_TargetGone_Skipped;
+    [Test]
+    procedure Junction_TargetHeldOpen_OwnFilesSkipped;
+  end;
+
+
+  { ListDirectoriesOf, the whole contract. Windows only, for the same reason }
+  [TestFixture]
+  TTestListDirectoriesOf = class
+  private
+    FDir: string;   { No delimiter at the end }
+    procedure addFolder(CONST RelName: string);
+    procedure checkList(CONST Expected: array of string; CONST Folder: string; CONST ReturnFullPath, DigSubdirectories: Boolean; CONST Msg: string);
+  public
+    [Setup]
+    procedure Setup;
+    [TearDown]
+    procedure TearDown;
+
+    [Test]
+    procedure Order_FolderThenItsSubfolders;
+    [Test]
+    procedure TopLevelOnly;
+    [Test]
+    procedure NamesOnly_KeepsDuplicatesAndDots;
+    [Test]
+    procedure FullPath_KeepsTheSpellingOfTheCaller;
+    [Test]
+    procedure FullPath_RelativeFolder;
+    [Test]
+    procedure FilesAreNotListed_EmptyList;
+    [Test]
+    procedure HiddenAndSystem_Listed;
+    [Test]
+    procedure MissingFolder_Raises;
+    [Test]
+    procedure NameEndsInSpace_Listed;
+    [Test]
+    procedure Over260_ListedButNotEntered;
+    [Test]
+    procedure Junction_ListedAndFollowed;
+    [Test]
+    procedure Junction_TargetGone_Listed;
+  end;
+  {$ENDIF}
 
 implementation
 
@@ -2254,10 +2350,558 @@ begin
 end;
 
 
+
+
+{ LISTFILESOF - THE CONTRACT }
+
+procedure TTestListFilesOf.Setup;
+begin
+  FDir:= TPath.Combine(TPath.GetTempPath, 'ListFilesOfTest_' + TGUID.NewGuid.ToString);
+  TDirectory.CreateDirectory(FDir);
+end;
+
+
+{ No junction may be left here: each junction test removes its own link }
+procedure TTestListFilesOf.TearDown;
+begin
+  if TDirectory.Exists(FDir)
+  then TDirectory.Delete(FDir, TRUE);
+end;
+
+
+{ Makes the file and its folder }
+procedure TTestListFilesOf.addFile(CONST RelName: string);
+VAR FileName: string;
+begin
+  FileName:= FDir+ '\'+ RelName;
+  TDirectory.CreateDirectory(ExtractFileDir(FileName));
+  TFile.WriteAllText(FileName, 'x');
+end;
+
+
+{ Compares names, count and order }
+procedure TTestListFilesOf.checkList(CONST Expected: array of string; CONST Folder, FileType: string; CONST ReturnFullPath, DigSubdirectories: Boolean; CONST Msg: string; ExcludeFolders: TStrings= NIL);
+VAR Files: TStringList;
+begin
+  Files:= ListFilesOf(Folder, FileType, ReturnFullPath, DigSubdirectories, ExcludeFolders);
+  try
+    Assert.AreEqual(string.Join('|', Expected), string.Join('|', Files.ToStringArray), Msg);
+  finally
+    FreeAndNil(Files);
+  end;
+end;
+
+
+{ The junction Link -> Target. "mklink /J" needs no administrator rights }
+function makeJunction(CONST Link, Target: string): Boolean;
+VAR
+  StartInfo: TStartupInfo;
+  ProcInfo: TProcessInformation;
+  CmdLine: string;
+  ProcExit: DWORD;
+begin
+  CmdLine:= 'cmd.exe /c mklink /J "'+ Link+ '" "'+ Target+ '"';
+  UniqueString(CmdLine);   { CreateProcessW may write into the command-line buffer }
+  FillChar(StartInfo, SizeOf(StartInfo), 0);
+  StartInfo.cb:= SizeOf(StartInfo);
+  if NOT CreateProcess(NIL, PChar(CmdLine), NIL, NIL, FALSE, CREATE_NO_WINDOW, NIL, NIL, StartInfo, ProcInfo)
+  then EXIT(FALSE);
+  try
+    WaitForSingleObject(ProcInfo.hProcess, 10000);
+    Result:= GetExitCodeProcess(ProcInfo.hProcess, ProcExit) AND (ProcExit = 0);
+  finally
+    CloseHandle(ProcInfo.hThread);
+    CloseHandle(ProcInfo.hProcess);
+  end;
+end;
+
+
+{ The files of a folder come before its subfolders, also when their names sort after them.
+  A subfolder is followed by its own subfolders before the next one }
+procedure TTestListFilesOf.Order_FilesOfAFolderThenItsSubfolders;
+begin
+  addFile('zz.txt');
+  addFile('A\zz.txt');
+  addFile('A\Sub\Deep\d.txt');
+  addFile('A\Sub\s.txt');
+  addFile('A-B\x.txt');
+  addFile('B\b.txt');
+  addFile('aa.txt');
+  checkList([FDir+ '\aa.txt', FDir+ '\zz.txt', FDir+ '\A\zz.txt', FDir+ '\A\Sub\s.txt', FDir+ '\A\Sub\Deep\d.txt', FDir+ '\A-B\x.txt', FDir+ '\B\b.txt'],
+            FDir, '*.*', TRUE, TRUE, 'Order');
+end;
+
+
+procedure TTestListFilesOf.TopLevelOnly;
+begin
+  addFile('root.txt');
+  addFile('A\a.txt');
+  checkList([FDir+ '\root.txt'], FDir, '*.*', TRUE,  FALSE, 'Full path');
+  checkList(['root.txt'],        FDir, '*.*', FALSE, FALSE, 'Name only');
+end;
+
+
+procedure TTestListFilesOf.FullPath_KeepsTheSpellingOfTheCaller;
+VAR Slashes, Dots: string;
+begin
+  addFile('root.txt');
+  addFile('A\a.txt');
+  checkList([FDir+ '\root.txt', FDir+ '\A\a.txt'], FDir,      '*.*', TRUE, TRUE, 'No delimiter at the end');
+  checkList([FDir+ '\root.txt', FDir+ '\A\a.txt'], FDir+ '\', '*.*', TRUE, TRUE, 'Delimiter at the end');
+  checkList([UpperCase(FDir)+ '\root.txt', UpperCase(FDir)+ '\A\a.txt'], UpperCase(FDir), '*.*', TRUE, TRUE, 'Upper case');
+
+  Slashes:= StringReplace(FDir, '\', '/', [rfReplaceAll]);
+  checkList([Slashes+ '\root.txt', Slashes+ '\A\a.txt'], Slashes, '*.*', TRUE, TRUE, 'Slashes');
+
+  Dots:= FDir+ '\A\..';
+  checkList([Dots+ '\root.txt', Dots+ '\A\a.txt'], Dots, '*.*', TRUE, TRUE, 'A path with ".."');
+
+  checkList(['\\?\'+ FDir+ '\root.txt', '\\?\'+ FDir+ '\A\a.txt'], '\\?\'+ FDir, '*.*', TRUE, TRUE, 'The \\?\ prefix stays when the caller gave it');
+end;
+
+
+procedure TTestListFilesOf.FullPath_RelativeFolder;
+VAR OldDir: string;
+begin
+  addFile('Rel\root.txt');
+  addFile('Rel\A\a.txt');
+  OldDir:= GetCurrentDir;
+  Assert.IsTrue(SetCurrentDir(FDir), 'Precondition: cannot enter '+ FDir);
+  try
+    checkList(['Rel\root.txt', 'Rel\A\a.txt'], 'Rel', '*.*', TRUE, TRUE, 'A relative folder gives relative names');
+  finally
+    SetCurrentDir(OldDir);   { TearDown cannot delete the current directory }
+  end;
+end;
+
+
+procedure TTestListFilesOf.NamesOnly_KeepsDuplicates;
+begin
+  addFile('same.txt');
+  addFile('A\same.txt');
+  addFile('A\Sub\same.txt');
+  checkList(['same.txt', 'same.txt', 'same.txt'], FDir, '*.txt', FALSE, TRUE, 'One entry per file');
+end;
+
+
+procedure TTestListFilesOf.Mask_AllFiles_IncludesNamesWithoutExtension;
+begin
+  addFile('README');
+  addFile('a.txt');
+  checkList(['a.txt', 'README'], FDir, '*.*',       FALSE, FALSE, '*.*');
+  checkList(['a.txt', 'README'], FDir, '*',         FALSE, FALSE, '*');
+  checkList(['a.txt', 'README'], FDir, '*.bin;*.*', FALSE, FALSE, '*.* as the second type');
+  checkList(['a.txt'],           FDir, 'a*.*',      FALSE, FALSE, 'Only the exact *.* means all files');
+end;
+
+
+procedure TTestListFilesOf.Mask_SeveralTypes_CaseIgnored_FileListedOnce;
+begin
+  addFile('a.TXT');
+  addFile('b.log');
+  addFile('c.bin');
+  addFile('d.txt.bak');
+  checkList(['a.TXT', 'b.log'], FDir, '*.txt;*.LOG',     FALSE, FALSE, 'Two types');
+  checkList(['a.TXT', 'b.log'], FDir, '*.log;*.txt',     FALSE, FALSE, 'The order of the types does not matter');
+  checkList(['a.TXT'],          FDir, 'a.*;*.txt;?.txt', FALSE, FALSE, 'A file that fits several types');
+  checkList(['b.log', 'c.bin'], FDir, '[b-c].*',         FALSE, FALSE, 'A set of characters');
+  checkList([],                 FDir, '*.zip',           FALSE, FALSE, 'No match');
+end;
+
+
+procedure TTestListFilesOf.Mask_EmptyPartsAndSpaces;
+begin
+  addFile('a.txt');
+  addFile('b.log');
+  checkList([],        FDir, '',              FALSE, FALSE, 'An empty type fits no file');
+  checkList([],        FDir, ';',             FALSE, FALSE, 'Only empty types');
+  checkList(['a.txt'], FDir, ';*.txt;;',      FALSE, FALSE, 'Empty types beside a real one');
+  checkList(['a.txt'], FDir, '*.txt; *.log',  FALSE, FALSE, 'A space belongs to the type');
+end;
+
+
+procedure TTestListFilesOf.Mask_MatchesTheNameNotTheFolder;
+begin
+  addFile('Folder.txt\a.bin');
+  addFile('Folder.bin\a.txt');
+  checkList([FDir+ '\Folder.bin\a.txt'], FDir, '*.txt', TRUE, TRUE, 'A folder is never listed and never tested against the type');
+end;
+
+
+procedure TTestListFilesOf.Mask_Invalid_RaisesOnlyWhenAFileIsTested;
+begin
+  checkList([], FDir, '[', FALSE, FALSE, 'An empty folder tests no file');
+  addFile('a.txt');
+  checkList(['a.txt'], FDir, '*.txt;[', FALSE, FALSE, 'The first type fits, so the second is not looked at');
+  Assert.WillRaise(
+    procedure
+    VAR Files: TStringList;
+    begin
+      Files:= ListFilesOf(FDir, '[', FALSE, FALSE);
+      FreeAndNil(Files);
+    end,
+    EMaskException, 'A type that System.Masks cannot read');
+end;
+
+
+procedure TTestListFilesOf.HiddenAndSystem_Listed;
+begin
+  addFile('hidden.txt');
+  addFile('system.txt');
+  addFile('Secret\inside.txt');
+  Assert.IsTrue(SetFileAttributes(PChar(FDir+ '\hidden.txt'), FILE_ATTRIBUTE_HIDDEN), 'Precondition: hidden file');
+  Assert.IsTrue(SetFileAttributes(PChar(FDir+ '\system.txt'), FILE_ATTRIBUTE_HIDDEN OR FILE_ATTRIBUTE_SYSTEM), 'Precondition: system file');
+  Assert.IsTrue(SetFileAttributes(PChar(FDir+ '\Secret'), FILE_ATTRIBUTE_HIDDEN OR FILE_ATTRIBUTE_SYSTEM), 'Precondition: hidden folder');
+  checkList(['hidden.txt', 'system.txt', 'inside.txt'], FDir, '*.txt', FALSE, TRUE, 'Hidden and system');
+end;
+
+
+procedure TTestListFilesOf.Exclude_OnlyWholeFolderNames;
+VAR Excluded: TStringList;
+begin
+  addFile('root.txt');
+  addFile('Skip\s.txt');
+  addFile('Skip\Below\b.txt');
+  addFile('Skipper\k.txt');
+  addFile('Two\Skip\t.txt');
+  Excluded:= TStringList.Create;
+  try
+    checkList(['root.txt', 's.txt', 'b.txt', 'k.txt', 't.txt'], FDir, '*.*', FALSE, TRUE, 'An empty list excludes nothing', Excluded);
+    Excluded.Add('');
+    checkList(['root.txt', 's.txt', 'b.txt', 'k.txt', 't.txt'], FDir, '*.*', FALSE, TRUE, 'An empty line excludes nothing', Excluded);
+    Excluded.Add(FDir+ '\Skip');
+    checkList(['root.txt', 'k.txt', 't.txt'], FDir, '*.*', FALSE, TRUE, 'No delimiter at the end', Excluded);
+    Excluded[1]:= UpperCase(FDir)+ '\SKIP\';
+    checkList(['root.txt', 'k.txt', 't.txt'], FDir, '*.*', FALSE, TRUE, 'Upper case, delimiter at the end', Excluded);
+    Excluded.Add(FDir+ '\Two\Skip');
+    checkList(['root.txt', 'k.txt'], FDir, '*.*', FALSE, TRUE, 'Two folders', Excluded);
+    Excluded.Clear;
+    Excluded.Add('Skip');
+    checkList(['root.txt', 's.txt', 'b.txt', 'k.txt', 't.txt'], FDir, '*.*', FALSE, TRUE, 'A name without its path excludes nothing', Excluded);
+  finally
+    FreeAndNil(Excluded);
+  end;
+end;
+
+
+{ The list is compared only with the subfolders, never with aFolder itself }
+procedure TTestListFilesOf.Exclude_TheRoot_ListsOnlyItsOwnFiles;
+VAR Excluded: TStringList;
+begin
+  addFile('root.txt');
+  addFile('A\a.txt');
+  Excluded:= TStringList.Create;
+  try
+    Excluded.Add(FDir);
+    checkList(['root.txt'], FDir, '*.*', FALSE, TRUE, 'The root is excluded', Excluded);
+  finally
+    FreeAndNil(Excluded);
+  end;
+end;
+
+
+procedure TTestListFilesOf.EmptyFolder_EmptyList;
+begin
+  TDirectory.CreateDirectory(FDir+ '\Empty');
+  checkList([], FDir, '*.*', TRUE, TRUE, 'No file anywhere');
+end;
+
+
+procedure TTestListFilesOf.MissingFolder_Raises;
+VAR
+  Folder, Msg: string;
+  Files: TStringList;
+begin
+  addFile('file.txt');
+  for Folder in TArray<string>.Create('', FDir+ '\missing', FDir+ '\file.txt') do
+    begin
+      Msg:= '';
+      Files:= NIL;
+      try
+        try
+          Files:= ListFilesOf(Folder, '*.*', TRUE, TRUE);
+        finally
+          FreeAndNil(Files);
+        end;
+      except
+        on E: Exception do Msg:= E.ClassName+ ': '+ E.Message;
+      end;
+      Assert.AreEqual('Exception: Folder does not exist! '+ #13#10+ Folder, Msg, 'Folder: "'+ Folder+ '"');
+    end;
+end;
+
+
+procedure TTestListFilesOf.Junction_IsFollowed;
+VAR Link: string;
+begin
+  addFile('Target\t.txt');
+  addFile('Target\Sub\s.txt');
+  Link:= FDir+ '\Link';
+  Assert.IsTrue(makeJunction(Link, FDir+ '\Target'), 'Precondition: mklink /J must create the junction');
+  try
+    checkList([FDir+ '\Link\t.txt', FDir+ '\Link\Sub\s.txt', FDir+ '\Target\t.txt', FDir+ '\Target\Sub\s.txt'],
+              FDir, '*.*', TRUE, TRUE, 'The files are listed through the link and through the folder');
+  finally
+    System.SysUtils.RemoveDir(Link);   { Removes the link, not its target }
+  end;
+  Assert.IsTrue(FileExists(FDir+ '\Target\t.txt'), 'The target must survive');
+end;
+
+
+procedure TTestListFilesOf.Junction_TargetGone_Skipped;
+VAR Link: string;
+begin
+  addFile('root.txt');
+  TDirectory.CreateDirectory(FDir+ '\Target');
+  Link:= FDir+ '\Link';
+  Assert.IsTrue(makeJunction(Link, FDir+ '\Target'), 'Precondition: mklink /J must create the junction');
+  try
+    Assert.IsTrue(System.SysUtils.RemoveDir(FDir+ '\Target'), 'Precondition: remove the target');
+    checkList(['root.txt'], FDir, '*.*', FALSE, TRUE, 'A link to nowhere is skipped in silence');
+  finally
+    System.SysUtils.RemoveDir(Link);
+  end;
+end;
+
+
+{ System.SysUtils.DirectoryExists answers FALSE for a junction while another program has the target open for writing.
+  CopyFolder counts such a link as one failure, because ListFilesOf leaves out the files that lie directly in it }
+procedure TTestListFilesOf.Junction_TargetHeldOpen_OwnFilesSkipped;
+VAR
+  Link: string;
+  Handle: THandle;
+begin
+  addFile('Target\t.txt');
+  addFile('Target\Sub\s.txt');
+  Link:= FDir+ '\Link';
+  Assert.IsTrue(makeJunction(Link, FDir+ '\Target'), 'Precondition: mklink /J must create the junction');
+  try
+    Handle:= CreateFile(PChar(FDir+ '\Target'), GENERIC_WRITE, FILE_SHARE_READ OR FILE_SHARE_WRITE OR FILE_SHARE_DELETE, NIL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+    Assert.AreNotEqual(INVALID_HANDLE_VALUE, Handle, 'Precondition: open the target for writing');
+    try
+      Assert.IsFalse(System.SysUtils.DirectoryExists(Link), 'Precondition: the link must look missing');
+      checkList([FDir+ '\Link\Sub\s.txt', FDir+ '\Target\t.txt', FDir+ '\Target\Sub\s.txt'],
+                FDir, '*.*', TRUE, TRUE, 'Link\t.txt is left out, the subfolder of the link is not');
+    finally
+      CloseHandle(Handle);
+    end;
+  finally
+    System.SysUtils.RemoveDir(Link);
+  end;
+end;
+
+
+
+{ LISTDIRECTORIESOF - THE CONTRACT }
+
+procedure TTestListDirectoriesOf.Setup;
+begin
+  FDir:= TPath.Combine(TPath.GetTempPath, 'ListDirsOfTest_' + TGUID.NewGuid.ToString);
+  TDirectory.CreateDirectory(FDir);
+end;
+
+
+{ No junction may be left here: each junction test removes its own link }
+procedure TTestListDirectoriesOf.TearDown;
+begin
+  if TDirectory.Exists(FDir)
+  then TDirectory.Delete(FDir, TRUE);
+end;
+
+
+procedure TTestListDirectoriesOf.addFolder(CONST RelName: string);
+begin
+  TDirectory.CreateDirectory(FDir+ '\'+ RelName);
+end;
+
+
+{ Compares names, count and order }
+procedure TTestListDirectoriesOf.checkList(CONST Expected: array of string; CONST Folder: string; CONST ReturnFullPath, DigSubdirectories: Boolean; CONST Msg: string);
+VAR Dirs: TStringList;
+begin
+  Dirs:= ListDirectoriesOf(Folder, ReturnFullPath, DigSubdirectories);
+  try
+    Assert.AreEqual(string.Join('|', Expected), string.Join('|', Dirs.ToStringArray), Msg);
+  finally
+    FreeAndNil(Dirs);
+  end;
+end;
+
+
+procedure TTestListDirectoriesOf.Order_FolderThenItsSubfolders;
+begin
+  addFolder('B');
+  addFolder('A\Sub\Deep');
+  addFolder('A\Zub');
+  addFolder('A-B');
+  checkList([FDir+ '\A\', FDir+ '\A\Sub\', FDir+ '\A\Sub\Deep\', FDir+ '\A\Zub\', FDir+ '\A-B\', FDir+ '\B\'], FDir, TRUE, TRUE, 'Order, and a delimiter at the end of each path');
+end;
+
+
+procedure TTestListDirectoriesOf.TopLevelOnly;
+begin
+  addFolder('A\Sub');
+  addFolder('B');
+  checkList([FDir+ '\A\', FDir+ '\B\'], FDir, TRUE,  FALSE, 'Full path');
+  checkList(['A', 'B'],                 FDir, FALSE, FALSE, 'Name only, no delimiter');
+end;
+
+
+procedure TTestListDirectoriesOf.NamesOnly_KeepsDuplicatesAndDots;
+begin
+  addFolder('Same\Same');
+  addFolder('v1.2.3');
+  addFolder('.git');
+  checkList(['.git', 'Same', 'Same', 'v1.2.3'], FDir,      FALSE, TRUE, 'No delimiter at the end of the root');
+  checkList(['.git', 'Same', 'Same', 'v1.2.3'], FDir+ '\', FALSE, TRUE, 'Delimiter at the end of the root');
+end;
+
+
+procedure TTestListDirectoriesOf.FullPath_KeepsTheSpellingOfTheCaller;
+VAR Slashes, Dots: string;
+begin
+  addFolder('A\Sub');
+  checkList([FDir+ '\A\', FDir+ '\A\Sub\'], FDir+ '\', TRUE, TRUE, 'Delimiter at the end');
+  checkList([UpperCase(FDir)+ '\A\', UpperCase(FDir)+ '\A\Sub\'], UpperCase(FDir), TRUE, TRUE, 'Upper case');
+
+  Slashes:= StringReplace(FDir, '\', '/', [rfReplaceAll]);
+  checkList([Slashes+ '\A\', Slashes+ '\A\Sub\'], Slashes,      TRUE, TRUE, 'Slashes');
+  checkList([Slashes+ '/A\', Slashes+ '/A\Sub\'], Slashes+ '/', TRUE, TRUE, 'Slash at the end');
+
+  Dots:= FDir+ '\A\..';
+  checkList([Dots+ '\A\', Dots+ '\A\Sub\'], Dots, TRUE, TRUE, 'A path with ".."');
+
+  checkList(['\\?\'+ FDir+ '\A\', '\\?\'+ FDir+ '\A\Sub\'], '\\?\'+ FDir, TRUE, TRUE, 'The \\?\ prefix stays when the caller gave it');
+end;
+
+
+procedure TTestListDirectoriesOf.FullPath_RelativeFolder;
+VAR OldDir: string;
+begin
+  addFolder('Rel\A\Sub');
+  OldDir:= GetCurrentDir;
+  Assert.IsTrue(SetCurrentDir(FDir), 'Precondition: cannot enter '+ FDir);
+  try
+    checkList(['Rel\A\', 'Rel\A\Sub\'], 'Rel', TRUE,  TRUE, 'A relative folder gives relative paths');
+    checkList(['A', 'Sub'],             'Rel', FALSE, TRUE, 'Names');
+  finally
+    SetCurrentDir(OldDir);   { TearDown cannot delete the current directory }
+  end;
+end;
+
+
+procedure TTestListDirectoriesOf.FilesAreNotListed_EmptyList;
+begin
+  TFile.WriteAllText(FDir+ '\file.txt', 'x');
+  TFile.WriteAllText(FDir+ '\file', 'x');
+  checkList([], FDir, TRUE, TRUE, 'Only files');
+end;
+
+
+procedure TTestListDirectoriesOf.HiddenAndSystem_Listed;
+begin
+  addFolder('Secret\Sub');
+  Assert.IsTrue(SetFileAttributes(PChar(FDir+ '\Secret'), FILE_ATTRIBUTE_HIDDEN OR FILE_ATTRIBUTE_SYSTEM), 'Precondition: hidden folder');
+  checkList(['Secret', 'Sub'], FDir, FALSE, TRUE, 'Hidden and system');
+end;
+
+
+procedure TTestListDirectoriesOf.MissingFolder_Raises;
+VAR
+  Folder, Msg: string;
+  Dirs: TStringList;
+begin
+  TFile.WriteAllText(FDir+ '\file.txt', 'x');
+  for Folder in TArray<string>.Create('', FDir+ '\missing', FDir+ '\file.txt') do
+    begin
+      Msg:= '';
+      Dirs:= NIL;
+      try
+        try
+          Dirs:= ListDirectoriesOf(Folder, TRUE, TRUE);
+        finally
+          FreeAndNil(Dirs);
+        end;
+      except
+        on E: Exception do Msg:= E.ClassName+ ': '+ E.Message;
+      end;
+      Assert.AreEqual('Exception: Folder does not exist! '+ #13#10+ Folder, Msg, 'Folder: "'+ Folder+ '"');
+    end;
+end;
+
+
+{ Such a folder can be made only through the \\?\ form. Linux and a NAS make them too }
+procedure TTestListDirectoriesOf.NameEndsInSpace_Listed;
+VAR SpaceDir: string;
+begin
+  SpaceDir:= FDir+ '\Space ';
+  try
+    Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ SpaceDir), 'Precondition: cannot create the test folder');
+    Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ SpaceDir+ '\Sub'), 'Precondition: cannot create its subfolder');
+    checkList([SpaceDir+ '\', SpaceDir+ '\Sub\'], FDir, TRUE, TRUE, 'The space at the end stays');
+  finally
+    deleteTreeExtended('\\?\'+ SpaceDir, FDir);
+  end;
+end;
+
+
+{ The folder of 300 characters is found in its parent, but it cannot be read in the plain form, so its own subfolder is missing }
+procedure TTestListDirectoriesOf.Over260_ListedButNotEntered;
+VAR Mid, Long: string;
+begin
+  Mid := FDir+ '\'+ StringOfChar('M', MidLen - Length(FDir) - 1);
+  Long:= Mid+ '\'+ StringOfChar('L', Over260Len - MidLen - 1);
+  try
+    Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Mid),  'Precondition: '+ Mid);
+    Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Long), 'Precondition: '+ Long);
+    Assert.IsTrue(System.SysUtils.CreateDir('\\?\'+ Long+ '\Deep'), 'Precondition: Deep');
+    checkList([Mid+ '\', Long+ '\'], FDir, TRUE, TRUE, 'Plain root');
+    checkList(['\\?\'+ Mid+ '\', '\\?\'+ Long+ '\', '\\?\'+ Long+ '\Deep\'], '\\?\'+ FDir, TRUE, TRUE, 'With the prefix nothing is missing');
+  finally
+    deleteTreeExtended('\\?\'+ Mid, FDir);
+  end;
+end;
+
+
+procedure TTestListDirectoriesOf.Junction_ListedAndFollowed;
+VAR Link: string;
+begin
+  addFolder('Target\Sub');
+  Link:= FDir+ '\Link';
+  Assert.IsTrue(makeJunction(Link, FDir+ '\Target'), 'Precondition: mklink /J must create the junction');
+  try
+    checkList(['Link', 'Sub', 'Target', 'Sub'], FDir, FALSE, TRUE, 'The subfolders are listed through the link and through the folder');
+  finally
+    System.SysUtils.RemoveDir(Link);   { Removes the link, not its target }
+  end;
+  Assert.IsTrue(TDirectory.Exists(FDir+ '\Target\Sub'), 'The target must survive');
+end;
+
+
+{ Unlike ListFilesOf, which skips such a link: a file cannot come from it, but the link itself is there }
+procedure TTestListDirectoriesOf.Junction_TargetGone_Listed;
+VAR Link: string;
+begin
+  addFolder('Target');
+  Link:= FDir+ '\Link';
+  Assert.IsTrue(makeJunction(Link, FDir+ '\Target'), 'Precondition: mklink /J must create the junction');
+  try
+    Assert.IsTrue(System.SysUtils.RemoveDir(FDir+ '\Target'), 'Precondition: remove the target');
+    checkList(['Link'], FDir, FALSE, TRUE, 'A link to nowhere');
+  finally
+    System.SysUtils.RemoveDir(Link);
+  end;
+end;
+
+
 {$ENDIF}
 
 
 initialization
   TDUnitX.RegisterTestFixture(TTestLightCoreIO);
+  {$IFDEF MSWINDOWS}
+  TDUnitX.RegisterTestFixture(TTestListDirectoriesOf);
+  TDUnitX.RegisterTestFixture(TTestListFilesOf);
+  {$ENDIF}
 
 end.

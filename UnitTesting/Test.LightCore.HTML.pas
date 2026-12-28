@@ -132,6 +132,13 @@ type
     [Test]
     procedure TestHtmlEscape_UnescapeRoundTrip;
 
+    [Test]
+    procedure TestHtmlDecode_WholeEntities;
+    [Test]
+    procedure TestHtmlDecode_CutNumberAtTheEnd_StaysText;
+    [Test]
+    procedure TestHtmlDecode_SemicolonFarBehind_StaysText;
+
     { URL Manipulation Tests }
     [Test]
     procedure TestMakeLinkRelativeToRoot;
@@ -195,6 +202,10 @@ type
     procedure MakeLinkRelativeToRoot_RootPage;                 { X1n }
     [Test]
     procedure MakeLinksRelativeToRoot_UpperCaseTags;           { X1l }
+    [Test]
+    procedure MakeLinksRelativeToRoot_SeveralTags;
+    [Test]
+    procedure MakeLinksRelativeToRoot_EmptyTag;
     [Test]
     procedure LineIsMeta_MetaWordAbsent;                       { X1e }
     [Test]
@@ -696,6 +707,36 @@ begin
 end;
 
 
+procedure TTestLightCoreHTML.TestHtmlDecode_WholeEntities;
+begin
+  Assert.AreEqual('',                HtmlDecode(''));
+  Assert.AreEqual('plain; text',     HtmlDecode('plain; text'));
+  Assert.AreEqual('<a> & "b" ''c''', HtmlDecode('&lt;a&gt; &amp; &quot;b&quot; &apos;c&#39;'));
+  Assert.AreEqual('it''s',           HtmlDecode('it&#x27;s'), 'A hexadecimal number');
+  Assert.AreEqual(#$D83D#$DE00,      HtmlDecode('&#128512;'), 'A number above $FFFF gives two characters');
+  Assert.AreEqual('&#39;',           HtmlDecode('&amp;#39;'), 'Decoded once, not twice');
+  Assert.AreEqual('a&nbsp;b',        HtmlDecode('a&nbsp;b'),  'An entity that it does not know stays');
+end;
+
+
+{ A text cut in the middle of an entity. TNetEncoding.HTML.Decode alone reads and writes behind the end of the string here }
+procedure TTestLightCoreHTML.TestHtmlDecode_CutNumberAtTheEnd_StaysText;
+begin
+  Assert.AreEqual('it&#39',    HtmlDecode('it&#39'));
+  Assert.AreEqual('&#',        HtmlDecode('&#'));
+  Assert.AreEqual('a''b &#82', HtmlDecode('a&#39;b &#82'), 'A whole entity before the cut one is still decoded');
+  Assert.AreEqual('&#1 &#2',   HtmlDecode('&#1 &#2'));
+  Assert.AreEqual('it&am',     HtmlDecode('it&am'), 'A cut name');
+end;
+
+
+procedure TTestLightCoreHTML.TestHtmlDecode_SemicolonFarBehind_StaysText;
+begin
+  Assert.AreEqual('it&#39 is; it', HtmlDecode('it&#39 is; it'));
+  Assert.AreEqual('it&#39 & more', HtmlDecode('it&#39 &amp; more'));
+end;
+
+
 
 
 { TTestHtmlRegression }
@@ -771,6 +812,20 @@ begin
   { Depth of /a/b/p.html is 2, so /x becomes ../../x }
   Assert.AreEqual('<A HREF="../../x">t</A>',     MakeLinksRelativeToRoot('<A HREF="/x">t</A>', '/a/b/p.html'));
   Assert.AreEqual('<IMG SRC="../../i.png">',     MakeLinksRelativeToRoot('<IMG SRC="/i.png">', '/a/b/p.html'));
+end;
+
+procedure TTestHtmlRegression.MakeLinksRelativeToRoot_SeveralTags;
+begin
+  Assert.AreEqual('<a href="../../x">1</a><img src="../../i.png"><a href="../../y">2</a><img src="../../j.png"><p>end</p>',
+                  MakeLinksRelativeToRoot('<a href="/x">1</a><img src="/i.png"><a href="/y">2</a><img src="/j.png"><p>end</p>', '/a/b/p.html'));
+end;
+
+procedure TTestHtmlRegression.MakeLinksRelativeToRoot_EmptyTag;
+CONST
+  Body = '<a >see href="/x"></a><p>end</p>';
+begin
+  { The tag ends at its first '>'. The text behind it is no attribute }
+  Assert.AreEqual(Body, MakeLinksRelativeToRoot(Body, '/a/b/p.html'));
 end;
 
 procedure TTestHtmlRegression.LineIsMeta_MetaWordAbsent;

@@ -37,6 +37,10 @@ type
     [Test]
     procedure TestCreate_DefaultProperties;
 
+    { The text that CopyVisible sends to the clipboard. CopyVisible itself is never called: the clipboard belongs to the user }
+    [Test]
+    procedure TestFilteredText_AllLinesThatPassTheFilter;
+
     { AssignExternalRamLog Tests }
     [Test]
     procedure TestAssignExternalRamLog_NilParameter_ShouldRaise;
@@ -811,6 +815,37 @@ begin
 
   FTestForm.Font.Size:= 9;
   Assert.AreEqual(RowHeight, Grid.DefaultRowHeight, 'With the small font the row is as high as before');
+end;
+
+
+type
+  TLogViewerAccess = class(TLogViewer);   { Makes the protected FilteredText readable }
+
+
+procedure TTestLogViewer.TestFilteredText_AllLinesThatPassTheFilter;
+VAR
+  Viewer: TLogViewer;
+  Expected: string;
+  i: Integer;
+begin
+  Viewer:= NewViewer(FTestForm);
+  Assert.AreEqual('', TLogViewerAccess(Viewer).FilteredText, 'Empty log');
+
+  Expected:= '';
+  for i:= 1 to 3*PageRows do             { More than one page: lines out of view count too }
+    begin
+      Viewer.RamLog.AddInfo('Info ' + IntToStr(i));
+      Viewer.RamLog.AddWarn('Warning ' + IntToStr(i), FALSE, laNever);
+      Expected:= Expected + 'Warning ' + IntToStr(i) + #13#10;
+    end;
+  Viewer.RamLog.AddError('Last error', FALSE, laNever);
+  Expected:= Expected + 'Last error' + #13#10;
+
+  Viewer.Verbosity:= lvWarnings;
+  Assert.AreEqual(Expected, TLogViewerAccess(Viewer).FilteredText);
+
+  Viewer.Verbosity:= lvVerbose;
+  Assert.StartsWith('Info 1'#13#10'Warning 1'#13#10, TLogViewerAccess(Viewer).FilteredText, 'Without a filter the info lines are there too');
 end;
 
 

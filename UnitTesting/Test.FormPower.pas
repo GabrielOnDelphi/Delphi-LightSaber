@@ -1,7 +1,7 @@
 unit Test.FormPower;
 
 {=============================================================================================================
-   Unit tests for TPowerSettings (LightVcl.Common.CpuMonitor).
+   Unit tests for TPowerSettings (LightVcl.Common.Hw.CpuMonitor).
    Tests CpuIsBusy logic, default values, and Reset behavior.
 
    Includes TestInsight support: define TESTINSIGHT in project options.
@@ -12,7 +12,7 @@ interface
 uses
   DUnitX.TestFramework,
   System.SysUtils,
-  LightVcl.Common.CpuMonitor,
+  LightVcl.Common.Hw.CpuMonitor,
   FormPower;
 
 type

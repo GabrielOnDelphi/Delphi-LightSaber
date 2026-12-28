@@ -1,13 +1,13 @@
-unit Test.LightVcl.Common.CpuMonitor;
+unit Test.LightVcl.Common.Hw.CpuMonitor;
 
 {=============================================================================================================
-   Unit tests for LightVcl.Common.CpuMonitor.pas
+   Unit tests for LightVcl.Common.Hw.CpuMonitor.pas
    Tests the INI persistence of TPowerSettings (LoadFromIni / SaveToIni).
    Each test uses its own INI file in a run folder of its own (Test.RunFolder), deleted in TearDown.
 
    TTestCpuMonitor checks that TCpuMonitor.Usage (the load of the whole system, 0..100) does not miss work done in
    short bursts with sleeps between them, the pattern that GetProcessTimes gets wrong on Windows 11 (header of
-   LightCore.CpuUsageProcess.pas). The test makes such a load itself and knows its true size from the CPU cycles of
+   LightCore.Hw.CpuUsageProcess.pas). The test makes such a load itself and knows its true size from the CPU cycles of
    its own process. Other programs may run during the test: the expected value holds their load too.
    It also checks a counter that runs backwards and a failed query of the idle cycles (Usage returns -1).
 =============================================================================================================}
@@ -17,7 +17,7 @@ interface
 uses
   DUnitX.TestFramework,
   System.SysUtils, System.Classes, System.IniFiles,
-  LightCore.INIFile, LightVcl.Common.CpuMonitor;
+  LightCore.INIFile, LightVcl.Common.Hw.CpuMonitor;
 
 type
   [TestFixture]
@@ -61,7 +61,7 @@ implementation
 
 USES
   Winapi.Windows, System.Math, System.Diagnostics,
-  LightCore.CpuUsageProcess,
+  LightCore.Hw.CpuUsageProcess,
   Test.RunFolder;
 
 CONST

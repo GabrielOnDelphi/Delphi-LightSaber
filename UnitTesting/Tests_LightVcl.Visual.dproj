@@ -208,6 +208,8 @@
         <DCCReference Include="..\LightCore.NoticeQueue.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.StatusBarSlide.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.StatusBarSlide.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Visual.MsgDispatcher.pas"/>
+        <DCCReference Include="Test.LightVcl.Visual.MsgDispatcher.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.PathEdit.pas"/>
         <DCCReference Include="Test.LightVcl.Visual.PathEdit.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Visual.RichEdit.pas"/>

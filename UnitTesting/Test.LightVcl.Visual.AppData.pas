@@ -17,6 +17,7 @@ uses
   System.IOUtils,
   System.Classes,
   Winapi.Windows,
+  Winapi.Messages,
   Vcl.Forms,
   Vcl.Controls,
   LightCore.AppData,
@@ -28,6 +29,9 @@ type
   protected
     procedure CreateParams(VAR Params: TCreateParams); override;
   end;
+
+  { Gives the fixture access to the protected TAppData.mainWindowHook }
+  TAppDataHookAccess = class(TAppData);
 
   [TestFixture]
   TTestAppDataVcl = class
@@ -102,6 +106,9 @@ type
     { App Control Tests }
     [Test]
     procedure TestMinimize;
+
+    [Test]
+    procedure TestRestoreMessage_LeavesAFormThatIsHiddenOnPurpose;
 
     [Test]
     [Ignore('Shows a window on screen - not run')]
@@ -486,6 +493,22 @@ begin
   AppData.Minimize;
   Assert.IsTrue(AppData.StartMinim, 'StartMinim should be TRUE after Minimize');
 end;
+
+{ Only a form that TAppData.Run kept hidden may be shown by the hook. This runner never calls Run, so its hidden main form must stay hidden.
+  The other half needs Application.Run, so no unit test can reach it: it was tested with a program started with StartMinim=1. }
+procedure TTestAppDataVcl.TestRestoreMessage_LeavesAFormThatIsHiddenOnPurpose;
+var
+  Msg: TMessage;
+begin
+  Assert.IsNotNull(Application.MainForm, 'The test runner must create a main form');
+  Assert.IsFalse(Application.MainForm.Visible, 'Precondition: the main form of the runner is hidden');
+  Msg:= Default(TMessage);
+  Msg.Msg:= WM_SYSCOMMAND;
+  Msg.WParam:= SC_RESTORE;
+  Assert.IsFalse(TAppDataHookAccess(AppData).mainWindowHook(Msg), 'The application window must still handle the message');
+  Assert.IsFalse(Application.MainForm.Visible, 'The hidden main form must stay hidden');
+end;
+
 
 procedure TTestAppDataVcl.TestRestore;
 begin

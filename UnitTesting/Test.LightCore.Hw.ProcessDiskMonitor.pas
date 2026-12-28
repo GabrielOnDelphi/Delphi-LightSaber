@@ -1,7 +1,7 @@
-unit Test.LightCore.ProcessDiskMonitor;
+unit Test.LightCore.Hw.ProcessDiskMonitor;
 
 {=============================================================================================================
-   Unit tests for LightCore.ProcessDiskMonitor.pas
+   Unit tests for LightCore.Hw.ProcessDiskMonitor.pas
 
    TTestDiskSums - made-up readings, made-up Windows buffers, and the process list of this PC. Writes only small files.
    TTestDiskLive - this test process writes 200 MB to a file and 200 MB to a pipe. Run it as rarely as possible: the file goes to a real disk.
@@ -10,7 +10,7 @@ unit Test.LightCore.ProcessDiskMonitor;
    The offsets of the made-up Windows buffer come from the table in
    C:\Projects\BioniX\ToDo\T442 - Top 5 disk writers\Plan and findings - disk writes on the wallpaper.md (taken from ntexapi.h of https://github.com/winsiderss/phnt).
 
-   The whole fixture is compiled only when MSWINDOWS is defined, because off Windows LightCore.ProcessDiskMonitor declares nothing.
+   The whole fixture is compiled only when MSWINDOWS is defined, because off Windows LightCore.Hw.ProcessDiskMonitor declares nothing.
 =============================================================================================================}
 
 interface
@@ -22,7 +22,7 @@ uses
   System.Classes,
   System.IOUtils,
   Winapi.Windows,
-  LightCore.ProcessDiskMonitor;
+  LightCore.Hw.ProcessDiskMonitor;
 
 type
   { One program in the made-up answer of Windows }

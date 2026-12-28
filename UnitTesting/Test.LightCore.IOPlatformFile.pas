@@ -115,6 +115,9 @@ type
     procedure TestAnyToWin_AllThreeKinds;
 
     [Test]
+    procedure TestAnyToWin_File;
+
+    [Test]
     procedure TestAnyToWin_AlreadyWindows_Unchanged;
 
     [Test]
@@ -906,6 +909,17 @@ end;
 
 
 { AnyToWin Tests }
+
+procedure TTestIOPlatformFile.TestAnyToWin_File;
+VAR InPath, OutPath: string;
+begin
+  InPath := TPath.Combine(FTestDir, 'any_input.txt');
+  OutPath:= TPath.Combine(FTestDir, 'any_output.txt');
+  TFile.WriteAllBytes(InPath, TBytes.Create($41, $0A, $42, $0D, $43, $0D, $0A, $44));
+  AnyToWin(InPath, OutPath, nil);
+  Assert.AreEqual('A'#13#10'B'#13#10'C'#13#10'D', TFile.ReadAllText(OutPath));
+end;
+
 
 procedure TTestIOPlatformFile.TestAnyToWin_AllThreeKinds;
 VAR

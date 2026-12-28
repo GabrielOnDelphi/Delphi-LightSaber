@@ -18,7 +18,7 @@ unit Test.LightCore.Win.Shell;
    There the routine may create keys, and a key created in the wrong place lands below that test key, where the test sees it and TearDown deletes it.
    The mapping is undone right after the call, and again in TearDown.
    Not tested, because each writes to a fixed real place that the caller cannot choose:
-     CreateShortcut (the desktop or the Start menu), AssociateSelf_ShellMenu (the menu of every file, '*\Shell'),
+     DeleteStartMenuShortcut (the Start menu), AssociateSelf_ShellMenu (the menu of every file, '*\Shell'),
      RestoreOriginalSCF_Association (the real '.scf' association), RemoveShowDesktopFile and RestoreShowDesktopFile (the real Quick Launch folder).
 =============================================================================================================}
 
@@ -105,6 +105,12 @@ type
     procedure Test_CreateShortcut_SendTo_EmptyName;
 
     [Test]
+    procedure Test_CreateShortcut_WritesTheTarget;
+
+    [Test]
+    procedure Test_CreateShortcut_FolderMissing_IsLogged;
+
+    [Test]
     procedure Test_DeleteDesktopShortcut_EmptyName;
 
     [Test]
@@ -159,7 +165,9 @@ implementation
 
 USES
   Winapi.Windows,
+  Winapi.ShlObj,
   System.Win.Registry,
+  LightCore.AppData, LightCore.LogTypes, LightCore.Win.IO,
   Test.RunFolder;
 
 CONST
@@ -501,6 +509,36 @@ begin
     EAssertionFailed,
     'Empty shortcut name should raise assertion'
   );
+end;
+
+
+{ The routines choose the folder of the shortcut (Desktop, SendTo). A name that starts with a relative path brings the file into the test folder }
+procedure TTestShell.Test_CreateShortcut_WritesTheTarget;
+VAR
+  Target, Found: string;
+begin
+  Target:= TPath.Combine(FTestDir, 'Target.txt');
+  TFile.WriteAllText(Target, 'x');
+
+  CreateShortcutEx(ExtractRelativePath(GetDesktopFolder, TPath.Combine(FTestDir, 'Ex')), Target, TRUE);
+  Found:= ExtractPathFromLnkFile(TPath.Combine(FTestDir, 'Ex.lnk'));        { Windows may return the folder as a short name (TESTLC~1) }
+  Assert.EndsWith('\Target.txt', Found);
+  Assert.IsTrue(FileExists(Found), Found);
+
+  CreateShortcut_SendTo(ExtractRelativePath(IncludeTrailingPathDelimiter(GetSpecialFolder(CSIDL_SENDTO)), TPath.Combine(FTestDir, 'To')));
+  Found:= ExtractPathFromLnkFile(TPath.Combine(FTestDir, 'To.lnk'));        { This program, also possible as a short name }
+  Assert.AreEqual('.exe', ExtractFileExt(Found), TRUE);
+  Assert.IsTrue(FileExists(Found), Found);
+end;
+
+
+procedure TTestShell.Test_CreateShortcut_FolderMissing_IsLogged;
+VAR
+  Before: Integer;
+begin
+  Before:= AppDataCore.RamLog.Count(TRUE, lvErrors);
+  CreateShortcutEx('lstest no such folder\x', ParamStr(0), TRUE);     { Writes nothing: the folder does not exist }
+  Assert.AreEqual(Before + 1, AppDataCore.RamLog.Count(TRUE, lvErrors));
 end;
 
 

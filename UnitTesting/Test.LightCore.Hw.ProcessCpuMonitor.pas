@@ -1,12 +1,12 @@
-unit Test.LightCore.ProcessCpuMonitor;
+unit Test.LightCore.Hw.ProcessCpuMonitor;
 
 {=============================================================================================================
-   Unit tests for LightCore.ProcessCpuMonitor.pas
+   Unit tests for LightCore.Hw.ProcessCpuMonitor.pas
    Tests TProcessListMonitor against the CPU time this test process really uses.
 
    Note:
      - Test_Sample_AllCoresBusy_ThisProcessTopsTheList keeps every logical processor busy for 600 ms, so the machine stutters briefly.
-     - The whole fixture is compiled only when MSWINDOWS is defined, because off Windows LightCore.ProcessCpuMonitor declares nothing.
+     - The whole fixture is compiled only when MSWINDOWS is defined, because off Windows LightCore.Hw.ProcessCpuMonitor declares nothing.
 =============================================================================================================}
 
 interface
@@ -17,7 +17,7 @@ uses
   System.SysUtils,
   System.Classes,
   Winapi.Windows,
-  LightCore.ProcessCpuMonitor;
+  LightCore.Hw.ProcessCpuMonitor;
 
 type
   [TestFixture]

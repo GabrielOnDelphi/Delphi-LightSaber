@@ -21,6 +21,7 @@ type
     FTestFolder: string;
     FTestFile: string;
     procedure CleanupTestFiles;
+    procedure checkBytes(CONST Expected: TBytes);
   public
     [Setup]
     procedure Setup;
@@ -94,6 +95,29 @@ type
 
     [Test]
     procedure TestForceRemoveBOM;
+
+    [Test]
+    procedure TestForceAddBOM_KeepsTextAndBackup;
+
+    { ConvertToAnsi Tests }
+    [Test]
+    procedure TestConvertToAnsi_WithBOM;
+
+    [Test]
+    procedure TestConvertToAnsi_WithoutBOM;
+
+    [Test]
+    procedure TestConvertToAnsi_AnsiFileStays;
+
+    [Test]
+    procedure TestConvertToAnsi_EmptyFile;
+
+    { IsValidUtf8 Tests }
+    [Test]
+    procedure TestIsValidUtf8_SequenceAcrossChunks;
+
+    [Test]
+    procedure TestIsValidUtf8_Invalid;
 
     { Encoding Detection Tests }
     [Test]
@@ -369,6 +393,92 @@ begin
   Result:= ForceRemoveBOM(FTestFile);
   Assert.IsTrue(Result, 'ForceRemoveBOM should return True when BOM was removed');
   Assert.IsFalse(FileHasBOM(FTestFile), 'File should no longer have BOM');
+end;
+
+procedure TTestLightCoreTextFile.TestForceAddBOM_KeepsTextAndBackup;
+begin
+  TFile.WriteAllBytes(FTestFile, [$41, $C3, $A9]);
+  Assert.IsTrue(ForceAddBOM(FTestFile));
+  checkBytes([$EF, $BB, $BF, $41, $C3, $A9]);
+  Assert.AreEqual(Int64(3), TFile.GetSize(FTestFile + '.bak'), 'The backup holds the old file');
+  Assert.IsFalse(TFile.Exists(FTestFile + '.temp'), 'No temporary file stays');
+end;
+
+
+{ ConvertToAnsi Tests. The expected bytes are those of Windows-1252; $E9 is the letter é also in Windows-1250 }
+
+procedure TTestLightCoreTextFile.checkBytes(CONST Expected: TBytes);
+VAR
+  Found: TBytes;
+  i: Integer;
+begin
+  Found:= TFile.ReadAllBytes(FTestFile);
+  Assert.AreEqual(Integer(Length(Expected)), Integer(Length(Found)), 'Size of the file');
+  for i:= 0 to High(Expected) do
+    Assert.AreEqual(Integer(Expected[i]), Integer(Found[i]), 'Byte ' + IntToStr(i));
+end;
+
+procedure TTestLightCoreTextFile.TestConvertToAnsi_WithBOM;
+begin
+  TFile.WriteAllBytes(FTestFile, [$EF, $BB, $BF, $63, $61, $66, $C3, $A9, $0D, $0A]);
+  Assert.IsTrue(ConvertToAnsi(FTestFile));
+  checkBytes([$63, $61, $66, $E9, $0D, $0A]);
+  Assert.AreEqual(Int64(10), TFile.GetSize(FTestFile + '.bak'), 'The backup holds the old file');
+  Assert.IsFalse(TFile.Exists(FTestFile + '.temp'), 'No temporary file stays');
+end;
+
+procedure TTestLightCoreTextFile.TestConvertToAnsi_WithoutBOM;
+begin
+  TFile.WriteAllBytes(FTestFile, [$63, $61, $66, $C3, $A9]);
+  Assert.IsTrue(ConvertToAnsi(FTestFile));
+  checkBytes([$63, $61, $66, $E9]);
+end;
+
+procedure TTestLightCoreTextFile.TestConvertToAnsi_AnsiFileStays;
+begin
+  TFile.WriteAllBytes(FTestFile, [$63, $61, $66, $E9]);
+  Assert.IsFalse(ConvertToAnsi(FTestFile));
+  checkBytes([$63, $61, $66, $E9]);
+  Assert.IsFalse(TFile.Exists(FTestFile + '.bak'), 'Nothing changed, so no backup');
+end;
+
+procedure TTestLightCoreTextFile.TestConvertToAnsi_EmptyFile;
+begin
+  TFile.WriteAllBytes(FTestFile, []);
+  Assert.IsTrue(ConvertToAnsi(FTestFile));
+  checkBytes([]);
+end;
+
+
+{ IsValidUtf8 Tests }
+
+{ The routine reads blocks of 8192 bytes. Here the two bytes of one letter stand on both sides of the border }
+procedure TTestLightCoreTextFile.TestIsValidUtf8_SequenceAcrossChunks;
+VAR
+  Bytes: TBytes;
+  i: Integer;
+begin
+  SetLength(Bytes, 8193);
+  for i:= 0 to High(Bytes) do
+    Bytes[i]:= $41;
+  Bytes[8191]:= $C3;
+  Bytes[8192]:= $A9;
+  TFile.WriteAllBytes(FTestFile, Bytes);
+  Assert.IsTrue(IsValidUtf8File(FTestFile));
+
+  Bytes[8192]:= $41;
+  TFile.WriteAllBytes(FTestFile, Bytes);
+  Assert.IsFalse(IsValidUtf8File(FTestFile), 'The second byte does not continue the letter');
+end;
+
+procedure TTestLightCoreTextFile.TestIsValidUtf8_Invalid;
+begin
+  TFile.WriteAllBytes(FTestFile, [$41, $E2, $82]);
+  Assert.IsFalse(IsValidUtf8File(FTestFile), 'The last letter is cut');
+  TFile.WriteAllBytes(FTestFile, [$41, $FF, $41]);
+  Assert.IsFalse(IsValidUtf8File(FTestFile), '$FF starts no letter');
+  TFile.WriteAllBytes(FTestFile, [$41, $E2, $82, $AC]);
+  Assert.IsTrue(IsValidUtf8File(FTestFile), 'The euro sign');
 end;
 
 { Encoding Detection Tests }

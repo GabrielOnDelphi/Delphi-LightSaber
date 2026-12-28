@@ -93,7 +93,9 @@ uses
   LightVcl.Visual.TrackBar in '..\FrameVCL\LightVcl.Visual.TrackBar.pas',
   Test.LightVcl.Visual.TrackBar in 'Test.LightVcl.Visual.TrackBar.pas',
   LightVcl.Visual.Splitter in '..\FrameVCL\LightVcl.Visual.Splitter.pas',
-  Test.LightVcl.Visual.Splitter in 'Test.LightVcl.Visual.Splitter.pas';
+  Test.LightVcl.Visual.Splitter in 'Test.LightVcl.Visual.Splitter.pas',
+  LightVcl.Visual.MsgDispatcher in '..\FrameVCL\LightVcl.Visual.MsgDispatcher.pas',
+  Test.LightVcl.Visual.MsgDispatcher in 'Test.LightVcl.Visual.MsgDispatcher.pas';
 
 {$R *.res}   { The version resource that MSBuild builds from VerInfo_* in the .dproj; Test.LightVcl.Visual.AppData reads it }
 

@@ -6,8 +6,16 @@ unit Test.LightVcl.Common.Clipboard;
 
    Includes TestInsight support: define TESTINSIGHT in project options.
 
-   Note: These tests interact with the system clipboard. The original clipboard content is saved
-   and restored in Setup/TearDown to minimize impact on user's clipboard.
+   THESE TESTS WRITE TO THE CLIPBOARD OF THE USER, so they never run by accident.
+     They run only when the command line asks for their category:
+       Tests_LightVcl.Common.exe --include:Clipboard
+     In any other run (no filter, or a name filter such as --run:Test.LightVcl.Common) this unit does not register its fixtures.
+     A category alone would not be enough: DUnitX reads it only for --include and --exclude, never for --run
+     (TDUnitXFilterBuilder.BuildFilter in c:\Delphi\Delphi 13\source\DunitX\DUnitX.FilterBuilder.pas).
+
+   Setup saves the text of the clipboard and TearDown puts it back.
+     Only text can be saved. When the clipboard holds something else (a picture, files), or cannot be read, Setup raises before the test writes anything.
+     A text comes back as plain text: its fonts and colors are lost.
 =============================================================================================================}
 
 interface
@@ -17,12 +25,16 @@ uses
   System.SysUtils, System.Classes, Vcl.ClipBrd,
   LightVcl.Common.Clipboard;
 
+const
+  ClipboardCategory = 'Clipboard';
+
 type
   [TestFixture]
+  [Category(ClipboardCategory)]
   TTestClipboard = class
   private
-    FSavedClipboardText: string;
-    FSavedHasText: Boolean;
+    FSaved: Boolean;                 { TRUE = Setup saved the clipboard, so TearDown may write to it }
+    FSavedClipboardText: string;     { '' = the clipboard was empty }
     FMonitor  : TClipboardMonitor;
     FFireCount: Integer;
     procedure SaveClipboard;
@@ -147,6 +159,7 @@ type
   { Has no Setup and no TearDown, and changes nothing on the clipboard of the user.
     The name must not start with TTestClipboard: --run would then run this fixture together with that one }
   [TestFixture]
+  [Category(ClipboardCategory)]
   TTestBusyClipboard = class
   public
     [Test]
@@ -156,7 +169,25 @@ type
 implementation
 
 uses
+  System.StrUtils,
   Vcl.Graphics;
+
+
+{ TRUE when the command line has --include:Clipboard (or the short form -i:Clipboard) }
+function clipboardTestsWanted: Boolean;
+VAR
+  i: Integer;
+  Param: string;
+begin
+  Result:= FALSE;
+  for i:= 1 to ParamCount do
+    begin
+      Param:= ParamStr(i).TrimLeft(['-', '/']);
+      if (StartsText('include:', Param) OR StartsText('i:', Param))
+      AND ContainsText(Param, ClipboardCategory)
+      then EXIT(TRUE);
+    end;
+end;
 
 
 { Helper functions with retry logic to avoid 'Access is denied' errors }
@@ -238,38 +269,47 @@ begin
 end;
 
 
+{ Raises when the content could not be put back later. DUnitX then does not run the test. }
 procedure TTestClipboard.SaveClipboard;
+VAR FormatCount: Integer;
 begin
-  { Save current clipboard state so we can restore it after tests }
-  FSavedHasText:= Clipboard.HasFormat(CF_TEXT) OR Clipboard.HasFormat(CF_UNICODETEXT);
-  if FSavedHasText
-  then
-    TRY
-      FSavedClipboardText:= GetClipboardText;
-    except
-      { If we can't read clipboard, just note that we had text }
-      FSavedClipboardText:= '';
-    END
-  else
-    FSavedClipboardText:= '';
+  FSaved:= FALSE;
+  FSavedClipboardText:= '';
+
+  SetLastError(ERROR_SUCCESS);
+  FormatCount:= CountClipboardFormats;      { 0 = empty, or the call failed }
+  if (FormatCount = 0) AND (GetLastError <> ERROR_SUCCESS)
+  then RaiseLastOSError;
+
+  if FormatCount > 0 then
+    begin
+      if NOT Clipboard.HasFormat(CF_UNICODETEXT)
+      then raise Exception.Create('The clipboard holds something that is not text, and this test could not put it back. Test not run.');
+
+      FSavedClipboardText:= GetClipboardText;      { Raises when it cannot open the clipboard }
+      if FSavedClipboardText = ''                  { TClipboard.GetAsText also returns '' when Windows gives it no data }
+      then raise Exception.Create('The text on the clipboard could not be read. Test not run.');
+    end;
+
+  FSaved:= TRUE;
 end;
 
 
+{ Writes nothing when Setup saved nothing. A failure is not hidden: the test then ends with an error. }
 procedure TTestClipboard.RestoreClipboard;
 begin
-  { Restore clipboard to original state }
-  TRY
-    if FSavedHasText
-    then SetClipboardText(FSavedClipboardText)
-    else ClearClipboard;
-  except
-    { Best effort - ignore failures during restore }
-  END;
+  if NOT FSaved then EXIT;
+  FSaved:= FALSE;
+
+  if FSavedClipboardText = ''
+  then ClearClipboard
+  else SetClipboardText(FSavedClipboardText);
 end;
 
 
 procedure TTestClipboard.Setup;
 begin
+  Assert.IsTrue(clipboardTestsWanted, 'The clipboard tests run only with --include:Clipboard');   { Second lock, see the initialization }
   SaveClipboard;
 end;
 
@@ -830,7 +870,10 @@ end;
 
 
 initialization
-  TDUnitX.RegisterTestFixture(TTestClipboard);
-  TDUnitX.RegisterTestFixture(TTestBusyClipboard);
+  if clipboardTestsWanted then      { See the unit header }
+    begin
+      TDUnitX.RegisterTestFixture(TTestClipboard);
+      TDUnitX.RegisterTestFixture(TTestBusyClipboard);
+    end;
 
 end.

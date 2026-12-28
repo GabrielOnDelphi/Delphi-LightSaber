@@ -188,6 +188,7 @@
         <DCCReference Include="..\FrameFMX\LightFmx.Visual.ScreenCapture.pas"/>
         <DCCReference Include="..\FrameFMX\FormScreenCapture.pas"/>
         <DCCReference Include="Test.FormScreenCapture.pas"/>
+        <DCCReference Include="Test.LightFmx.Common.AppData.Start.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

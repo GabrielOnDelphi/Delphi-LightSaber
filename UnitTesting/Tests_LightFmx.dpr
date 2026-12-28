@@ -68,7 +68,8 @@ uses
   LightFmx.Visual.AutoSizeBoxImg      in '..\FrameFMX\LightFmx.Visual.AutoSizeBoxImg.pas',
   LightFmx.Visual.ScreenCapture       in '..\FrameFMX\LightFmx.Visual.ScreenCapture.pas',
   FormScreenCapture                   in '..\FrameFMX\FormScreenCapture.pas',
-  Test.FormScreenCapture              in 'Test.FormScreenCapture.pas';
+  Test.FormScreenCapture              in 'Test.FormScreenCapture.pas',
+  Test.LightFmx.Common.AppData.Start  in 'Test.LightFmx.Common.AppData.Start.pas';   { Must be the last test unit: see its header }
 
 {$R *.res}   { The version resource that MSBuild builds from VerInfo_* in the .dproj; Test.LightFmx.Common.AppData reads it }
 

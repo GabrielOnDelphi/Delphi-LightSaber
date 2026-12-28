@@ -83,6 +83,10 @@ type
     [Test]
     procedure TestVerbosityFilter_SetValue;
 
+    { The text that CopyVisible sends to the clipboard. CopyVisible itself is never called: the clipboard belongs to the user }
+    [Test]
+    procedure TestFilteredText_AllLinesThatPassTheFilter;
+
     { ShowTime/ShowDate Tests }
     [Test]
     procedure TestShowTime_DefaultFalse;
@@ -850,6 +854,41 @@ begin
     AddLines(Viewer, 101, 101);           { 101 > 100: the ring drops 1 + 10 lines }
     Assert.AreEqual(90, Viewer.RowCount, 'Precondition: the ring dropped 11 lines');
     Assert.AreEqual(Double(19 * Viewer.RowHeight), Double(Viewer.ViewportPosition.Y), 0.5, 'The view must move up by the 11 dropped rows');
+  finally
+    FreeAndNil(Viewer);
+  end;
+end;
+
+
+type
+  TLogViewerAccess = class(TLogViewer);   { Makes the protected FilteredText readable }
+
+
+procedure TTestFmxLogViewer.TestFilteredText_AllLinesThatPassTheFilter;
+var
+  Viewer: TLogViewer;
+  Expected: string;
+  i: Integer;
+begin
+  Viewer:= NewFollowViewer(FTestForm);
+  try
+    Assert.AreEqual('', TLogViewerAccess(Viewer).FilteredText, 'Empty log');
+
+    Expected:= '';
+    for i:= 1 to 60 do                   { More than one page: lines out of view count too }
+      begin
+        Viewer.RamLog.AddInfo('Info ' + IntToStr(i));
+        Viewer.RamLog.AddWarn('Warning ' + IntToStr(i), FALSE, laNever);
+        Expected:= Expected + 'Warning ' + IntToStr(i) + sLineBreak;
+      end;
+    Viewer.RamLog.AddError('Last error', FALSE, laNever);
+    Expected:= Expected + 'Last error' + sLineBreak;
+
+    Viewer.Verbosity:= lvWarnings;
+    Assert.AreEqual(Expected, TLogViewerAccess(Viewer).FilteredText);
+
+    Viewer.Verbosity:= lvVerbose;
+    Assert.StartsWith('Info 1' + sLineBreak + 'Warning 1' + sLineBreak, TLogViewerAccess(Viewer).FilteredText, 'Without a filter the info lines are there too');
   finally
     FreeAndNil(Viewer);
   end;

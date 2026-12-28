@@ -19,6 +19,7 @@ uses
   System.SysUtils,
   System.Classes,
   Vcl.Forms,
+  Vcl.Graphics,
   Vcl.Controls,
   Vcl.Grids,
   LightVcl.Visual.StringGridBase,
@@ -108,6 +109,12 @@ type
 
     [Test]
     procedure TestResizeToFitAll_FillsTheGridExactly;
+
+    [Test]
+    procedure TestSizesFromFont_BeforeTheFirstPainting;
+
+    [Test]
+    procedure TestGetContentAsHTML_EscapesTheText;
   end;
 
 implementation
@@ -453,6 +460,40 @@ begin
   for i:= 0 to FGrid.ColCount-1 do
     Total:= Total + FGrid.ColWidths[i] + FGrid.ActualGridLineWidth;
   Assert.AreEqual(FGrid.ClientWidth, Total);
+end;
+
+
+{ The grid was never painted, so its canvas still has the default font. The expected sizes are measured on a bitmap }
+procedure TTestEnhStrGridBehavior.TestSizesFromFont_BeforeTheFirstPainting;
+VAR
+  BMP: TBitmap;
+begin
+  FGrid.HandleNeeded;
+  FGrid.Font.Name:= 'Arial';
+  FGrid.Font.Size:= 20;
+  FGrid.Cells[0, 0]:= 'Header';     { Between MinColWidth and MaxColWidth }
+  BMP:= TBitmap.Create;
+  TRY
+    BMP.Canvas.Font:= FGrid.Font;
+    Assert.AreEqual(BMP.Canvas.TextWidth('Header') + 2*FGrid.TextSpacing, FGrid.ResizeColHeader(0), 'Width of the header');
+
+    FGrid.Font.Size:= 40;
+    BMP.Canvas.Font:= FGrid.Font;
+    FGrid.AutoRowHeight:= TRUE;
+    Assert.AreEqual(BMP.Canvas.TextHeight('X') + 5, FGrid.DefaultRowHeight, 'Row height');
+  FINALLY
+    FreeAndNil(BMP);
+  END;
+end;
+
+
+procedure TTestEnhStrGridBehavior.TestGetContentAsHTML_EscapesTheText;
+VAR
+  Html: string;
+begin
+  FGrid.Cells[0, 1]:= '<b>a & b</b>';
+  Html:= FGrid.GetContentAsHTML(100);
+  Assert.IsTrue(Pos('<td>&lt;b&gt;a &amp; b&lt;/b&gt;</td>', Html) > 0, Html);
 end;
 
 

@@ -1,13 +1,13 @@
-unit Test.LightCore.CpuUsageProcess;
+unit Test.LightCore.Hw.CpuUsageProcess;
 
 {=============================================================================================================
-   Unit tests for LightCore.CpuUsageProcess.pas
+   Unit tests for LightCore.Hw.CpuUsageProcess.pas
    Tests TCpuUsageMonitor against the CPU time this test process really uses.
 
    Note:
      - The tests measure the current process, so they keep the calling thread busy (or idle) for a known time.
-     - Test_CoreUsage_ShortBursts_MatchesSpinTime is the case GetProcessTimes gets wrong on Windows 11: work in short bursts with sleeps between them (the header of LightCore.CpuUsageProcess.pas has the measurement).
-     - The whole fixture is compiled only when MSWINDOWS is defined, because off Windows LightCore.CpuUsageProcess declares nothing.
+     - Test_CoreUsage_ShortBursts_MatchesSpinTime is the case GetProcessTimes gets wrong on Windows 11: work in short bursts with sleeps between them (the header of LightCore.Hw.CpuUsageProcess.pas has the measurement).
+     - The whole fixture is compiled only when MSWINDOWS is defined, because off Windows LightCore.Hw.CpuUsageProcess declares nothing.
 =============================================================================================================}
 
 interface
@@ -19,7 +19,7 @@ uses
   System.Classes,
   System.Diagnostics,
   Winapi.Windows,
-  LightCore.CpuUsageProcess;
+  LightCore.Hw.CpuUsageProcess;
 
 type
   [TestFixture]

@@ -23,7 +23,9 @@ type
   private
     FLog: TRamLog;
     FTestDir: string;
+    FNoViewerCalls: Integer;
     procedure CleanupTestDir;
+    procedure noViewer;
   public
     [Setup]
     procedure Setup;
@@ -139,6 +141,9 @@ type
 
     [Test]
     procedure TestPopUpWindow_OnlyNewestObserver;
+
+    [Test]
+    procedure TestOnNoViewer_CalledOnlyWithoutObserver;
 
     [Test]
     procedure TestAddWarnNeverPop_LogsWithoutPopUp;
@@ -702,6 +707,44 @@ begin
   finally
     FreeAndNil(LogWithObserver);
   end;
+end;
+
+
+procedure TTestLogRam.noViewer;
+begin
+  Inc(FNoViewerCalls);
+  FLog.PopUpWindow;      { What TAppDataCore.PopUpLogWindow does. It must not call OnNoViewer again }
+end;
+
+
+procedure TTestLogRam.TestOnNoViewer_CalledOnlyWithoutObserver;
+var
+  Observer: TMockLogObserver;
+  Ref: ILogObserver;
+begin
+  FNoViewerCalls:= 0;
+  FLog.OnNoViewer:= noViewer;
+
+  FLog.ShowOnError:= FALSE;
+  FLog.AddWarn('Option off');
+  Assert.AreEqual(0, FNoViewerCalls, 'With ShowOnError off nobody asks for a window');
+
+  FLog.ShowOnError:= TRUE;
+  FLog.AddInfo('Info');
+  FLog.AddError('Never', FALSE, laNever);
+  Assert.AreEqual(0, FNoViewerCalls, 'An info line and laNever ask for no window');
+
+  FLog.AddWarn('Warning');
+  FLog.AddError('Error');
+  Assert.AreEqual(2, FNoViewerCalls, 'One call per warning and per error');
+
+  Observer:= TMockLogObserver.Create;
+  Ref:= Observer;
+  FLog.RegisterLogObserver(Ref);
+  FLog.AddWarn('Seen by the observer');
+  Assert.AreEqual(2, FNoViewerCalls, 'With an observer the event is not called');
+  Assert.AreEqual(1, Observer.PopUpWindowCallCount, 'The observer shows its window');
+  FLog.UnregisterLogObserver;
 end;
 
 

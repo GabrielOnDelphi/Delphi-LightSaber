@@ -97,9 +97,9 @@ uses
   {$IFDEF MSWINDOWS}
   Test.LightCore.Process in 'Test.LightCore.Process.pas',
   Test.LightCore.MutexSingleInstance in 'Test.LightCore.MutexSingleInstance.pas',
-  Test.LightCore.CpuUsageProcess in 'Test.LightCore.CpuUsageProcess.pas',
-  Test.LightCore.ProcessCpuMonitor in 'Test.LightCore.ProcessCpuMonitor.pas',
-  Test.LightCore.ProcessDiskMonitor in 'Test.LightCore.ProcessDiskMonitor.pas',
+  Test.LightCore.Hw.CpuUsageProcess in 'Test.LightCore.Hw.CpuUsageProcess.pas',
+  Test.LightCore.Hw.ProcessCpuMonitor in 'Test.LightCore.Hw.ProcessCpuMonitor.pas',
+  Test.LightCore.Hw.ProcessDiskMonitor in 'Test.LightCore.Hw.ProcessDiskMonitor.pas',
   Test.LightCore.ExeVersion in 'Test.LightCore.ExeVersion.pas',
   Test.LightCore.Sound in 'Test.LightCore.Sound.pas',
   Test.LightCore.Win.Sound in 'Test.LightCore.Win.Sound.pas',
@@ -201,9 +201,9 @@ uses
   {$ENDIF}
   LightCore.Process in '..\LightCore.Process.pas',
   LightCore.MutexSingleInstance in '..\LightCore.MutexSingleInstance.pas',
-  LightCore.CpuUsageProcess in '..\LightCore.CpuUsageProcess.pas',
-  LightCore.ProcessCpuMonitor in '..\LightCore.ProcessCpuMonitor.pas',
-  LightCore.ProcessDiskMonitor in '..\LightCore.ProcessDiskMonitor.pas',
+  LightCore.Hw.CpuUsageProcess in '..\LightCore.Hw.CpuUsageProcess.pas',
+  LightCore.Hw.ProcessCpuMonitor in '..\LightCore.Hw.ProcessCpuMonitor.pas',
+  LightCore.Hw.ProcessDiskMonitor in '..\LightCore.Hw.ProcessDiskMonitor.pas',
   LightCore.ExeVersion in '..\LightCore.ExeVersion.pas',
   LightCore.Sound in '..\LightCore.Sound.pas',
   {$IFDEF MSWINDOWS}

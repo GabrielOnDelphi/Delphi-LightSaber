@@ -117,6 +117,8 @@ type
     procedure TestFileOperation_Delete_WildcardInJunction_Refused;
     [Test]
     procedure TestFileOperation_Delete_OrdinaryFolder;
+    [Test]
+    procedure TestDialogStartFolder;
   end;
 
 implementation
@@ -605,6 +607,14 @@ begin
   Assert.IsFalse(FileExists(Dest + '\o'), 'The old content of the destination is deleted');
   Assert.IsFalse(DirectoryExists(Source), 'The source is gone');
   Assert.AreEqual(0, Integer(Length(TDirectory.GetDirectories(FRoot, 'd* - old *'))), 'The renamed old folder is deleted');
+end;
+
+
+procedure TTestMoveFolderMsg.TestDialogStartFolder;
+begin
+  Assert.AreEqual('', DialogStartFolder(''));
+  Assert.AreEqual('C:\Windows\', DialogStartFolder('C:\Windows\'));
+  Assert.AreEqual('C:\Windows\', DialogStartFolder('C:\Windows\file.txt'));
 end;
 
 

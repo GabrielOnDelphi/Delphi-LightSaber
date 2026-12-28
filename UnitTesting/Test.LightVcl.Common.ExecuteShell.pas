@@ -77,6 +77,12 @@ type
     procedure Test_ExecuteExplorerSelect_NonExistentFile;
 
     [Test]
+    procedure Test_ExecuteExplorerSelect_Folder_Raises;
+
+    [Test]
+    procedure Test_ExecuteExplorerSelect_RelativeName_False;
+
+    [Test]
     procedure Test_ExecuteExplorerSelect_ValidFile;
   end;
 
@@ -274,7 +280,7 @@ end;
 procedure TTestExecuteFile.Test_ExecuteExplorerSelect_NonExistentFile;
 begin
   { Covers the FileExists guard with a NON-empty path. Test_..._EmptyPath alone does not:
-    '' would be rejected by ILCreateFromPath further down even if the guard were removed,
+    '' would be rejected by the shell further down even if the guard were removed,
     so only a well-formed path to a missing file proves the guard itself still fires. }
   Assert.WillRaise(
     procedure
@@ -282,6 +288,36 @@ begin
       ExecuteExplorerSelect(TPath.Combine(FTestDir, 'no-such-file.txt'));
     end,
     Exception);
+end;
+
+
+{ Only a file can be selected. FTestDir exists }
+procedure TTestExecuteFile.Test_ExecuteExplorerSelect_Folder_Raises;
+begin
+  Assert.IsTrue(DirectoryExists(FTestDir), 'Precondition: the folder exists');
+  Assert.WillRaiseWithMessage(
+    procedure
+    begin
+      ExecuteExplorerSelect(FTestDir);
+    end,
+    Exception, 'ExecuteExplorerSelect: file not found: ' + FTestDir);
+end;
+
+
+{ The file exists, but the shell cannot read a name without its folder. The answer is FALSE, and no window opens }
+procedure TTestExecuteFile.Test_ExecuteExplorerSelect_RelativeName_False;
+VAR
+  OldDir: string;
+begin
+  TFile.WriteAllText(TPath.Combine(FTestDir, 'relative.txt'), 'test');
+  OldDir:= GetCurrentDir;
+  Assert.IsTrue(SetCurrentDir(FTestDir), 'Precondition: cannot enter '+ FTestDir);
+  TRY
+    Assert.IsTrue(FileExists('relative.txt'), 'Precondition: the file is found by its relative name');
+    Assert.IsFalse(ExecuteExplorerSelect('relative.txt'));
+  FINALLY
+    SetCurrentDir(OldDir);   { TearDown cannot delete the current directory }
+  END;
 end;
 
 

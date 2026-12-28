@@ -2,8 +2,8 @@ unit Test.LightVcl.Visual.ThumbViewerM;
 
 {=============================================================================================================
    Unit tests for LightVcl.Visual.ThumbViewerM.pas (TCubicThumbs)
-   Only AddPicture is tested: it is synchronous. LoadFolder needs a progress bar and the worker thread,
-   which Test.LightVcl.Graph.Loader.Thread covers.
+   AddPicture is synchronous. LoadFolder uses the worker thread, which Test.LightVcl.Graph.Loader.Thread covers;
+   here only the way from the worker to the right record of the list is tested.
 
    Includes TestInsight support: define TESTINSIGHT in project options.
 =============================================================================================================}
@@ -11,6 +11,7 @@ unit Test.LightVcl.Visual.ThumbViewerM;
 interface
 
 uses
+  Winapi.Windows,
   DUnitX.TestFramework,
   System.SysUtils,
   System.IOUtils,
@@ -47,12 +48,17 @@ type
 
     [Test]
     procedure TestCreate_TwoViewersWithTheSameOwner;
+
+    [Test]
+    procedure TestLoadFolder_BrokenPicture_TheNextOnesKeepTheirNames;
   end;
 
 implementation
 
 uses
+  Vcl.ComCtrls,
   LightCore.IO,
+  LightVcl.Graph.Loader.Thread,
   Test.RunFolder;
 
 CONST
@@ -173,6 +179,59 @@ begin
   FINALLY
     FreeAndNil(Second);
   END;
+end;
+
+
+{ Three pictures, the second one is broken. Each good picture has its own shape, so a thumbnail tells from which file it comes:
+  1.bmp 400x200 gives 100x50, 3.bmp 200x400 gives 50x100 }
+procedure TTestCubicThumbs.TestLoadFolder_BrokenPicture_TheNextOnesKeepTheirNames;
+var
+  Msg: TMsg;
+  Deadline: UInt64;
+  Broken: TStringStream;
+  i, Ready: Integer;
+  Found: string;
+  BMP: TBitmap;
+begin
+  CreateBmpFile('1.bmp', 400, 200, pf24bit);
+  CreateBmpFile('3.bmp', 200, 400, pf24bit);
+  Broken:= TStringStream.Create('This is not a picture');
+  TRY
+    Broken.SaveToFile(TPath.Combine(FTempDir, '2.bmp'));
+  FINALLY
+    FreeAndNil(Broken);
+  END;
+
+  FThumbs.Progress:= TProgressBar.Create(FForm);
+  FThumbs.Progress.Parent:= FForm;
+  FThumbs.LoadFolder(FTempDir);
+  Assert.AreEqual(3, FThumbs.ThumbList.Count, 'Precondition: three files');
+
+  { Hand the messages of the worker thread to the viewer until both thumbnails arrived }
+  Deadline:= GetTickCount64 + 10000;
+  REPEAT
+    CheckSynchronize(5);              { The worker logs the broken file through Synchronize }
+    while PeekMessage(Msg, FThumbs.Handle, WM_THUMBNAIL_NOTIFY, WM_THUMBNAIL_NOTIFY, PM_REMOVE) DO
+      DispatchMessage(Msg);
+
+    Ready:= 0;
+    for i:= 0 to FThumbs.ThumbList.Count-1 DO
+      if FThumbs.ThumbList[i]^.BMP <> NIL
+      then Inc(Ready);
+  UNTIL (Ready = 2) OR (GetTickCount64 > Deadline);
+
+  { One string, so a failure shows all three files }
+  Found:= '';
+  for i:= 0 to FThumbs.ThumbList.Count-1 DO
+   begin
+    BMP:= FThumbs.ThumbList[i]^.BMP;
+    Found:= Found + ExtractFileName(FThumbs.ThumbList[i]^.FileName) + '=';
+    if BMP = NIL
+    then Found:= Found + 'none '
+    else Found:= Found + IntToStr(BMP.Width) + 'x' + IntToStr(BMP.Height) + ' ';
+   end;
+  Assert.AreEqual('1.bmp=100x50 2.bmp=none 3.bmp=50x100 ', Found);
+  Assert.AreEqual(3, FThumbs.Progress.Position, 'The progress bar counts the broken file too');
 end;
 
 

@@ -20,6 +20,9 @@ uses
   Vcl.Forms,
   LightVcl.Visual.PathEdit;
 
+const
+  GreekApply = #$0395#$03C6#$03B1#$03C1#$03BC#$03BF#$03B3#$03AE;    { 'Apply' in Greek.ini of BioniX }
+
 type
   [TestFixture]
   TTesTlightPathEdit = class
@@ -56,6 +59,12 @@ type
 
     [Test]
     procedure TestHiDpi_EditMarginsScaleAt144;
+
+    [Test]
+    [TestCase('German100', 'Anwenden,96')]
+    [TestCase('German150', 'Anwenden,144')]
+    [TestCase('Greek100' , GreekApply + ',96')]
+    procedure TestButtons_GrowWithTheTranslation(CONST Translation: string; PPI: Integer);
 
     [Test]
     procedure TestDefaultHeight_TextIsNotCut;
@@ -318,6 +327,58 @@ begin
     Assert.AreEqual(350, PathEdit.Width, 'Default Width should be 350');
   finally
     FreeAndNil(PathEdit);
+  end;
+end;
+
+
+{ The translator sets the caption after the control was created.
+  Segoe UI 10 is the default font of the application. The frame of a button needs a few pixels at each side of the text }
+procedure TTesTlightPathEdit.TestButtons_GrowWithTheTranslation(CONST Translation: string; PPI: Integer);
+CONST
+  FrameBothSides = 10;       { At 100 % }
+VAR
+  Form: TForm;
+  PathEdit: TlightPathEdit;
+  OldWidth: Integer;
+
+  procedure checkButton(CONST aName: string);
+  VAR
+    Btn: TButton;
+    Bmp: Vcl.Graphics.TBitmap;      { Winapi.Windows has a TBitmap too }
+    Needed: Integer;
+  begin
+    Btn:= ChildControl(PathEdit, aName) as TButton;
+    OldWidth:= Btn.Width;
+    Btn.Caption:= Translation;
+
+    Bmp:= Vcl.Graphics.TBitmap.Create;
+    try
+      Bmp.Canvas.Font:= Btn.Font;
+      Needed:= Bmp.Canvas.TextWidth(Translation) + MulDiv(FrameBothSides, PPI, 96);
+    finally
+      FreeAndNil(Bmp);
+    end;
+    Assert.IsTrue(Btn.Width >= Needed, aName + ' is ' + IntToStr(Btn.Width) + ' pixels wide, "' + Translation + '" needs ' + IntToStr(Needed));
+
+    Btn.Caption:= 'OK';
+    Assert.IsTrue(Btn.Width <= OldWidth, aName + ' must go back to its own width for a short text');
+  end;
+
+begin
+  Form:= TForm.CreateNew(NIL);
+  try
+    Form.Font.Name:= 'Segoe UI';
+    Form.Font.Size:= 10;
+    Form.ScaleForPPI(PPI);
+    PathEdit:= TlightPathEdit.Create(Form);
+    PathEdit.Parent:= Form;
+    PathEdit.ShowApplyBtn:= TRUE;
+    PathEdit.HandleNeeded;
+
+    checkButton('ButtonApply');
+    checkButton('ButtonCreate');
+  finally
+    FreeAndNil(Form);
   end;
 end;
 

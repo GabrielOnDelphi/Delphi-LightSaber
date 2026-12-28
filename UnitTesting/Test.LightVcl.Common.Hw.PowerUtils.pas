@@ -1,7 +1,7 @@
-unit Test.LightVcl.Common.PowerUtils;
+unit Test.LightVcl.Common.Hw.PowerUtils;
 
 {=============================================================================================================
-   Unit tests for LightVcl.Common.PowerUtils.pas
+   Unit tests for LightVcl.Common.Hw.PowerUtils.pas
    Tests power management utility functions.
 
    IMPORTANT: Only read-only/query functions are tested.
@@ -83,7 +83,7 @@ implementation
 
 uses
   Winapi.Windows,
-  LightVcl.Common.PowerUtils;
+  LightVcl.Common.Hw.PowerUtils;
 
 
 procedure TTestPowerUtils.Setup;

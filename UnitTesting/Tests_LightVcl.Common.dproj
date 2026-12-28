@@ -205,8 +205,8 @@
         <DCCReference Include="..\FrameVCL\LightVcl.Common.WinVersion.pas"/>
         <DCCReference Include="Test.LightVcl.Common.VclUtils.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Common.VclUtils.pas"/>
-        <DCCReference Include="Test.LightVcl.Common.PowerUtils.pas"/>
-        <DCCReference Include="..\FrameVCL\LightVcl.Common.PowerUtils.pas"/>
+        <DCCReference Include="Test.LightVcl.Common.Hw.PowerUtils.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Common.Hw.PowerUtils.pas"/>
         <DCCReference Include="Test.LightVcl.Common.CursorGuard.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Common.CursorGuard.pas"/>
         <DCCReference Include="Test.LightVcl.Common.LogViewer.pas"/>
