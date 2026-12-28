@@ -176,8 +176,7 @@ end;
 procedure TLightRadioButton.CMFontChanged(var Message:TMessage);
 begin
   inherited;
-  if AutoSize
-  then AdjustBounds;
+  AdjustBounds;
 end;
 
 
@@ -187,8 +186,7 @@ end;
 procedure TLightRadioButton.CMStyleChanged(var Message: TMessage);
 begin
   inherited;
-  if AutoSize
-  then AdjustBounds;
+  AdjustBounds;
 end;
 
 
@@ -196,8 +194,7 @@ end;
 procedure TLightRadioButton.UpdateStyleElements;
 begin
   inherited;
-  if AutoSize
-  then AdjustBounds;
+  AdjustBounds;
 end;
 
 
@@ -205,8 +202,7 @@ end;
 procedure TLightRadioButton.CreateWnd;
 begin
   inherited CreateWnd;
-  if AutoSize
-  then AdjustBounds;
+  AdjustBounds;
 end;
 
 
