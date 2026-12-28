@@ -265,7 +265,7 @@ end;
 constructor TlightPathEdit.Create(aOwner: TComponent);
 begin
  inherited Create(aOwner); // Note: Don't set 'Parent:= Owner' in constructor. Details: http://stackoverflow.com/questions/6403217/how-to-set-a-tcustomcontrols-parent-in-create
- Height     := 49;            // Below 49 the edit box cuts the lower part of the text in the default font of the application (Segoe UI 10)
+ Height     := 49;            // Below 49 the edit box cuts the lower part of the text in Segoe UI 10 (the default font of the application is Segoe UI 9)
  Width      := 350;
  FileListBox:= NIL;
  FInputType := itFolder;

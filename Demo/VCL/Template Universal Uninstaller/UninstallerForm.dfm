@@ -2780,8 +2780,8 @@ object frmMain: TfrmMain
     Caption = 'Uninstaller version: v0.0.0'
     Font.Charset = DEFAULT_CHARSET
     Font.Color = 8026746
-    Font.Height = -11
-    Font.Name = 'MS Sans Serif'
+    Font.Height = -12
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ParentFont = False
   end

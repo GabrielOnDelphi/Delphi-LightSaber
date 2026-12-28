@@ -28,8 +28,8 @@ object MainForm: TMainForm
     Caption = 'www'
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clBlue
-    Font.Height = -11
-    Font.Name = 'MS Sans Serif'
+    Font.Height = -12
+    Font.Name = 'Segoe UI'
     Font.Style = [fsBold, fsUnderline]
     ParentFont = False
     ParentShowHint = False

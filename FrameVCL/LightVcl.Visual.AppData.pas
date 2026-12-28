@@ -282,7 +282,7 @@ begin
     Now we take the font from the main form (whatwever the user sets there). So Application.DefaultFont isn't doing anything here!
     The font of the MainForm is saved in TIniFileVCL.WriteComp }
   Application.DefaultFont.Name    := 'Segoe UI';
-  Application.DefaultFont.Size    := 10;
+  Application.DefaultFont.Size    := 9;
 
   { Translator }
   //ToDo 5: create it only if necessary - If this app uses translations; we could look for the 'Lang' folder. If it exists and it is not empty then we create the object.

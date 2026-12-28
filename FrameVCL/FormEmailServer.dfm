@@ -70,8 +70,8 @@ object frmSmtpSettings: TfrmSmtpSettings
       EditLabel.Caption = 'Host (SMTP server)'
       EditLabel.Font.Charset = DEFAULT_CHARSET
       EditLabel.Font.Color = clWindowText
-      EditLabel.Font.Height = -11
-      EditLabel.Font.Name = 'MS Sans Serif'
+      EditLabel.Font.Height = -12
+      EditLabel.Font.Name = 'Segoe UI'
       EditLabel.Font.Style = []
       EditLabel.ParentFont = False
       TabOrder = 0
@@ -91,8 +91,8 @@ object frmSmtpSettings: TfrmSmtpSettings
       EditLabel.Caption = 'Password'
       EditLabel.Font.Charset = DEFAULT_CHARSET
       EditLabel.Font.Color = clWindowText
-      EditLabel.Font.Height = -11
-      EditLabel.Font.Name = 'MS Sans Serif'
+      EditLabel.Font.Height = -12
+      EditLabel.Font.Name = 'Segoe UI'
       EditLabel.Font.Style = []
       EditLabel.ParentFont = False
       PasswordChar = '*'
@@ -123,8 +123,8 @@ object frmSmtpSettings: TfrmSmtpSettings
       EditLabel.Caption = 'User name'
       EditLabel.Font.Charset = DEFAULT_CHARSET
       EditLabel.Font.Color = clWindowText
-      EditLabel.Font.Height = -11
-      EditLabel.Font.Name = 'MS Sans Serif'
+      EditLabel.Font.Height = -12
+      EditLabel.Font.Name = 'Segoe UI'
       EditLabel.Font.Style = []
       EditLabel.ParentFont = False
       ParentDoubleBuffered = False
@@ -210,8 +210,8 @@ object frmSmtpSettings: TfrmSmtpSettings
       Caption = 'Use GMail defaults'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWindowText
-      Font.Height = -11
-      Font.Name = 'MS Sans Serif'
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
       TabOrder = 6
