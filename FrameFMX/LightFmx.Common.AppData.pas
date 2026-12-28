@@ -9,7 +9,8 @@
      TAppData
        - Get application's version.
        - Log error messages to a special window that pops up when you send warnings and errors to it.
-         The Log window (TfrmRamLog) is automatically created (hidden) and destroyed.
+         The Log window (TfrmRamLog) is created at its first use (a warning, an error, FormLog or PopUpLogWindow) and destroyed automatically.
+         While the forms of the DPR are still being created there is no main form, and a warning or an error does not open it. The message is in the log.
        - Create new forms (an FMX form has no Font property, so there is no shared font to give them).
        - Apply AppData.Opacity to all forms (Windows only).
        - Basic support for an uninstaller: it can find out where the app was installed.
@@ -103,9 +104,6 @@ USES
     Winapi.Windows, System.Win.Registry,
   {$ENDIF}
 
-  {$IFDEF ANDROID}
-   Androidapi.Helpers, Androidapi.JNI.JavaTypes, Androidapi.JNI.GraphicsContentViewText,
-  {$ENDIF}
   {$IFDEF MacOS}
    Posix.Stdlib, Posix.Unistd,
   {$ENDIF}
@@ -165,6 +163,7 @@ TYPE
    --------------------------------------------------------------------------------------------------}
     procedure SetMaxPriority;
     property FormLog: TfrmRamLog read getLogForm;   //Created at runtime, as/if necessary
+    procedure PopUpLogWindow; override;             // Creates the log form if necessary, then shows it. A warning or an error calls it too, when ShowLogOnError is on.
     procedure LogFormDestroyed(Form: TfrmRamLog);   // Called only by TfrmRamLog.FormDestroy
   end;
 
@@ -190,7 +189,6 @@ begin
   { App stuff }
   Application.Initialize;                         // Note: Emba: Although Initialize is the first method called in the main project source code, it is not the first code that is executed in a GUI application. For example, in Delphi, the application first executes the initialization section of all the units used by the Application. in modern Delphi (non-.NET), you can remove Application.Initialize without breaking your program. The method is almost empty and no longer plays a critical role in setting up the VCL or application environment. Its historical purpose was to initialize COM and CORBA, but since those are no longer used, the method is effectively redundant.
   Application.Title    := aAppName;
-  Application.ShowHint := TRUE;                   // Set later via the HintType property. It is true by default anyway
   FPendingAutoStates   := TList<TPendingAutoState>.Create;
   TMessageManager.DefaultManager.SubscribeToMessage(TAfterCreateFormHandle, formHandleCreated);  // Unsubscribed in Destroy
 
@@ -226,12 +224,20 @@ begin
           do doLogError('TAppData.Destroy: saveBeforeExit failed for '+ Screen.Forms[i].Name+ ' ('+ Screen.Forms[i].ClassName+ '): '+ E.ClassName+ ' - '+ E.Message);
         end;
 
+  { From here on a warning must not create the log form again, and a request that waits in the queue of the main thread must not reach a freed TAppData }
+  if RamLog <> NIL
+  then RamLog.OnNoViewer:= NIL;
+  TThread.RemoveQueuedEvents(PopUpLogWindow);
+
   { Destroy the log form NOW, while RamLog is still alive - if it still exists.
     In an app that called Application.Run (CASE 1 in the FINALIZATION comment), DoneApplication already freed it, and LogFormDestroyed set FFormLog to NIL. Before that NIL, this line freed the dead form a second time (FastMM: "A virtual method was called on a freed object", TfrmRamLog, 2026-09-26).
     In an app that never called Run (CASE 2), TApplication owns the form but is destroyed only in the platform unit's finalization - AFTER this one.
     If we left the log form to die there, its FormDestroy/TLogViewer.Destroy would call UnregisterLogObserver on the ALREADY FREED RamLog (freed below, in TAppDataCore.Destroy) and TfrmRamLog.SaveSettings would hit a NIL AppData.
     Freeing it here keeps the whole teardown inside a live-AppData context.
-    TComponent.Destroy unhooks it from Application. }
+    TComponent.Destroy unhooks it from Application.
+    Hidden first: a warning can have shown it, and TLightForm.Destroy asserts that nobody frees a visible form. }
+  if FFormLog <> NIL
+  then FFormLog.Hide;
   FreeAndNil(FFormLog);
 
   { In an app that never called Run, the forms outlive this object (CASE 2 in the FINALIZATION comment). A form handle created after this point must not call a freed TAppData. }
@@ -303,7 +309,7 @@ end;
 procedure TAppData.CreateForm(aClass: TComponentClass; OUT aReference; aAutoState: TAutoState = asPosOnly; AOwner: TComponent = NIL);
 VAR
   Pending: TPendingAutoState;
-  i: Integer;
+  Before: Integer;
 begin
   { Add to pending list BEFORE creating form.
     This ensures GetAutoState can find it when Loaded is called during form creation.
@@ -311,23 +317,24 @@ begin
   Pending.ClassName:= aClass.ClassName;
   Pending.AutoState:= aAutoState;
   Pending.QueuedBeforeRun:= Initializing;  // Track if queued before Run (DPR) or created dynamically
-  FPendingAutoStates.Add(Pending);
+  Before:= FPendingAutoStates.Count;
+  if AOwner <> NIL
+  then FPendingAutoStates.Insert(0, Pending)                  // Created at once, so GetAutoState must find this entry before that of a queued form of the same class
+  else FPendingAutoStates.Add(Pending);
 
   if AOwner <> NIL
   then TComponent(aReference):= aClass.Create(AOwner)         // Explicit owner — destruction order guaranteed
   else Application.CreateForm(aClass, aReference);            // Reference may be NIL if form creation is deferred
 
-  { If form was created immediately (reference not nil), AutoState was already set via GetAutoState in Loaded.
-    Clean up any remaining pending entry.
-    Delete the OLDEST matching entry (lowest index) — GetAutoState also consumes the oldest entry first.
-    Both loops MUST agree on FIFO order, otherwise with two queued forms of the same class GetAutoState consumes one entry and this cleanup deletes the other, leaving a desynced list (one form gets the wrong AutoState, the other raises 'Form was not created via AppData.CreateForm'). }
-  if TObject(aReference) <> NIL then
-    for i := 0 to FPendingAutoStates.Count - 1 do
-      if FPendingAutoStates[i].ClassName = aClass.ClassName then
-      begin
-        FPendingAutoStates.Delete(i);
-        Break;
-      end;
+  { The form was created at once (reference not nil): GetAutoState took its entry in Loaded.
+    An entry is left only when nobody took one, for example for a class that is not a TLightForm. Then the list is longer than before.
+    Without that test the entry of another form of the same class, still queued, was deleted, and that form raised 'Form was not created via AppData.CreateForm'. }
+  if (TObject(aReference) <> NIL) AND (FPendingAutoStates.Count > Before) then
+    if AOwner = NIL
+    then FPendingAutoStates.Delete(FPendingAutoStates.Count - 1)
+    else
+      if FPendingAutoStates[0].ClassName = Pending.ClassName      // With another class at the top, the new entry belongs to a form that this form queued in its own OnCreate, before Run. It must stay
+      then FPendingAutoStates.Delete(0);
   // If reference is NIL, form is queued for later - pending entry remains for GetAutoState
 end;
 
@@ -457,6 +464,27 @@ begin
 end;
 
 
+{ Shows the log window, whatever ShowLogOnError says. Called by the program, and by RamLog when a warning or an error finds no viewer (TRamLog.OnNoViewer; RamLog tests ShowLogOnError itself).
+  The inherited routine shows the window of a viewer that already observes RamLog. The log form is created on demand here (the VCL TAppData.CreateMainForm creates it at startup), so without getLogForm there may be no viewer, and nothing would appear.
+  Before the main form exists the log form is not created: FMX would only queue it, and the first queued form becomes the main form (TApplication.CreateMainForm, FMX.Forms.pas).
+  IsRealCreateFormsCalled is tested too, because a program can set Application.MainForm itself while FMX still queues the forms. }
+procedure TAppData.PopUpLogWindow;
+begin
+  if TThread.CurrentThread.ThreadID <> MainThreadID then
+    begin
+      TThread.Queue(NIL, PopUpLogWindow);   { A form must be created in the main thread }
+      EXIT;
+    end;
+
+  if (Application.MainForm <> NIL)
+  AND Application.IsRealCreateFormsCalled
+  AND NOT Application.Terminated
+  then getLogForm;
+
+  inherited PopUpLogWindow;
+end;
+
+
 { TApplication owns the log form, so it can free the form behind our back (DoneApplication). Forget it, or TAppData.Destroy frees it a second time. }
 procedure TAppData.LogFormDestroyed(Form: TfrmRamLog);
 begin
@@ -472,7 +500,7 @@ end;
 {Summary
 
     macOS  : Uses launchctl to manage startup items.
-    Android: Uses broadcast receivers to trigger actions at boot.
+    Android: Not written yet: returns FALSE and logs a warning. It would use broadcast receivers to trigger actions at boot.
     Linux  : Uses .desktop files in the ~/.config/autostart directory to manage startup items.
 
     To-Do: Ensure that we handle permissions and platform-specific requirements properly. For example, on Android, we need to declare the appropriate permissions in the manifest file, and on Linux, ensure the .desktop file has the correct permissions. }
@@ -569,27 +597,11 @@ end;
 
 
 {$IFDEF ANDROID}
+{ Not written yet. It needs a broadcast receiver for BOOT_COMPLETED, declared in the manifest of the program. }
 function TAppData.RunFileAtStartup(const FilePath: string; Active: Boolean): Boolean;
-var
-  Intent: JIntent;
-  Receiver: JComponentName;
 begin
-  Intent := TJIntent.Create;
-  Receiver := TJComponentName.JavaClass.init(TAndroidHelper.Context.getPackageName, StringToJString('com.myapp.BootReceiver'));
-
-  if Active then
-  begin
-    Intent.setComponent(Receiver);
-    Intent.setAction(TJIntent.JavaClass.ACTION_BOOT_COMPLETED);
-    TAndroidHelper.Context.sendBroadcast(Intent);
-    Result := True;
-  end
-  else
-  begin
-    { Unregister the receiver (implementation depends on how you registered it).
-      This is just a placeholder for the actual implementation. }
-    Result := True;
-  end;
+  doLogWarn('RunFileAtStartup is not implemented on Android.');
+  Result:= FALSE;
 end;
 {$ENDIF}
 
