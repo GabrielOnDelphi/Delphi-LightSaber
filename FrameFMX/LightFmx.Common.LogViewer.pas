@@ -90,6 +90,7 @@ TYPE
      procedure Notification(AComponent: TComponent; Operation: TOperation); override;
      procedure setUpRows;
      function DefinePresentationName: string; override;
+     function FilteredText: string;
    public
      constructor Create(AOwner: TComponent); override;
      destructor Destroy; override;
@@ -547,12 +548,13 @@ end;
 -------------------------------------------------------------------------------------------------------------}
 
 { ILogObserver implementation - shows the form containing this control.
-  Bails out if the host form is being destroyed (see FFormDestroying field comment). }
+  Bails out if the host form is being destroyed (see FFormDestroying field comment), and when nobody is at the keyboard (TAppDataCore.Unattended). }
 procedure TLogViewer.PopUpWindow;
 VAR
   ParentForm: TCommonCustomForm;
 begin
-  if FFormDestroying then EXIT;
+  if FFormDestroying
+  OR TAppDataCore.Unattended then EXIT;
 
   ParentForm:= GetParentForm(Self);
   if Assigned(ParentForm) then
@@ -619,13 +621,12 @@ end;
    TEXT UTILITIES / MISC
 -------------------------------------------------------------------------------------------------------------}
 
-{ Copies only the visible (filtered) lines to clipboard }
-procedure TLogViewer.CopyVisible;
+{ The messages of all lines that pass the verbosity filter, also of those scrolled out of view }
+function TLogViewer.FilteredText: string;
 VAR
   i: Integer;
   Lines: TStringList;
   CurLine: PLogLine;
-  ClipboardService: IFMXClipboardService;
 begin
   Lines:= TStringList.Create;
   try
@@ -640,14 +641,21 @@ begin
     finally
       Lines.EndUpdate;
     end;
-
-    if TPlatformServices.Current.SupportsPlatformService(IFMXClipboardService, ClipboardService)
-    then ClipboardService.SetClipboard(Lines.Text)
-    else
-      AppDataCore.LogError('TLogViewer.CopyVisible: the clipboard service is not available on this platform.');
+    Result:= Lines.Text;
   finally
     FreeAndNil(Lines);
   end;
+end;
+
+
+{ Copies only the visible (filtered) lines to clipboard }
+procedure TLogViewer.CopyVisible;
+VAR ClipboardService: IFMXClipboardService;
+begin
+  if TPlatformServices.Current.SupportsPlatformService(IFMXClipboardService, ClipboardService)
+  then ClipboardService.SetClipboard(FilteredText)
+  else
+    AppDataCore.LogError('TLogViewer.CopyVisible: the clipboard service is not available on this platform.');
 end;
 
 
