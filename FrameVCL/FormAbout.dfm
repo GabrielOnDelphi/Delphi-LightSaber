@@ -14,8 +14,8 @@ object frmAboutApp: TfrmAboutApp
   DoubleBuffered = True
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
-  Font.Height = -11
-  Font.Name = 'Tahoma'
+  Font.Height = -12
+  Font.Name = 'Segoe UI'
   Font.Style = []
   Font.Quality = fqClearTypeNatural
   FormStyle = fsStayOnTop
@@ -61,8 +61,8 @@ object frmAboutApp: TfrmAboutApp
         'd it from our children'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clTeal
-      Font.Height = -11
-      Font.Name = 'Tahoma'
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
       Font.Style = []
       Font.Quality = fqClearTypeNatural
       ParentFont = False
@@ -174,8 +174,8 @@ object frmAboutApp: TfrmAboutApp
       Caption = 'Online License Agreement'
       Font.Charset = ANSI_CHARSET
       Font.Color = clBlue
-      Font.Height = -11
-      Font.Name = 'Arial'
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
       Transparent = True

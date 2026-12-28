@@ -58,8 +58,8 @@ object frmPower: TfrmPower
           Caption = 'CPU utilization (all programs)'
           Font.Charset = EASTEUROPE_CHARSET
           Font.Color = clWindowText
-          Font.Height = -11
-          Font.Name = 'Arial'
+          Font.Height = -12
+          Font.Name = 'Segoe UI'
           Font.Style = []
           ParentFont = False
         end

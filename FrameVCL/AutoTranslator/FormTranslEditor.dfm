@@ -222,8 +222,8 @@ object frmTranslEditor: TfrmTranslEditor
       Caption = 'Google translator'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clBlue
-      Font.Height = -11
-      Font.Name = 'Tahoma'
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
       Transparent = True
@@ -241,8 +241,8 @@ object frmTranslEditor: TfrmTranslEditor
       Caption = 'DeepL translator'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clBlue
-      Font.Height = -11
-      Font.Name = 'Tahoma'
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
       Transparent = True

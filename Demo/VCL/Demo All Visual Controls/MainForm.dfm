@@ -267,8 +267,8 @@ object frmMain: TfrmMain
           Align = alClient
           Font.Charset = ANSI_CHARSET
           Font.Color = clWindowText
-          Font.Height = -11
-          Font.Name = 'Tahoma'
+          Font.Height = -12
+          Font.Name = 'Segoe UI'
           Font.Style = []
           Lines.Strings = (
             'Cubic RichEdit')
@@ -298,8 +298,8 @@ object frmMain: TfrmMain
             'a vertical scroll bar (MinHeight).'
           Font.Charset = ANSI_CHARSET
           Font.Color = clWindowText
-          Font.Height = -11
-          Font.Name = 'Tahoma'
+          Font.Height = -12
+          Font.Name = 'Segoe UI'
           Font.Style = []
           Lines.Strings = (
             'TRichEditResize'
@@ -481,8 +481,8 @@ object frmMain: TfrmMain
         TopBar.Color = clNavy
         TopBar.Font.Charset = DEFAULT_CHARSET
         TopBar.Font.Color = clWhite
-        TopBar.Font.Height = -11
-        TopBar.Font.Name = 'Tahoma'
+        TopBar.Font.Height = -12
+        TopBar.Font.Name = 'Segoe UI'
         TopBar.Font.Style = [fsBold]
         TopBar.ParentColor = False
         TopBar.ParentFont = False
@@ -799,7 +799,7 @@ object frmMain: TfrmMain
         Button.Font.Charset = DEFAULT_CHARSET
         Button.Font.Color = clWindowText
         Button.Font.Height = -27
-        Button.Font.Name = 'Tahoma'
+        Button.Font.Name = 'Segoe UI'
         Button.Font.Style = []
         Button.ParentFont = False
         Button.TabOrder = 0

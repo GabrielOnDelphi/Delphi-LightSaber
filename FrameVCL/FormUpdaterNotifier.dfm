@@ -38,7 +38,7 @@ object FrmUpdater: TFrmUpdater
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
     Font.Height = -16
-    Font.Name = 'Arial'
+    Font.Name = 'Segoe UI'
     Font.Style = [fsBold]
     Font.Quality = fqProof
     ParentBiDiMode = False
@@ -153,7 +153,7 @@ object FrmUpdater: TFrmUpdater
             Font.Charset = DEFAULT_CHARSET
             Font.Color = clBlue
             Font.Height = -12
-            Font.Name = 'Arial'
+            Font.Name = 'Segoe UI'
             Font.Style = []
             Font.Quality = fqProof
             ParentColor = False
@@ -174,7 +174,7 @@ object FrmUpdater: TFrmUpdater
             Font.Charset = DEFAULT_CHARSET
             Font.Color = clBlue
             Font.Height = -12
-            Font.Name = 'Arial'
+            Font.Name = 'Segoe UI'
             Font.Style = []
             Font.Quality = fqProof
             ParentColor = False
@@ -193,7 +193,7 @@ object FrmUpdater: TFrmUpdater
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
         Font.Height = -12
-        Font.Name = 'Arial'
+        Font.Name = 'Segoe UI'
         Font.Style = []
         Font.Quality = fqProof
         Lines.Strings = (

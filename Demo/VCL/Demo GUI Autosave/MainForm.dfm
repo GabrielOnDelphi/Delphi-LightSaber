@@ -12,7 +12,7 @@ object frmTester: TfrmTester
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
   Font.Height = -13
-  Font.Name = 'Tahoma'
+  Font.Name = 'Segoe UI'
   Font.Style = []
   Menu = MainMenu
   Position = poDesigned
@@ -143,8 +143,8 @@ object frmTester: TfrmTester
   object FontDialog: TFontDialog
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
-    Font.Height = -11
-    Font.Name = 'Tahoma'
+    Font.Height = -12
+    Font.Name = 'Segoe UI'
     Font.Style = []
     Left = 106
     Top = 23

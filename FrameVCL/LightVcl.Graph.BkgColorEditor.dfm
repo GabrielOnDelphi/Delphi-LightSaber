@@ -377,7 +377,7 @@ object frmBorderEditor: TfrmBorderEditor
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWindowText
         Font.Height = -12
-        Font.Name = 'Tahoma'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentColor = False
         ParentFont = False

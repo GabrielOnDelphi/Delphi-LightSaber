@@ -11,8 +11,8 @@ object frmMain: TfrmMain
   DoubleBuffered = True
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
-  Font.Height = -11
-  Font.Name = 'Arial'
+  Font.Height = -12
+  Font.Name = 'Segoe UI'
   Font.Style = []
   Position = poDesigned
   ScreenSnap = True
@@ -2809,7 +2809,7 @@ object frmMain: TfrmMain
       Font.Charset = ANSI_CHARSET
       Font.Color = clWindowText
       Font.Height = -21
-      Font.Name = 'Arial'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentColor = False
       ParentFont = False
@@ -2828,8 +2828,8 @@ object frmMain: TfrmMain
       Caption = 'Click here'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clBlue
-      Font.Height = -11
-      Font.Name = 'Tahoma'
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
       Visible = False
@@ -2877,7 +2877,7 @@ object frmMain: TfrmMain
     object btnResetIni: TButton
       Left = 80
       Top = 315
-      Width = 214
+      Width = 225
       Height = 25
       Hint = 
         'If you have problems with the program, reinstalling to fix the p' +

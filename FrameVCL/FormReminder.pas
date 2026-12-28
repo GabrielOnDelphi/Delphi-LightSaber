@@ -45,7 +45,7 @@ CONST
   { Desktop reminder text settings }
   REMINDER_TEXT_X = 10;
   REMINDER_TEXT_Y = 10;
-  REMINDER_FONT_NAME = 'Arial';
+  REMINDER_FONT_NAME = 'Segoe UI';
   REMINDER_FONT_SIZE = 30;
 
 TYPE
