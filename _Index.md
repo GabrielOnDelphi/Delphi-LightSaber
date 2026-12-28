@@ -9,7 +9,7 @@
 > Scope: the reusable library units only (`LightCore.*`, `LightVcl.*`, `LightFmx.*`).
 > Excludes Form*.pas UI plumbing, tests, demos, and External\ 3rd-party code.
 
-## LightCore.AppData (28)
+## LightCore.AppData (27)
 
 ```pascal
 function getLastUsedFolder: string;
@@ -30,12 +30,11 @@ procedure loadSettings; virtual;
 procedure saveSettings; virtual;
 procedure defaultSettings; virtual;
 procedure setHintType(const Value: THintType); virtual;
-procedure AfterConstruction; override;
 function CheckSysDir: Boolean;
 procedure Minimize; virtual;
 function BetaTesterMode: Boolean;
 function IsHardCodedExp(Year, Month, Day: word): Boolean;
-procedure PopUpLogWindow;
+procedure PopUpLogWindow; virtual; // Shows the window of the newest viewer of RamLog. Also called when a warning/error finds no viewer (TRamLog.OnNoViewer), so a descendant can create the log window here.
 function CommandLinePath: string;
 procedure ExtractPathFromCmdLine(MixedInput: string; OUT Path, Parameters: string);
 function FindCmdLineSwitch(const Switch: string; IgnoreCase: Boolean): Boolean; deprecated 'Use System.SysUtils.FindCmdLineSwitch';
@@ -141,14 +140,6 @@ function Given(CONST Name: string): Boolean; { Distinguishes 'absent' from 'expl
 function PositionalCount: Integer;
 function Positional(Index: Integer): string; { 1-based like ParamStr. Beyond PositionalCount returns '' (optional positionals).
 function UsageText: string; { 'Switches:' + one aligned line per registered switch }
-```
-
-## LightCore.CpuUsageProcess (3)
-
-```pascal
-function CoreUsage: Single; { Per-core usage (0..100). One core at max on 4-core CPU returns 100% }
-function CpuUsage: Single; { Total CPU usage (0..100). One core at max on 4-core CPU returns 25% }
-function ReadTimeStampCounter: UInt64; { The processor's time-stamp counter (RDTSC): the clock QueryProcessCycleTime counts in }
 ```
 
 ## LightCore.Debugger (14)
@@ -328,13 +319,14 @@ procedure WriteFields(Stream: TLightStream); override;
 procedure ReadFields (Stream: TLightStream; Version: Word); override;
 ```
 
-## LightCore.HTML (26)
+## LightCore.HTML (27)
 
 ```pascal
 function GetBodyFromHtml (CONST AHTML: string): string; { Get the HTML code contained between the <Body> tags }
 function GenerateHTMLHeader (CONST Title, MetaDescription, Keywords, CssFile: string): string; { Old name: GenerateStandardHTMLHeader }
 function HtmlEscape (CONST S: string): string; { Escape &<>" so plain text is safe inside HTML markup and double-quoted attribute values }
 function HtmlUnescape (CONST S: string): string; { Reverse of HtmlEscape: decode ONLY the four entities it emits (&amp; &lt; &gt; &quot;); &amp; last }
+function HtmlDecode (CONST S: string): string; { As TNetEncoding.HTML.Decode, but safe for a text that ends in the middle of an entity. Knows &amp; &apos; &lt; &gt; &quot; and the numbers (&#39; &#x27;), not &nbsp; }
 function FindQuoteStart (CONST HtmlTag: string; StartAt: Integer): Integer;
 function FindQuoteEnd (CONST HtmlTag: string; StartAt: Integer): Integer;
 function ExtractLine (CONST HtmlBody, LineStart: string): string;
@@ -357,6 +349,55 @@ function SanitizeText (CONST URL: string): UTF8String; { Encode a string into a 
 function IsSafeHtmlChar (CONST Ch: Integer): Boolean;
 function FixHtmlFormatings(Body: TStringList): string; overload;
 procedure FixHtmlFormatings(CONST FileName: string); overload;
+```
+
+## LightCore.Hw.CpuUsageProcess (3)
+
+```pascal
+function CoreUsage: Single; { Per-core usage (0..100). One core at max on 4-core CPU returns 100% }
+function CpuUsage: Single; { Total CPU usage (0..100). One core at max on 4-core CPU returns 25% }
+function ReadTimeStampCounter: UInt64; { The processor's time-stamp counter (RDTSC): the clock QueryProcessCycleTime counts in }
+```
+
+## LightCore.Hw.ProcessCpuMonitor (8)
+
+```pascal
+function FindPrevSample(PID: DWORD; CONST Name: string): Integer;
+function FindSmoothed(CONST Name: string): Integer;
+procedure UpdateSmoothed(CONST Name: string; RawCpu: Single);
+procedure DecayUnseen(CONST Agg: array of RAggregated; AggCount: Integer);
+procedure PruneSmoothed;
+procedure Sample;
+function GetTopCpu(Index: Integer): RProcessInfo;
+function GetTopRam(Index: Integer): RProcessInfo;
+```
+
+## LightCore.Hw.ProcessDiskMonitor (23)
+
+```pascal
+function bufferCardinal(Offset: Int64): Cardinal;
+function bufferInt64 (Offset: Int64): Int64;
+function bufferAddress (Offset: Int64): NativeUInt;
+function readEntry(Offset, EndOffset: Int64; OUT Item: RProcessCounter): Boolean;
+procedure clear;
+procedure clearShort;
+procedure clearPassedSlots(NewTime: Int64);
+procedure removeEmptyPrograms;
+procedure addBytes(CONST ExeName: string; Bytes, Time: Int64; ToShort: Boolean);
+procedure addDifferences(CONST Items: TProcessCounters; Time: Int64; ToShort: Boolean);
+function topList(LongPeriod: Boolean): TDiskWriters;
+function historySizeLimit: Int64;
+function queryWindows: Boolean; virtual;
+function Sample: Boolean; { ReadProcesses + AddReading. Returns FALSE if Windows does not give the numbers }
+function ReadProcesses(OUT Items: TProcessCounters; OUT ReadingTime: Int64): Boolean; { Reads the counters of all running programs. Changes no sum }
+procedure AddReading(CONST Items: TProcessCounters; ReadingTime: Int64); { Does all the sums. Never asks a clock, so a test can feed it with made-up readings }
+function TopShort: TDiskWriters; { The last 10 minutes. At most TOP_N programs, the biggest writer first, only programs that wrote something }
+function TopLong : TDiskWriters; { The last 12 hours }
+function CoveredShort: Integer; { Minutes really covered by TopShort: 0..10 }
+function CoveredLong : Integer; { Minutes really covered by TopLong: 0..720. Counts from the first reading in the history, also across a restart of the program }
+function Available: Boolean;
+function LoadHistory(CONST FileName: string): Boolean;
+function SaveHistory(CONST FileName: string): Boolean;
 ```
 
 ## LightCore.INIFile (20)
@@ -427,10 +468,12 @@ procedure WriteDate (CONST Identifier: string; d: TDateTime);
 function ReadDate (CONST Identifier: string; DefaultVal: TDateTime): TDateTime;
 ```
 
-## LightCore.Internet.CommonWebDown (1)
+## LightCore.Internet.CommonWebDown (3)
 
 ```pascal
 function GetUnsplashImage(CONST URL, LocalFile: string): Boolean;
+function DownloadUnsplashPage(CONST URL: string; OUT ErrorMsg: string): string;
+function ExtractUnsplashImageUrl(CONST HTMLBody: string): string;
 ```
 
 ## LightCore.Internet.Email (13)
@@ -457,18 +500,39 @@ function EmailSortByDomain (CONST InptList: TStrings): TStringList; { SORT }
 function SendEmail( SMTP: TIdSMTP;
 ```
 
-## LightCore.Internet.Ftp (9)
+## LightCore.Internet.Ftp (30)
 
 ```pascal
 procedure Clear;
 procedure Read (Stream: TLightStream);
 procedure Write(Stream: TLightStream);
 procedure DoProgress(const Msg: string);
+procedure run(const Action: TFtpAction; MayRepeat: Boolean= TRUE);
+procedure reconnect(Pause: Cardinal; const Reason: string);
+function pauseBefore(TryNo: Integer; Waited: Cardinal): Cardinal; { ms }
+procedure waitPatiently(Pause: Cardinal; const Lost: string);
+function isLost(E: Exception): Boolean;
+procedure closeSocket;
+procedure giveUp;
+procedure rememberDir;
+function listed(const Name: string; FoldersOnly, IgnoreCase: Boolean): Boolean;
+procedure doze(Ms: Integer); virtual; { A part of a wait between two tries. The window of the program goes on to answer }
+procedure StartAutoReconnect; { Call it when the session is open }
+procedure StopAutoReconnect;
 procedure UploadFolder (const LocalDir, RemoteDir, Filter: string); {todo 1: report a percentage via OnProgress, not just per-file text }
 procedure PutFile (const LocalFile, RemoteName: string; Append: Boolean= FALSE);
+procedure GetFile (const RemoteName: string; Dest: TStream);
 procedure ChangeDirForce (const SubDir: string);
+procedure ChangeDir (const Dir: string);
+procedure ChangeDirUp;
 procedure NavigateTo (const RemotePath: string);
 function DirectoryExists (const Dir: string): Boolean;
+function CurrentDir: string;
+procedure ListDir; { The result is in Ftp.DirectoryListing }
+function FileSize (const RemoteName: string): Int64; { -1 when the server gives no size }
+procedure DeleteFile (const RemoteName: string);
+procedure RemoveDir (const RemoteName: string);
+function IsTooManyClients(E: Exception): Boolean; { TRUE for the reply 530 of a server that takes no more connections now. The code is that of a wrong password, but the login may be right, and a later try can work }
 ```
 
 ## LightCore.Internet.HTMLImg (8)
@@ -1164,47 +1228,6 @@ function ProcessRunning (CONST ExeFileName: string): Boolean;
 function KillProcess (CONST ExeName: string): Boolean;
 ```
 
-## LightCore.ProcessCpuMonitor (8)
-
-```pascal
-function FindPrevSample(PID: DWORD; CONST Name: string): Integer;
-function FindSmoothed(CONST Name: string): Integer;
-procedure UpdateSmoothed(CONST Name: string; RawCpu: Single);
-procedure DecayUnseen(CONST Agg: array of RAggregated; AggCount: Integer);
-procedure PruneSmoothed;
-procedure Sample;
-function GetTopCpu(Index: Integer): RProcessInfo;
-function GetTopRam(Index: Integer): RProcessInfo;
-```
-
-## LightCore.ProcessDiskMonitor (23)
-
-```pascal
-function bufferCardinal(Offset: Int64): Cardinal;
-function bufferInt64 (Offset: Int64): Int64;
-function bufferAddress (Offset: Int64): NativeUInt;
-function readEntry(Offset, EndOffset: Int64; OUT Item: RProcessCounter): Boolean;
-procedure clear;
-procedure clearShort;
-procedure clearPassedSlots(NewTime: Int64);
-procedure removeEmptyPrograms;
-procedure addBytes(CONST ExeName: string; Bytes, Time: Int64; ToShort: Boolean);
-procedure addDifferences(CONST Items: TProcessCounters; Time: Int64; ToShort: Boolean);
-function topList(LongPeriod: Boolean): TDiskWriters;
-function historySizeLimit: Int64;
-function queryWindows: Boolean; virtual;
-function Sample: Boolean; { ReadProcesses + AddReading. Returns FALSE if Windows does not give the numbers }
-function ReadProcesses(OUT Items: TProcessCounters; OUT ReadingTime: Int64): Boolean; { Reads the counters of all running programs. Changes no sum }
-procedure AddReading(CONST Items: TProcessCounters; ReadingTime: Int64); { Does all the sums. Never asks a clock, so a test can feed it with made-up readings }
-function TopShort: TDiskWriters; { The last 10 minutes. At most TOP_N programs, the biggest writer first, only programs that wrote something }
-function TopLong : TDiskWriters; { The last 12 hours }
-function CoveredShort: Integer; { Minutes really covered by TopShort: 0..10 }
-function CoveredLong : Integer; { Minutes really covered by TopLong: 0..720. Counts from the first reading in the history, also across a restart of the program }
-function Available: Boolean;
-function LoadHistory(CONST FileName: string): Boolean;
-function SaveHistory(CONST FileName: string): Boolean;
-```
-
 ## LightCore.Reports (2)
 
 ```pascal
@@ -1894,12 +1917,11 @@ function ShortenString (CONST s: string; MaxLength: Integer): string; { Cuts the
 function CollapseAndTruncate(CONST s: string; MaxChars: Integer): string; { One line, cut at the end: 'First words of a long te...'. For a label made of free text }
 ```
 
-## LightFmx.Common.AppData.Form (26)
+## LightFmx.Common.AppData.Form (25)
 
 ```pascal
 procedure FormKeyUp(Sender: TObject; var Key: Word; var KeyChar: WideChar; Shift: TShiftState);
 procedure btnOsBackClick(Sender: TObject);
-procedure SetGuiProperties(Form: TForm);
 procedure HandleVKStateChange(const Sender: TObject; const M: TMessage);
 procedure QueuedPostInitialize; { Deferred from Loaded via ForceQueue. A NAMED method (not an anonymous block) so Destroy can cancel the pending entry with TThread.RemoveQueuedEvents — an anonymous TThreadProcedure cannot be removed, and a form freed before the queue drains would be dereferenced (use-after-free) when the block finally runs. }
 procedure RegisterInsetsListener; { Subscribe (once, app-wide) to FMX's inset-changed callback so padding is re-applied the moment insets arrive and on every later change. See ApplyAndroidWindowInsets. }
@@ -1925,7 +1947,7 @@ procedure MaximizeVertically;
 procedure ApplyAndroidWindowInsets;
 ```
 
-## LightFmx.Common.AppData (21)
+## LightFmx.Common.AppData (22)
 
 ```pascal
 function getLogForm: TfrmRamLog;
@@ -1948,6 +1970,7 @@ function GetAutoState(Form: TForm): TAutoState; // Called from TLightForm.Loaded
 procedure ShowModal(aForm: TForm); // Available everywhere except Android
 procedure ApplyOpacity(Form: TCommonCustomForm); // Windows only. Does nothing on the other platforms
 procedure SetMaxPriority;
+procedure PopUpLogWindow; override; // Creates the log form if necessary, then shows it. A warning or an error calls it too, when ShowLogOnError is on.
 procedure LogFormDestroyed(Form: TfrmRamLog); // Called only by TfrmRamLog.FormDestroy
 ```
 
@@ -2092,7 +2115,7 @@ procedure LoadSettings;
 procedure SaveSettings;
 ```
 
-## LightFmx.Common.LogViewer (28)
+## LightFmx.Common.LogViewer (29)
 
 ```pascal
 procedure setShowDate(const Value: Boolean);
@@ -2110,6 +2133,7 @@ procedure Resize; override;
 procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 procedure setUpRows;
 function DefinePresentationName: string; override;
+function FilteredText: string;
 procedure Clear;
 procedure RegisterVerbFilter(TrackBar: TFmxObject); {TLogVerbFilter}
 procedure ConstructInternalRamLog;
@@ -2492,20 +2516,6 @@ function StringFromClipboard (CONST MaxWaitTime: Cardinal= 5000): string; { Retu
 function StringFromClipboardTSL(CONST MaxWaitTime: Cardinal= 5000): TStringList; { Returns NIL if clipboard has no text; caller must free result }
 ```
 
-## LightVcl.Common.CpuMonitor (9)
-
-```pascal
-function queryIdle(VAR BufferLength: Cardinal; VAR ProcessorIdleCycleTime: UInt64): Boolean;
-function Usage: Integer; { Collect a sample and return current CPU usage (0..100). Returns -1 on API error. }
-function Average: Integer; { Rolling average of last CPU_HISTORY_SIZE samples (0..100). Returns 0 if no data. }
-procedure OnTimer(Sender: TObject);
-procedure Reset;
-procedure LoadFromIni(IniFile: TIniFileEx); { A missing key gives the default of Reset. Does not touch LastCpuUsage. }
-procedure SaveToIni (IniFile: TIniFileEx);
-function CpuIsBusy: Boolean; { Returns TRUE when CPU >= HighCpuThreshold or on battery. Meaning: wallpaper change should be skipped. }
-function BusyReason: string; { Why CpuIsBusy is TRUE, in words for the user. '' when it is FALSE. }
-```
-
 ## LightVcl.Common.Debugger (12)
 
 ```pascal
@@ -2565,12 +2575,51 @@ procedure ExecuteAndGetOutDyn(CONST CmdLine: string; CONST Output: TProc<string>
 function ExecuteFile(CONST ExeFile: string; Params: string = '';
 function ExecuteFileEx(CONST ExeFile: string; Params: string = '';
 function ExecuteFileAndWait(CONST ExeFile: string; Params: string = '';
-function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND = 0): Boolean;
+function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND = 0; Wait: Boolean = FALSE): Boolean;
 procedure ExecuteURL(URL: string);
 procedure ExecuteSendEmail(EmailAddress: string);
 procedure ExecuteExplorer(Path: string);
 function ExecuteExplorerSelect(FileName: string): Boolean;
 procedure ExecuteControlPanel_ScreenRes;
+```
+
+## LightVcl.Common.Hw.CpuMonitor (9)
+
+```pascal
+function queryIdle(VAR BufferLength: Cardinal; VAR ProcessorIdleCycleTime: UInt64): Boolean;
+function Usage: Integer; { Collect a sample and return current CPU usage (0..100). Returns -1 on API error. }
+function Average: Integer; { Rolling average of last CPU_HISTORY_SIZE samples (0..100). Returns 0 if no data. }
+procedure OnTimer(Sender: TObject);
+procedure Reset;
+procedure LoadFromIni(IniFile: TIniFileEx); { A missing key gives the default of Reset. Does not touch LastCpuUsage. }
+procedure SaveToIni (IniFile: TIniFileEx);
+function CpuIsBusy: Boolean; { Returns TRUE when CPU >= HighCpuThreshold or on battery. Meaning: wallpaper change should be skipped. }
+function BusyReason: string; { Why CpuIsBusy is TRUE, in words for the user. '' when it is FALSE. }
+```
+
+## LightVcl.Common.Hw.PowerUtils (20)
+
+```pascal
+function SystemSleep (ForceCritical: Boolean= FALSE): Boolean;
+function SystemHibernate(ForceCritical: Boolean= FALSE): Boolean;
+function SetSuspendState(Hibernate, ForceCritical, DisableWakeEvent: Boolean): Boolean; stdcall; external 'powrprof.dll' name 'SetSuspendState';
+function WinExit (Flags: integer): boolean; // Shut down, restart or logs off Windows
+function WinExitNeedsPrivilege(Flags: Integer): Boolean; // TRUE when ExitWindowsEx needs SeShutdownPrivilege for these flags
+function WinShutDown (Force, Reboot: Boolean): Boolean; overload;
+procedure WinShutDown; overload;
+function IsHibernateAllowed : Boolean; stdcall; external 'powrprof.dll' name 'IsPwrHibernateAllowed'; // Does not work on WinNT 4.0 or Win95.
+function IsPwrSuspendAllowed : Boolean; stdcall; external 'powrprof.dll' name 'IsPwrSuspendAllowed';
+function IsPwrShutdownAllowed: Boolean; stdcall; external 'powrprof.dll' name 'IsPwrShutdownAllowed';
+function InitSystemShutdown(CONST ComputerName: WideString; Reboot, Force: Boolean; const Msg: string; TimeOut: Cardinal=0): Boolean; // Shut down, restart a machine with showing an optional warning message.
+function InitSystemShutdownPrivilege(CONST ComputerName: WideString): string; // The privilege InitiateSystemShutdown needs for this machine name
+function PowerStatus: TPowerType;
+function PowerStatusString: string;
+function BatteryLeft : Integer;
+function BatteryAsText: string;
+procedure MonitorsOff;
+procedure MonitorsSleep;
+function TurnScreenSaverOn: Boolean;
+function IsScreenSaverOn: Boolean;
 ```
 
 ## LightVcl.Common.IniFile (15)
@@ -2593,7 +2642,7 @@ procedure ReadGroup (WinCtrl: TWinControl);
 procedure WriteGroup (WinCtrl: TWinControl);
 ```
 
-## LightVcl.Common.IO (21)
+## LightVcl.Common.IO (22)
 
 ```pascal
 function DirectoryExistMsg (CONST Path: string): Boolean;
@@ -2607,6 +2656,7 @@ function SelectAFolder (VAR Folder: string; CONST Title: string = ''; CONST Opti
 function PromptToSaveFile (VAR FileName: string; CONST Filter: string = ''; CONST DefaultExt: string= ''; CONST Title: string= ''): Boolean;
 function PromptToLoadFile (VAR FileName: string; CONST Filter: string = ''; CONST Title: string= ''): Boolean;
 function PromptForFileName(VAR FileName: string; SaveDialog: Boolean; CONST Filter: string = ''; CONST DefaultExt: string= ''; CONST Title: string= ''; CONST InitialDir: string = ''): Boolean;
+function DialogStartFolder(CONST FileName: string): string;
 function GetSaveDialog (CONST FileName, Filter, DefaultExt: string; CONST Caption: string= ''): TSaveDialog;
 function GetOpenDialog (CONST FileName, Filter, DefaultExt: string; CONST Caption: string= ''): TOpenDialog;
 function RecycleItem (CONST ItemName: string; CONST DeleteToRecycle: Boolean= TRUE; CONST ShowConfirm: Boolean= TRUE; CONST TotalSilence: Boolean= FALSE): Boolean;
@@ -2659,7 +2709,6 @@ function getFollowing: Boolean;
 function timeText(Time: TDateTime): string;
 procedure setShowDate(const Value: Boolean);
 procedure setShowTime(const Value: Boolean);
-procedure FixFixedRow;
 procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
 procedure resizeColumns;
 procedure resizeRows;
@@ -2671,6 +2720,7 @@ procedure CreateWnd; override;
 procedure Resize; override;
 procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 procedure setUpRows;
+function FilteredText: string;
 procedure GridDrawCell(Sender: TObject; ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState);
 procedure AssignExternalRamLog(ExternalLog: TRamLog);
 procedure Clear;
@@ -2701,31 +2751,6 @@ procedure BuildMemoInputForm(Form: TForm; const aCaption, aPrompt, Value: string
 
 ```pascal
 procedure Popup(X, Y: Integer); override;
-```
-
-## LightVcl.Common.PowerUtils (20)
-
-```pascal
-function SystemSleep (ForceCritical: Boolean= FALSE): Boolean;
-function SystemHibernate(ForceCritical: Boolean= FALSE): Boolean;
-function SetSuspendState(Hibernate, ForceCritical, DisableWakeEvent: Boolean): Boolean; stdcall; external 'powrprof.dll' name 'SetSuspendState';
-function WinExit (Flags: integer): boolean; // Shut down, restart or logs off Windows
-function WinExitNeedsPrivilege(Flags: Integer): Boolean; // TRUE when ExitWindowsEx needs SeShutdownPrivilege for these flags
-function WinShutDown (Force, Reboot: Boolean): Boolean; overload;
-procedure WinShutDown; overload;
-function IsHibernateAllowed : Boolean; stdcall; external 'powrprof.dll' name 'IsPwrHibernateAllowed'; // Does not work on WinNT 4.0 or Win95.
-function IsPwrSuspendAllowed : Boolean; stdcall; external 'powrprof.dll' name 'IsPwrSuspendAllowed';
-function IsPwrShutdownAllowed: Boolean; stdcall; external 'powrprof.dll' name 'IsPwrShutdownAllowed';
-function InitSystemShutdown(CONST ComputerName: WideString; Reboot, Force: Boolean; const Msg: string; TimeOut: Cardinal=0): Boolean; // Shut down, restart a machine with showing an optional warning message.
-function InitSystemShutdownPrivilege(CONST ComputerName: WideString): string; // The privilege InitiateSystemShutdown needs for this machine name
-function PowerStatus: TPowerType;
-function PowerStatusString: string;
-function BatteryLeft : Integer;
-function BatteryAsText: string;
-procedure MonitorsOff;
-procedure MonitorsSleep;
-function TurnScreenSaverOn: Boolean;
-function IsScreenSaverOn: Boolean;
 ```
 
 ## LightVcl.Common.Reports (7)
@@ -3112,15 +3137,16 @@ function GetExif (CONST FileName: string): TExifData;
 function GetBitsPerPixel(BMP:TBitmap): Integer;
 ```
 
-## LightVcl.Graph.Loader.Thread (6)
+## LightVcl.Graph.Loader.Thread (7)
 
 ```pascal
 procedure DoHandleexception;
-procedure PushPicture(APicture: TBitmap);
-procedure ProcessFile(const AFileName: string);
+procedure PushPicture(APicture: TBitmap; AFileIndex: Integer);
+procedure ProcessFile(const AFileName: string; AFileIndex: Integer);
 procedure Execute; override;
 procedure Handleexception; virtual;
-function PopPicture: TBitmap;
+function PopPicture: TBitmap; overload;
+function PopPicture(OUT FileIndex: Integer): TBitmap; overload; { FileIndex = position of the file in FileList, -1 when the queue is empty }
 ```
 
 ## LightVcl.Graph.Loader.WB1 (4)
@@ -3329,8 +3355,8 @@ procedure errorPageRead(CONST Text: string);
 procedure BrowserCreated (Sender: TCustomEdgeBrowser; AResult: HResult);
 procedure NavigationStarting (Sender: TCustomEdgeBrowser; Args: TNavigationStartingEventArgs);
 procedure NavigationCompleted(NavigationId: UInt64; IsSuccess: Boolean; WebErrorStatus: COREWEBVIEW2_WEB_ERROR_STATUS; HttpStatus: Integer);
-procedure sendScript(CONST JavaScript: string);
-procedure ScriptCompleted(AResult: HResult; CONST AResultObjectAsJson: string);
+procedure sendScript(CONST JavaScript: string; IsProbe: Boolean);
+procedure ScriptCompleted(AResult: HResult; CONST AResultObjectAsJson: string; IsProbe: Boolean);
 procedure SettleFire(Sender: TObject);
 procedure GuardFire (Sender: TObject);
 procedure GraceFire (Sender: TObject);
@@ -3364,7 +3390,7 @@ procedure SetFieldValue (aForm: IHTMLFormElement; const fieldName: string; const
 function GetFormByNumber (Document: IHTMLDocument2; formNumber: integer): IHTMLFormElement;
 ```
 
-## LightVcl.Internet.PageDriver (74)
+## LightVcl.Internet.PageDriver (75)
 
 ```pascal
 function addStep(Kind: TStepKind; CONST Name, Target: string; TimeOut: Integer): TDriverStep;
@@ -3398,6 +3424,7 @@ procedure queueKey(CONST Key: string; WaitMs: Integer= 0);
 procedure sendNextCall;
 procedure sendIsolatedCall(CONST Method, Params: string);
 procedure isolatedAnswered(CONST Json: string);
+function answerOk(CONST Json: string; OUT Info: string; OUT X, Y: Integer): Boolean;
 procedure insertFocused(CONST Json: string);
 procedure typeFocused(CONST Json: string);
 procedure typeKeysFocused(CONST Json: string);
@@ -3517,12 +3544,11 @@ function GetVersionInfoMajor: Word;
 function GetVersionInfoMinor: Word;
 ```
 
-## LightVcl.Visual.AppDataForm (23)
+## LightVcl.Visual.AppDataForm (22)
 
 ```pascal
 procedure WMPostInit(var Msg: TMessage); message WM_POSTINIT;
-procedure QueuedPostInitialize; { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
-procedure RunPostInitialize;
+procedure RunPostInitialize; { Deferred from SchedulePostInitialize via ForceQueue. A NAMED method (not an anonymous block) so DoDestroy can cancel the pending entry with TThread.RemoveQueuedEvents - which matches on the method. An anonymous TThreadProcedure cannot be removed, and the entry holds Self, so a form freed before the queue drains would be dereferenced (use-after-free). }
 procedure returnBorrowedControls;
 procedure Loaded; override;
 procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -4060,9 +4086,10 @@ function LastControl: TControl;
 procedure Register;
 ```
 
-## LightVcl.Visual.PathEdit (43)
+## LightVcl.Visual.PathEdit (44)
 
 ```pascal
+function newButton(CONST aName, aCaption, aHint: string; aWidth, aTabOrder: Integer; aOnClick: TNotifyEvent): TButton;
 function textHasValidChars: string;
 procedure askNetworkLater;
 procedure cancelNetwork;
@@ -4387,7 +4414,7 @@ procedure HideProgress; { From any thread. Also removes the pin }
 procedure Register;
 ```
 
-## LightVcl.Visual.StringGrid (36)
+## LightVcl.Visual.StringGrid (35)
 
 ```pascal
 procedure setHighlight (CONST Value: string);
@@ -4418,7 +4445,6 @@ procedure CopySel2Clipboard (Delimiter: Char= Tab);
 procedure CopyColumn;
 procedure PasteFromClipboard;
 procedure ImportColumnFromClpbrd; { Put the clipboard content into the grid, at the current Column, starting at the current Row. }
-procedure ImportCSV(CsvBody: AnsiString; Separator: Char= ','); {$ENDIF AllowCSV}
 function WholeGridRect: TRect;
 procedure ToggleHeader; { Make the top horizontal header visible/invisible }
 procedure Help; { how to use this grid }
@@ -4649,4 +4675,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3415 public routines across 245 units._
+_3441 public routines across 245 units._
