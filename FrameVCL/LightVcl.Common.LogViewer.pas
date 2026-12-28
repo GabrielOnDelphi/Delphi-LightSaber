@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.LogViewer;
 
 {=============================================================================================================
-   2026.12.25
+   2026.12.28
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    A log viewer based on TStringGrid.
@@ -11,6 +11,7 @@ UNIT LightVcl.Common.LogViewer;
    What the view shows
       The grid holds COPIES of the visible lines (TAbstractLogLines.ReadPage), never pointers into the log, so the log may drop or free lines at any time.
       AutoScroll = TRUE: the view follows the newest line while it shows the bottom. When the user scrolls up, it stays on the same lines, also while the log drops old ones; scrolling back to the bottom follows again.
+      The grid never scrolls itself: the mouse wheel, the keys and the scroll bar all go through scrollTo.
       RefreshInterval > 0: a new line only marks the view as changed; a timer redraws at most once per interval. Use it for a log that gets many lines per second.
 
    How to use it
@@ -39,7 +40,7 @@ INTERFACE
 
 USES
    Winapi.Windows, Winapi.Messages,
-   System.Classes, System.SysUtils, System.UITypes,
+   System.Classes, System.SysUtils, System.Types, System.UITypes,
    Vcl.Graphics, Vcl.Controls, Vcl.StdCtrls, Vcl.Forms, Vcl.Grids, Vcl.ExtCtrls, VCL.ComCtrls,
    LightCore.LogRam, LightCore.LogTypes, LightCore.LogLinesAbstract;
 
@@ -62,7 +63,7 @@ TYPE
      FRamLog      : TRamLog;
      FVerbTrackBar: TPanel;            // TLogVerbFilter
      FOwnRamLog   : Boolean;           // Frees RamLog if owned
-     FFilteredRowCount: Integer;       // Cached count of filtered rows (drives scrollbar.Max)
+     FFilteredRowCount: Integer;       // Cached count of filtered rows (the range of the scroll bar)
      FScrollBar: TScrollBar;
      FRows        : TArray<RLogLine>;  // Copies of the visible lines, row HeaderOverhead + i = FRows[i]
      FTopRow      : Integer;           // The filtered line shown in the first data row
@@ -81,6 +82,12 @@ TYPE
      procedure refreshTimerTimer(Sender: TObject);
      procedure refreshNow;
      procedure readPage;
+     function  pageRows: Integer;
+     procedure scrollTo(Line: Integer);
+     function  wheelStep: Integer;
+     procedure gridWheelDown(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+     procedure gridWheelUp  (Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+     procedure gridKeyDown  (Sender: TObject; var Key: Word; Shift: TShiftState);
      function  getVisibleText: string;
      function  getFollowing: Boolean;
      function  timeText(Time: TDateTime): string;
@@ -96,6 +103,8 @@ TYPE
      procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
      procedure CreateWnd; override;
      procedure Resize; override;
+     function  DoMouseWheelDown(Shift: TShiftState; MousePos: TPoint): Boolean; override;
+     function  DoMouseWheelUp  (Shift: TShiftState; MousePos: TPoint): Boolean; override;
      procedure Notification(AComponent: TComponent; Operation: TOperation); override;
      procedure setUpRows;
      function  FilteredText: string;
@@ -226,6 +235,9 @@ begin
   FGrid.ColCount        := 1;
   FGrid.Options        := FGrid.Options+ [goColSizing, goRowSelect] - [goRangeselect];
   FGrid.OnDrawCell      := GridDrawCell;
+  FGrid.OnMouseWheelDown:= gridWheelDown;
+  FGrid.OnMouseWheelUp  := gridWheelUp;
+  FGrid.OnKeyDown       := gridKeyDown;
 
   // First setup
   setUpRows;
@@ -290,12 +302,14 @@ begin
 
   FGrid.BeginUpdate;
   TRY
-    { Calculate visible rows based on grid height }
-    VisibleRows:= Trunc(ClientHeight / FGrid.DefaultRowHeight) - HeaderOverhead;
+    { Only rows that are fully visible: the newest line stands in the last one.
+      The grid draws a line under each row, and its border takes a part of the height. The line under the last row may be cut (CalcAxis in TCustomGrid.CalcDrawInfoXY, Vcl.Grids.pas) }
+    VisibleRows:= (FGrid.ClientHeight + FGrid.GridLineWidth) div (FGrid.DefaultRowHeight + FGrid.GridLineWidth) - HeaderOverhead;
     if VisibleRows < 1
     then VisibleRows:= 1;
     FGrid.RowCount:= VisibleRows + HeaderOverhead;
     FGrid.FixedRows:= 1;   { CreateWnd sets RowCount to 1, and that lowers FixedRows to 0 }
+    FGrid.TopRow:= 1;      { In a window lower than two rows the grid scrolls to the selected row }
 
     { Set column count based on date/time display settings }
     if FShowDate or FShowTime
@@ -326,9 +340,7 @@ begin
   if NOT HandleAllocated
   OR NOT Assigned(FRamLog) then EXIT;
 
-  VisibleRows:= FGrid.RowCount - HeaderOverhead;
-  if VisibleRows < 1
-  then VisibleRows:= 1;
+  VisibleRows:= pageRows;
 
   Page:= Default(RLogPage);
   Page.Verbosity  := FVerbosity;
@@ -348,14 +360,21 @@ begin
     if FFilteredRowCount > VisibleRows
     then
       begin
-        FScrollBar.Max:= FFilteredRowCount - VisibleRows;
-        FScrollBar.Position:= FTopRow;
+        { Windows draws the thumb as PageSize of the Max+1 lines, so its last position is Max - PageSize + 1.
+          The order matters: SetParams raises when Max < PageSize, and SetPageSize ignores a value above Max. }
+        if FScrollBar.PageSize > VisibleRows
+        then FScrollBar.PageSize:= VisibleRows;
+        FScrollBar.SetParams(FTopRow, 0, FFilteredRowCount - 1);
+        FScrollBar.PageSize:= VisibleRows;
+
+        if FTopRow >= FFilteredRowCount - VisibleRows
+        then FFollowing:= TRUE;     { The bottom came into view, for example because the window grew }
         ChangeScrollBarVisibility(TRUE);
       end
     else
       begin
-        FScrollBar.Max:= 0;
-        FScrollBar.Position:= 0;
+        FScrollBar.PageSize:= 0;
+        FScrollBar.SetParams(0, 0, 0);
         FFollowing:= TRUE;          { Every line is in view, so the view shows the bottom }
         ChangeScrollBarVisibility(FALSE);
       end;
@@ -363,6 +382,87 @@ begin
   FINALLY
     FScrollBar.OnChange:= scrollBarChange;
   END;
+end;
+
+
+{ The number of log lines that fit in the grid }
+function TLogViewer.pageRows: Integer;
+begin
+  Result:= Max(1, FGrid.RowCount - HeaderOverhead);
+end;
+
+
+{ The user scrolls: Line becomes the first visible line, or the nearest line that keeps the page full.
+  At the bottom the view follows the newest line again, anywhere else it stays on the lines the user chose. }
+procedure TLogViewer.scrollTo(Line: Integer);
+VAR Bottom: Integer;
+begin
+  Bottom:= Max(0, FFilteredRowCount - pageRows);
+  FTopRow:= EnsureRange(Line, 0, Bottom);
+  FFollowing:= FTopRow = Bottom;
+  readPage;
+  FGrid.InvalidateGrid;
+end;
+
+
+{ The lines of one wheel notch (the Windows setting), or a page when the setting is "one screen" or more than the page }
+function TLogViewer.wheelStep: Integer;
+begin
+  Result:= Mouse.WheelScrollLines;
+  if (Result <= 0) OR (Result >= pageRows)
+  then Result:= Max(1, pageRows - 1);
+end;
+
+
+function TLogViewer.DoMouseWheelDown(Shift: TShiftState; MousePos: TPoint): Boolean;
+begin
+  Result:= inherited DoMouseWheelDown(Shift, MousePos);
+  if NOT Result
+  then scrollTo(FTopRow + wheelStep);
+  Result:= TRUE;
+end;
+
+
+function TLogViewer.DoMouseWheelUp(Shift: TShiftState; MousePos: TPoint): Boolean;
+begin
+  Result:= inherited DoMouseWheelUp(Shift, MousePos);
+  if NOT Result
+  then scrollTo(FTopRow - wheelStep);
+  Result:= TRUE;
+end;
+
+
+{ Without these two, the grid moves only its selected row, and stops at the last row of the page (TCustomGrid.DoMouseWheelDown) }
+procedure TLogViewer.gridWheelDown(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+begin
+  Handled:= DoMouseWheelDown(Shift, MousePos);
+end;
+
+
+procedure TLogViewer.gridWheelUp(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+begin
+  Handled:= DoMouseWheelUp(Shift, MousePos);
+end;
+
+
+{ The grid knows only the rows of the page. A key that would leave the page scrolls the log; the grid handles the other keys. }
+procedure TLogViewer.gridKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+VAR OldTop: Integer;
+begin
+  OldTop:= FTopRow;
+  case Key of
+    VK_HOME : scrollTo(0);           { The grid then selects its first or its last row }
+    VK_END  : scrollTo(MaxInt);
+    VK_PRIOR: scrollTo(FTopRow - Max(1, pageRows - 1));
+    VK_NEXT : scrollTo(FTopRow + Max(1, pageRows - 1));
+    VK_UP   : if FGrid.Row <= HeaderOverhead     then scrollTo(FTopRow - 1);
+    VK_DOWN : if FGrid.Row >= FGrid.RowCount - 1 then scrollTo(FTopRow + 1);
+  end;
+
+  { Scrolled: the selected row stays where it is. At the first or last page, Page Up and Page Down move the selected row }
+  if (FTopRow <> OldTop)
+  AND NOT (Key in [VK_HOME, VK_END])
+  then Key:= 0;
 end;
 
 
@@ -724,7 +824,7 @@ begin
   resizeColumns;          { Adjust column widths to the new ClientWidth. }
 
   { ClientHeight changed, so the number of visible rows changed too.
-    setUpRows reads ClientHeight to recompute FGrid.RowCount and FScrollBar.Max, and ends by calling readPage.
+    setUpRows reads the height of the grid to recompute FGrid.RowCount and the scroll bar, and ends by calling readPage.
     Without this call, growing the panel would leave empty rows at the bottom (RowCount stuck at the old value), and shrinking would orphan filled-but-invisible rows.
     Skip when not yet wired (Resize can fire before the constructor finishes assigning FRamLog). }
   if Assigned(FRamLog) 
@@ -960,13 +1060,9 @@ begin
 end;
 
 
-{ The user moved the scroll bar: at the bottom the view follows the newest line again, anywhere else it stays on the lines the user chose }
 procedure TLogViewer.scrollBarChange(Sender: TObject);
 begin
-  FTopRow:= FScrollBar.Position;
-  FFollowing:= FScrollBar.Position >= FScrollBar.Max;
-  readPage;
-  FGrid.InvalidateGrid;
+  scrollTo(FScrollBar.Position);
 end;
 
 
