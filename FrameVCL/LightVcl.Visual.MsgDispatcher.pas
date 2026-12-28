@@ -71,8 +71,6 @@ procedure Register;
 
 IMPLEMENTATION
 USES LightCore.Sound, LightCore, LightVcl.Common.Dialogs;
-{$WARN GARBAGE OFF}                                                                                {Silence the: 'W1011 Text after final END' warning }
-{.$D-}
 
 
 
@@ -163,6 +161,7 @@ begin
  FMute:= FALSE;
  FMessages:= TStringList.Create;
  FTimer:= TTimer.Create(NIL);
+ FTimer.Enabled:= FALSE;       { A TTimer starts enabled. AddMessage shows a message at once only while the timer stands still; else the first tick deletes the message before it was shown }
  FTimer.OnTimer:= TimerTimer;
  FTime:= 320;  {ms}
 
@@ -216,12 +215,8 @@ end;
 
 procedure TMsgDispatcher.AddBlank;
 begin
- if Visible then
-  begin
-    FMessages.Add(' ');
-    if NOT FTimer.Enabled                                                                          { If the list of messages is empty... }
-    then PlayTopMsg;                                                                               { Display the message right now }
-  end;
+ if Visible
+ then AddMessage(' ');
 end;
 
 
@@ -326,11 +321,8 @@ begin
  FAnimate.Active:= FALSE;
  FAnimate.Images:= Value;
 
- if (Value<> NIL) then
-  begin
-   FAnimate.Width:= Value.Width;
-   FMainText.Left:= FAnimate.Left+ FAnimate.Width+ 1;
-  end
+ if Value <> NIL
+ then FAnimate.Width:= Value.Width;
 end;
 
 
@@ -358,10 +350,4 @@ end;
 
 
 
-end.===========================================================================                    {
-
- TGIFImage(Animate.Picture.Graphic).PaintStart;
- (Animate.Picture.Graphic as TGIFImage).DrawOptions:= (Animate.Picture.Graphic as TGIFImage).DrawOptions+ [goAnimate];
- (Animate.Picture.Graphic as TGIFImage).DrawOptions:= (Animate.Picture.Graphic as TGIFImage).DrawOptions+ [goLoop];
- (Animate.Picture.Graphic as TGIFImage).DrawOptions:= (Animate.Picture.Graphic as TGIFImage).DrawOptions- [goLoop];
- Animate.Invalidate;
+end.
