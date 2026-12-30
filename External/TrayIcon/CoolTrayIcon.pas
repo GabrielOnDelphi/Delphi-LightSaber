@@ -187,6 +187,13 @@ TYPE
    Deliberately PUBLIC and not published: a published property can be stored as FALSE in a DFM and ship that way by accident. Public means the only way to switch it off is code, which the caller can wrap in a conditional define, so a Release build cannot reach it. }
    FocusFormOnShow: Boolean;
 
+   { Does a click on the TASKBAR BUTTON also send the form to the tray? Counts only while MinimizeToTray is TRUE.
+   TRUE (set by the constructor): the taskbar button and the minimize button of the form both do it.
+   FALSE: only the minimize button does it. The taskbar button minimizes the program the normal way and stays in the taskbar.
+   Windows+D and Windows+M take the way of the taskbar button when they minimize the window of Application.
+   Public and not published, as FocusFormOnShow: it is set in code, so no DFM needs a newer package in the IDE. }
+   TaskbarToTray: Boolean;
+
    property Handle: HWND read IconData.Wnd;
    property Behavior: TBehavior read FBehavior write SetBehavior default bhWin95;
    constructor Create(AOwner: TComponent); override;
@@ -210,6 +217,8 @@ TYPE
    procedure HideMainForm;
    procedure PutIconOnlyInTask;     // NEW
    procedure PutIconOnlyInTray;     // NEW
+   procedure ShowMainFormKeepTray;  // Shows the form and its taskbar button, like PutIconOnlyInTask, but the tray icon stays
+   procedure ShowMainFormInFront;   // The same, and the form comes to the front also when FocusFormOnShow is FALSE. For a click of the user on the tray icon or in its menu, never for the start of the program
   published
    // Properties:
    property DesignPreview: Boolean read FDesignPreview write SetDesignPreview default False;
@@ -618,6 +627,7 @@ begin
  FEnabled  := True; // Enabled by default
  FShowHint := True; // Show hint by default
  FocusFormOnShow := True; // Default = the behavior every existing application already has
+ TaskbarToTray   := True; // The same
  SettingPreview := False;
 
  FIcon := TIcon.Create;
@@ -757,7 +767,7 @@ begin
    // Handle MinimizeToTray by capturing minimize event of application
    if Msg.wParam = SIZE_MINIMIZED then
     begin
-     if FMinimizeToTray then
+     if FMinimizeToTray AND TaskbarToTray then
       DoMinimizeToTray;
      { You could insert a call to a custom minimize event here, but it would
        behave exactly like Application.OnMinimize, so I see no need for it. }
@@ -889,7 +899,8 @@ begin
      if (Msg.wParam = 0) and (Msg.lParam = SW_PARENTCLOSING) then
       begin
         // Application is minimizing (or closing), handle MinimizeToTray
-        if not Application.Terminated
+        if TaskbarToTray
+        AND not Application.Terminated
         AND DoMinimizeEvents
         then Exit; // Don't pass the message on
       end;
@@ -1456,6 +1467,37 @@ begin
  ShowTaskbarIcon; { icon in TaskBar= True }
  IconVisible := False; { icon in Tray= False }
  ShowMainForm;
+end;
+
+
+procedure TCoolTrayIcon.ShowMainFormKeepTray;
+begin
+ ShowTaskbarIcon;
+ IconVisible := True;
+ ShowMainForm;
+end;
+
+
+procedure TCoolTrayIcon.ShowMainFormInFront;
+var
+ i: Integer;
+begin
+ ShowMainFormKeepTray;
+ if NOT (Owner is TWinControl) // Owner might be of type TService
+ OR (Application.MainForm = nil)
+ OR RefusesActivation(Application.MainForm) then EXIT;
+
+ SetForegroundWindow(Application.Handle); // MainFormOnTaskbar is FALSE: the taskbar button belongs to the TApplication window
+
+ // An open modal dialog blocks the main form. Activating the main form then would take the keys from the dialog.
+ for i := 0 to Screen.CustomFormCount - 1 do
+  if (fsModal in Screen.CustomForms[i].FormState) AND Screen.CustomForms[i].Visible then
+   begin
+    SetForegroundWindow(Screen.CustomForms[i].Handle);
+    EXIT;
+   end;
+ if IsWindowEnabled(Application.MainForm.Handle)
+ then SetForegroundWindow(Application.MainForm.Handle);
 end;
 
 
