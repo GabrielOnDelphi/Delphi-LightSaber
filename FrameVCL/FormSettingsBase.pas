@@ -157,7 +157,7 @@ end;
 procedure TfrmSettingsBase.FormPostInitialize;
 begin
   inherited FormPostInitialize;
-  CloseOnEscape:= TRUE;    { Set in code, not in the DFM: TLightForm is not registered with the IDE designer (no RegisterCustomModule), so a DFM line for it may stop the designer [UNVERIFIED] }
+  CloseOnEscape:= TRUE;    { Set in code, not in the DFM: TLightForm is not registered with the IDE designer (no RegisterCustomModule), so for a DFM line the IDE shows "Property CloseOnEscape does not exist" }
   btnCrash.Visible:= AppData.BetaTesterMode;
 end;
 
