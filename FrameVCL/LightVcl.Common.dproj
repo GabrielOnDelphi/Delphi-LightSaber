@@ -120,6 +120,7 @@
         <DCCReference Include="LightVcl.Common.Debugger.pas"/>
         <DCCReference Include="LightVcl.Common.Dialogs.pas"/>
         <DCCReference Include="LightVcl.Common.EllipsisText.pas"/>
+        <DCCReference Include="LightVcl.Common.DropFiles.pas"/>
         <DCCReference Include="LightVcl.Common.ExecuteProc.pas"/>
         <DCCReference Include="LightVcl.Common.ExecuteShell.pas"/>
         <DCCReference Include="LightVcl.Common.INIFile.pas"/>

@@ -3,7 +3,7 @@ UNIT LightVcl.Common.ExecuteShell;
 {=============================================================================================================
    SYSTEM - Execute Process (ShellExecute)
 
-   2026.12.26
+   2026.12.29
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 ==============================================================================================================
@@ -22,6 +22,7 @@ UNIT LightVcl.Common.ExecuteShell;
       ExecuteFileEx        - Launch file using ShellExecuteEx with process handle
       ExecuteFileAndWait   - Launch file and wait for completion using ShellExecuteEx
       ExecuteAsAdmin       - Launch with administrator elevation (runas verb)
+      StartFile            - Start anything that Explorer opens. Gives the reason of a failure as a text, and the process ID
 
    Utility functions:
       ExecuteURL           - Open URL in default browser
@@ -102,6 +103,16 @@ function ExecuteFileAndWait(CONST ExeFile: string; Params: string = '';
   A missing file RAISES. Returns TRUE if the user granted elevation and the process started, FALSE if the user cancelled the UAC prompt.
   Wait: returns only when that process has ended. No message is handled meanwhile, so the windows of the caller stand still. }
 function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND = 0; Wait: Boolean = FALSE): Boolean;
+
+
+{ Starts everything that Explorer opens: a program, a .cmd, a .lnk, a document, a folder, a target such as shell:AppsFolder\...
+  Returns '' when Windows started it, or when the user answered No to the administrator question. Else the reason from Windows, as a text for the user. Raises nothing, logs nothing, shows no message box.
+  The verb is the default one of the file. An environment variable of this program is one of the started program too.
+  Params:      a parameter with spaces must stand in quotes.
+  StartFolder: '' = the current folder of this program. Windows ignores a folder that does not exist, and starts the file anyway.
+  Window:      the owner of a question that Windows shows, or 0.
+  ProcessId:   0 when Windows gave none, such as for a document that a running program opened. }
+function StartFile(CONST FileName, Params, StartFolder: string; Window: HWND; OUT ProcessId: Cardinal): string;
 
 
 { ShellExecute utility functions }
@@ -274,6 +285,47 @@ begin
     WaitForSingleObject(ShellInfo.hProcess, INFINITE);
     CloseHandle(ShellInfo.hProcess);
    end;
+end;
+
+
+{---------------------------------------------------------------------------------------------------------------
+   StartFile
+
+   See: https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shellexecuteexw
+---------------------------------------------------------------------------------------------------------------}
+function StartFile(CONST FileName, Params, StartFolder: string; Window: HWND; OUT ProcessId: Cardinal): string;
+VAR
+  Info: TShellExecuteInfo;
+  Fault: Cardinal;
+begin
+  ProcessId:= 0;
+  FillChar(Info, SizeOf(Info), 0);
+  Info.cbSize:= SizeOf(Info);
+  Info.fMask := SEE_MASK_FLAG_NO_UI OR SEE_MASK_NOCLOSEPROCESS;
+  Info.Wnd   := Window;
+  Info.lpFile:= PChar(FileName);
+  if Params <> ''
+  then Info.lpParameters:= PChar(Params);
+  if StartFolder <> ''
+  then Info.lpDirectory:= PChar(StartFolder);
+  Info.nShow := SW_SHOWNORMAL;
+
+  if ShellExecuteEx(@Info) then
+   begin
+    if Info.hProcess <> 0 then
+     begin
+      ProcessId:= GetProcessId(Info.hProcess);
+      CloseHandle(Info.hProcess);
+     end;
+    EXIT('');
+   end;
+
+  Fault:= GetLastError;
+  if Fault = ERROR_CANCELLED
+  then EXIT('');
+  Result:= Trim(SysErrorMessage(Fault));
+  if Result = ''
+  then Result:= 'Windows error ' + IntToStr(Fault);
 end;
 
 

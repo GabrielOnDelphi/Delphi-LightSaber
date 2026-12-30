@@ -112,6 +112,55 @@ begin
 end;
 
 
+{ Puts the program path of a command line in quotes: 'C:\My Tools\App.exe /x' -> '"C:\My Tools\App.exe" /x'.
+  Without quotes, CreateProcess cuts a path at each space: for 'C:\Program Files\MyApp.exe' it runs 'C:\Program.exe' when that file exists.
+  https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
+
+  The program path ends at the first '.exe' that is followed by a space or by the end of the text; an existing file wins over an earlier '.exe'.
+  The text stays as it is when it does not start with a full path ('cmd /c dir', a path already in quotes),
+  or when the part before '.exe' cannot be one path, because that '.exe' belongs to a parameter ('C:\Windows\System32\cmd /c D:\App.exe'). }
+function QuoteProgramPath(CONST CmdLine: string): string;
+CONST
+  Ext = '.exe';
+VAR
+  Lower: string;
+  PathEnd, FirstEnd: Integer;
+begin
+  { The text is the path of an existing file, so it holds no parameters }
+  if FileExists(CmdLine)
+  then EXIT('"' + CmdLine + '"');
+
+  if (Copy(CmdLine, 2, 2) <> ':\') AND (Copy(CmdLine, 1, 2) <> '\\')
+  then EXIT(CmdLine);
+
+  Lower   := LowerCase(CmdLine);
+  FirstEnd:= 0;
+  PathEnd := Pos(Ext, Lower);
+  while PathEnd > 0 do
+    begin
+      Inc(PathEnd, Length(Ext) - 1);                                         { The last character of '.exe' }
+      if LastDelimiter('"/:*?<>|', Copy(CmdLine, 1, PathEnd)) > 2            { 2 = the colon of the drive }
+      then Break;
+
+      if (PathEnd = Length(CmdLine)) OR (CmdLine[PathEnd + 1] = ' ') then
+        begin
+          if FirstEnd = 0
+          then FirstEnd:= PathEnd;
+          if FileExists(Copy(CmdLine, 1, PathEnd)) then
+            begin
+              FirstEnd:= PathEnd;
+              Break;
+            end;
+        end;
+      PathEnd:= Pos(Ext, Lower, PathEnd + 1);
+    end;
+
+  if FirstEnd = 0
+  then Result:= CmdLine
+  else Result:= '"' + Copy(CmdLine, 1, FirstEnd) + '"' + Copy(CmdLine, FirstEnd + 1, MaxInt);
+end;
+
+
 {---------------------------------------------------------------------------------------------------------------
    ExecuteProc
 
@@ -119,7 +168,8 @@ end;
    The function returns immediately after process creation (does not wait for completion).
 
    Accepts command line parameters in ExeFile. Example: 'C:\MyApp.exe /c /debug'
-   With parameters, put a path that contains spaces in quotes: '"C:\My Tools\MyApp.exe" /debug'. A path alone needs no quotes.
+   A full path that ends in .exe gets its quotes here (see QuoteProgramPath), also when the file is missing.
+   Any other program (.com, .bat, no extension) whose path contains spaces needs quotes when it has parameters: '"C:\My Tools\Start.bat" /debug'.
    Does NOT support: mailto: links, .lnk files, URLs, or document associations.
    For those use cases, use ShellExecute instead.
 
@@ -141,11 +191,7 @@ begin
   if ExeFile = ''
   then raise Exception.Create('ExecuteProc: ExeFile parameter cannot be empty');
 
-  { The text is the path of an existing file, so it holds no parameters. Without quotes, CreateProcess cuts a path at each space:
-    for 'C:\Program Files\MyApp.exe' it runs 'C:\Program.exe' when that file exists.
-    https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw }
-  if FileExists(ExeFile)
-  then ExeFile:= '"'+ ExeFile+ '"';
+  ExeFile:= QuoteProgramPath(ExeFile);
 
   { UniqueString ensures ExeFile has unique reference - required because CreateProcess may modify the command line buffer }
   UniqueString(ExeFile);

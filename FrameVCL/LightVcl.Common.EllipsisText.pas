@@ -1,7 +1,7 @@
 UNIT LightVcl.Common.EllipsisText;
 
 {=============================================================================================================
-   2026.12.03
+   2026.12.29
    www.GabrielMoraru.com
 ==============================================================================================================
 
@@ -23,7 +23,7 @@ UNIT LightVcl.Common.EllipsisText;
 INTERFACE
 
 USES
-   Winapi.Windows, System.Types, System.SysUtils, System.AnsiStrings, Vcl.Graphics;
+   Winapi.Windows, System.Types, System.SysUtils, System.AnsiStrings, Vcl.Graphics, Vcl.StdCtrls;
 
 function GetAverageCharSize(Canvas: TCanvas): TPoint;
 
@@ -37,6 +37,10 @@ function  DrawStringEllipsis (CONST s: string; Canvas: TCanvas): integer; overlo
 function  GetEllipsisText    (CONST s: String; Canvas: TCanvas; MaxWidth, MaxHeight: Integer; Font: TFont = nil; PathEllipsis: Boolean = False; TextFormat: TTextFormat = []): String; overload;
 function  GetEllipsisText    (CONST s: String; Handle: HDC;     MaxWidth, MaxHeight: Integer;                    PathEllipsis: Boolean = False; TextFormat: LongWord = 0): string; overload;
 function  GetEllipsisText    (CONST s: string; Canvas: TCanvas; MaxWidth: Integer): string; overload;
+
+{ Shows Head + Tail in one line. Where that is too wide for the label, Head is cut and ends with '...', and Tail stays whole: 'My long file na..., 23 min'
+  The label keeps its width, so its AutoSize must be FALSE. It must have a parent, because it measures the text on its own canvas. }
+procedure FitCaption         (ALabel: TLabel; Head: string; CONST Tail: string = '');
 
 
 IMPLEMENTATION
@@ -141,6 +145,22 @@ begin
    end
   else
      Result:= s;   //The string will fit in the width of the given rect, don't mess with it
+end;
+
+
+procedure FitCaption(ALabel: TLabel; Head: string; CONST Tail: string = '');
+VAR Fitted: string;
+begin
+  Fitted:= Head + Tail;
+  ALabel.Canvas.Font:= ALabel.Font;
+  while (Head <> '') AND (ALabel.Canvas.TextWidth(Fitted) > ALabel.Width) do
+   begin
+    SetLength(Head, Length(Head) - 1);
+    if (Head <> '') AND (Head[Length(Head)] >= #$D800) AND (Head[Length(Head)] <= #$DBFF)    { The first half of a character that needs two, such as an emoji }
+    then SetLength(Head, Length(Head) - 1);
+    Fitted:= TrimRight(Head) + '...' + Tail;
+   end;
+  ALabel.Caption:= Fitted;
 end;
 
 

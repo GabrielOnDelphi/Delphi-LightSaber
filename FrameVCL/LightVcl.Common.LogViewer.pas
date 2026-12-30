@@ -45,8 +45,7 @@ USES
    LightCore.LogRam, LightCore.LogTypes, LightCore.LogLinesAbstract;
 
 TYPE
-  { Helper class to access protected CalcColWidth method of TStringGrid.
-    Used to calculate appropriate column width based on text content. }
+  { The grid inside the viewer. It measures how wide a column must be for a text. }
   THackGrid = class(TStringGrid)
   public
     function CalculateColWidth(const ATextLength: Integer; const ACaption: string): Integer;
@@ -175,6 +174,7 @@ USES
 
 CONST
    MinRowHeight = 22;   { At 96 PPI. A bigger font makes the rows higher: see resizeRows }
+   TextLeft     = 5;    { GridDrawCell starts the text this many pixels right of the cell edge }
    TextTop      = 2;    { The text of a row starts this many pixels below the top of the cell (GridDrawCell, and TStringGrid.DrawCell for the header) }
 
   DefaultTimeFormat = 'hh:nn';
@@ -666,7 +666,7 @@ begin
   FGrid.Canvas.Font.Color:= Verbosity2Color(CurLine.Level, NOT IsLightStyleColor(clWindow));
   if CurLine.Bold
   then FGrid.Canvas.Font.Style:= FGrid.Canvas.Font.Style + [fsBold];
-  FGrid.Canvas.TextRect(ARect, ARect.Left + 5, ARect.Top + TextTop, s);
+  FGrid.Canvas.TextRect(ARect, ARect.Left + TextLeft, ARect.Top + TextTop, s);
 end;
 
 
@@ -1097,9 +1097,14 @@ begin
 end;
 
 
+{ The width for ACaption, or for any text of ATextLength digits, drawn bold: GridDrawCell draws the time of a bold line bold too.
+  TCustomGrid.CalcColWidth is not enough: it measures the normal font and adds 4 pixels, less than TextLeft. }
 function THackGrid.CalculateColWidth(const ATextLength: Integer; const ACaption: string): Integer;
 begin
-  Result:= CalcColWidth(ATextLength, ACaption, NIL);
+  Canvas.Font:= Font;                                    { TCustomGrid.Paint sets it again before each cell }
+  Canvas.Font.Style:= Canvas.Font.Style + [fsBold];
+  Result:= Max(ATextLength * Canvas.TextWidth('0'), Canvas.TextWidth(ACaption)) + 2 * TextLeft;
+  Canvas.Font:= Font;
 end;
 
 

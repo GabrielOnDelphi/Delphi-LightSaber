@@ -2,7 +2,7 @@ UNIT LightVcl.Graph.Text;
 
 {=============================================================================================================
    www.GabrielMoraru.com
-   2026.01
+   2026.12.29
 --------------------------------------------------------------------------------------------------------------
   Features:
     Text-related routines
@@ -35,6 +35,10 @@ USES
 
  function  GetFontHeight       (aFont : TFont) : integer;                                                  { Get font height when we don't have a canvas }
 
+
+ { Size in pixels, without a canvas }
+ function  FontTextWidth       (CONST Text: string; Font: TFont): Integer;
+ function  WrappedTextHeight   (CONST Text: string; Font: TFont; Width: Integer): Integer;     { Width: the text wraps there. MaxInt = only at its own line breaks }
 
 {-------------------------------------------------------------------------------------------------------------
    Text shadows
@@ -77,6 +81,40 @@ begin
  END;
 end;
 
+
+
+function FontTextWidth(CONST Text: string; Font: TFont): Integer;
+VAR Bitmap: TBitmap;
+begin
+ Assert(Font <> NIL, 'FontTextWidth: Font is NIL');
+ Bitmap:= TBitmap.Create;
+ TRY
+   Bitmap.Canvas.Font:= Font;
+   Result:= Bitmap.Canvas.TextWidth(Text);
+ FINALLY
+   FreeAndNil(Bitmap);
+ END;
+end;
+
+
+function WrappedTextHeight(CONST Text: string; Font: TFont; Width: Integer): Integer;
+VAR
+  Bitmap: TBitmap;
+  Area: TRect;
+  Line: string;
+begin
+ Assert(Font <> NIL, 'WrappedTextHeight: Font is NIL');
+ Bitmap:= TBitmap.Create;
+ TRY
+   Bitmap.Canvas.Font:= Font;
+   Area:= Rect(0, 0, Width, 0);
+   Line:= Text;
+   Bitmap.Canvas.TextRect(Area, Line, [tfCalcRect, tfWordBreak, tfNoPrefix]);
+   Result:= Area.Height;
+ FINALLY
+   FreeAndNil(Bitmap);
+ END;
+end;
 
 
 {-------------------------------------------------------------------------------------------------------------

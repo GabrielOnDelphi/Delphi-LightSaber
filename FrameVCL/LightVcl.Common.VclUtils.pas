@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Common.VclUtils;
 
 {=============================================================================================================
-   2026.12.25
+   2026.12.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    Utility functions for VCL components.
@@ -81,6 +81,7 @@ TYPE
  function  CopyControl2Bitmap (Control: TWinControl): TBitmap;    { Copy the image of a VCL control (tbutton, tmemo, tcalendar) to a bitmap }
  function  CopyControl2Png    (Control: TWinControl): TPngImage;
  procedure CopyParentImage    (Control: TControl; Dest: TCanvas);
+ procedure CopyClientArea     (Control: TWinControl; Target: TBitmap);   { The client area as it stands on the screen now, with its child windows and without its border. The window must be visible. }
 
 
 {=============================================================================================================
@@ -100,6 +101,10 @@ TYPE
 
  { Rich edit }
  function  RichEditLineHeight(Font: TFont): Integer;                             { Height in pixels of one text line in a rich edit with this font }
+
+ { A rich edit does not tell how high its last line is. LastLineHeight = 0: as one line in the font of the control. Give the height when the text has another font. }
+ function  RichEditTextHeight(RichEdit: TRichEdit; LastLineHeight: Integer = 0): Integer;          { Height in pixels of the whole text at the present width, without the border and the space above the first line }
+ function  RichEditWholeLinesHeight(RichEdit: TRichEdit; LastLineHeight: Integer = 0): Integer;    { Client height at which the lower edge cuts no line in two: the lines that fit into the present client height, at least one line. The text must not be scrolled. }
 
 
 IMPLEMENTATION
@@ -203,6 +208,28 @@ begin
  END;
 end;
 
+
+
+procedure CopyClientArea(Control: TWinControl; Target: TBitmap);
+VAR DC: HDC;
+begin
+ if NOT Assigned(Control)
+ then RAISE Exception.Create('CopyClientArea: Control parameter cannot be nil');
+
+ RedrawWindow(Control.Handle, NIL, 0, RDW_UPDATENOW OR RDW_ALLCHILDREN);    { What waits for a WM_PAINT is painted first }
+ Target.PixelFormat:= pf32bit;
+ Target.SetSize(Control.ClientWidth, Control.ClientHeight);
+ DC:= GetDCEx(Control.Handle, 0, DCX_CACHE);        { Without DCX_CLIPCHILDREN: the child windows are in the copy }
+ if DC = 0
+ then RaiseLastOSError;
+ TRY
+   if NOT BitBlt(Target.Canvas.Handle, 0, 0, Target.Width, Target.Height, DC, 0, 0, SRCCOPY)
+   then RaiseLastOSError;
+ FINALLY
+   ReleaseDC(Control.Handle, DC);
+ END;
+ GdiFlush;
+end;
 
 
 { Captures the visual appearance of a TWinControl to a PNG image.
@@ -452,6 +479,41 @@ begin
    FreeAndNil(PointFont);
  END;
  Result:= Metrics.tmHeight;
+end;
+
+
+{ Where the first character of the line stands. EM_POSFROMCHAR counts from the client area, so Y changes when the text is scrolled. }
+function lineTop(RichEdit: TRichEdit; Line: Integer): Integer;
+VAR Place: TPoint;
+begin
+ SendMessage(RichEdit.Handle, EM_POSFROMCHAR, WPARAM(@Place), SendMessage(RichEdit.Handle, EM_LINEINDEX, Line, 0));
+ Result:= Place.Y;
+end;
+
+
+function RichEditTextHeight(RichEdit: TRichEdit; LastLineHeight: Integer = 0): Integer;
+begin
+ if LastLineHeight = 0
+ then LastLineHeight:= RichEditLineHeight(RichEdit.Font);
+ Result:= lineTop(RichEdit, SendMessage(RichEdit.Handle, EM_GETLINECOUNT, 0, 0) - 1) - lineTop(RichEdit, 0) + LastLineHeight;
+end;
+
+
+function RichEditWholeLinesHeight(RichEdit: TRichEdit; LastLineHeight: Integer = 0): Integer;
+VAR i, Bottom, Last: Integer;
+begin
+ if LastLineHeight = 0
+ then LastLineHeight:= RichEditLineHeight(RichEdit.Font);
+ Result:= RichEdit.ClientHeight;
+ Last  := SendMessage(RichEdit.Handle, EM_GETLINECOUNT, 0, 0) - 1;
+ for i:= 0 to Last do
+  begin                               { A line ends where the next one starts, because lines can differ in height }
+   if i = Last
+   then Bottom:= lineTop(RichEdit, Last) + LastLineHeight
+   else Bottom:= lineTop(RichEdit, i + 1);
+   if (i > 0) AND (Bottom > RichEdit.ClientHeight) then EXIT;
+   Result:= Bottom;
+  end;
 end;
 
 

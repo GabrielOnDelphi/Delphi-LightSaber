@@ -49,6 +49,7 @@ contains
   LightVcl.Common.Debugger in 'LightVcl.Common.Debugger.pas',
   LightVcl.Common.Dialogs in 'LightVcl.Common.Dialogs.pas',
   LightVcl.Common.EllipsisText in 'LightVcl.Common.EllipsisText.pas',
+  LightVcl.Common.DropFiles in 'LightVcl.Common.DropFiles.pas',
   LightVcl.Common.ExecuteProc in 'LightVcl.Common.ExecuteProc.pas',
   LightVcl.Common.ExecuteShell in 'LightVcl.Common.ExecuteShell.pas',
   LightVcl.Common.INIFile in 'LightVcl.Common.INIFile.pas',

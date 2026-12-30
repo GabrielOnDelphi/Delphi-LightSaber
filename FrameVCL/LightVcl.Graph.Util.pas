@@ -2,7 +2,7 @@
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.12.25
+   2026.12.29
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
@@ -110,6 +110,7 @@ TYPE
 -------------------------------------------------------------------------------------------------------------}
  procedure AntialisedLine(Canvas: TCanvas; CONST AX1, AY1, AX2, AY2: Real; Color: TColor);
  procedure DrawPolygon   (Canvas: TCanvas; Color: TColor; const Points: array of integer);
+ procedure DrawRoundBox  (Canvas: TCanvas; CONST Area: TRect; Radius, Thick: Single; Fill, Frame: TColor);   { A filled box with round corners, smooth edges (GDI+). The frame lies inside Area. Thick = 0: no frame. Radius = 0: square corners }
 
 {-------------------------------------------------------------------------------------------------------------
    Draw glyphs
@@ -136,10 +137,15 @@ TYPE
 -------------------------------------------------------------------------------------------------------------}
  function  GetDeviceColorDepth: Integer;
 
+ { A bitmap for Canvas.Draw with transparency (AlphaFormat = afPremultiplied). The caller frees it. NIL when Pixels is NIL.
+   Pixels: rows from the top, 4 bytes per pixel: blue, green, red, alpha. The colours are already multiplied with alpha, as ReadShellIcon of LightCore.Win.ShellIcon.pas gives them. }
+ function  PremultipliedToBitmap(CONST Pixels: TBytes; Width, Height: Integer): TBitmap;
+
 
 IMPLEMENTATION
 
 USES
+   Winapi.GDIPAPI, Winapi.GDIPOBJ,
    LightVcl.Graph.UtilGray, LightCore.Colors;
 
 
@@ -150,6 +156,28 @@ USES
 {--------------------------------------------------------------------------------------------------
    Shape Drawing Routines
 --------------------------------------------------------------------------------------------------}
+function PremultipliedToBitmap(CONST Pixels: TBytes; Width, Height: Integer): TBitmap;
+VAR Row: Integer;
+begin
+  if Pixels = NIL
+  then EXIT(NIL);
+  if Length(Pixels) <> Width * Height * 4
+  then raise EArgumentException.Create('PremultipliedToBitmap: ' + IntToStr(Length(Pixels)) + ' bytes for ' + IntToStr(Width) + ' x ' + IntToStr(Height) + ' pixels');
+
+  Result:= TBitmap.Create;
+  TRY
+    Result.PixelFormat:= pf32bit;
+    Result.AlphaFormat:= afPremultiplied;      { Before the rows: TBitmap.SetAlphaFormat multiplies the pixels that are there }
+    Result.SetSize(Width, Height);
+    for Row:= 0 to Height - 1 do
+      Move(Pixels[Row * Width * 4], Result.ScanLine[Row]^, Width * 4);
+  EXCEPT
+    FreeAndNil(Result);
+    RAISE;
+  END;
+end;
+
+
 { Draw a triangle (like a Play button) the that fits into the specified control }
 procedure DrawTriangle(Canvas: TCanvas; Width, Height, BorderDistance: Integer);
 VAR
@@ -173,6 +201,55 @@ begin
 
   Canvas.Pen.Color := Color;
   Canvas.Polygon(arr);
+end;
+
+
+{ GDI+ puts the centre of a pixel on a whole number. So a box from Left - 0.5 to Right - 0.5 covers whole pixels, and a frame of 1 pixel is sharp. }
+procedure DrawRoundBox(Canvas: TCanvas; CONST Area: TRect; Radius, Thick: Single; Fill, Frame: TColor);
+VAR
+  Ink: TGPGraphics;
+  Path: TGPGraphicsPath;
+  Brush: TGPSolidBrush;
+  Pen: TGPPen;
+  X, Y, W, H, D: Single;
+begin
+  X:= Area.Left + Thick / 2 - 0.5;
+  Y:= Area.Top  + Thick / 2 - 0.5;
+  W:= Area.Width  - Thick;
+  H:= Area.Height - Thick;
+  D:= Min(2 * Radius, Min(W, H));
+  if (W <= 0) OR (H <= 0) then EXIT;
+
+  Ink  := NIL;
+  Path := NIL;
+  Brush:= NIL;
+  Pen  := NIL;
+  TRY
+    Ink  := TGPGraphics.Create(Canvas.Handle);
+    Path := TGPGraphicsPath.Create;
+    Brush:= TGPSolidBrush.Create(ColorRefToARGB(ColorToRGB(Fill)));
+    if D > 0 then
+     begin
+      Ink.SetSmoothingMode(SmoothingModeAntiAlias);
+      Path.AddArc(X, Y, D, D, 180, 90);
+      Path.AddArc(X + W - D, Y, D, D, 270, 90);
+      Path.AddArc(X + W - D, Y + H - D, D, D, 0, 90);
+      Path.AddArc(X, Y + H - D, D, D, 90, 90);
+      Path.CloseFigure;
+     end
+    else Path.AddRectangle(MakeRect(X, Y, W, H));      { Without smoothing: it would make the corner pixels of the frame paler }
+    Ink.FillPath(Brush, Path);
+    if Thick > 0 then
+     begin
+      Pen:= TGPPen.Create(ColorRefToARGB(ColorToRGB(Frame)), Thick);
+      Ink.DrawPath(Pen, Path);
+     end;
+  FINALLY
+    FreeAndNil(Pen);
+    FreeAndNil(Brush);
+    FreeAndNil(Path);
+    FreeAndNil(Ink);
+  END;
 end;
 
 
