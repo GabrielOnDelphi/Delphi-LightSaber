@@ -49,7 +49,7 @@ procedure Register;
 
 IMPLEMENTATION
 
-USES LightVcl.Graph.Util;
+USES System.Math, LightVcl.Graph.Util;
 
 
 { Draws the activity indicator frame.
@@ -57,6 +57,10 @@ USES LightVcl.Graph.Util;
   When stopped: draws a red triangle glyph as a visual placeholder,
   similar to a "play" button to indicate animation can be started. }
 procedure TActivityIndicatorC.DrawFrame;
+CONST
+   MaxBorder = 8;
+VAR
+   Border: Integer;
 begin
  if Animate
  then inherited DrawFrame
@@ -68,7 +72,10 @@ begin
      Canvas.Pen.Style  := psSolid;
      Canvas.Brush.Style:= bsClear;
      Canvas.Pen.Color  := clRed;
-     LightVcl.Graph.Util.DrawTriangle(Canvas, ClientWidth, ClientHeight, 8);
+
+     { A fixed border leaves no room for the triangle in a control of 16 pixels }
+     Border:= Min(MaxBorder, Min(ClientWidth, ClientHeight) DIV 4);
+     LightVcl.Graph.Util.DrawTriangle(Canvas, ClientWidth, ClientHeight, Border);
    end
 end;
 

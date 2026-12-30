@@ -135,6 +135,7 @@
         <DCCReference Include="LightVcl.Visual.LstEditor.pas"/>
         <DCCReference Include="LightVcl.Visual.Memo.pas"/>
         <DCCReference Include="LightVcl.Visual.MinimalPathLabel.pas"/>
+        <DCCReference Include="LightVcl.Visual.ModalFrame.pas"/>
         <DCCReference Include="LightVcl.Visual.MsgDispatcher.pas"/>
         <DCCReference Include="LightVcl.Visual.Panel.pas"/>
         <DCCReference Include="LightVcl.Visual.PathEdit.pas"/>
@@ -145,12 +146,15 @@
         <DCCReference Include="LightVcl.Visual.SpinEdit.pas"/>
         <DCCReference Include="LightVcl.Visual.SpinEditDelayed.pas"/>
         <DCCReference Include="LightVcl.Visual.Splitter.pas"/>
+        <DCCReference Include="LightVcl.Visual.SortTableGrid.pas"/>
+        <DCCReference Include="LightVcl.Visual.SlideClock.pas"/>
         <DCCReference Include="LightVcl.Visual.StatusBar.pas"/>
         <DCCReference Include="LightVcl.Visual.StatusBarSlide.pas"/>
         <DCCReference Include="LightVcl.Visual.StringGrid.pas"/>
         <DCCReference Include="LightVcl.Visual.StringGridBase.pas"/>
         <DCCReference Include="LightVcl.Visual.StringGridScrollFix.pas"/>
         <DCCReference Include="LightVcl.Visual.StrongPasswordEdit.pas"/>
+        <DCCReference Include="LightVcl.Visual.SvgGlowButton.pas"/>
         <DCCReference Include="LightVcl.Visual.SvgSpeedButton.pas"/>
         <DCCReference Include="LightVcl.Visual.ThumbViewerM.pas"/>
         <DCCReference Include="LightVcl.Visual.TimeLine.pas"/>

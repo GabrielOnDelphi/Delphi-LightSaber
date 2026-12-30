@@ -1,7 +1,7 @@
 UNIT LightVcl.Visual.SvgSpeedButton;
 
 {=============================================================================================================
-   2026.12.01
+   2026.12.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    TLightSvgSpeedButton - a TSpeedButton that draws a solid one-colour SVG icon on top of its face.
@@ -60,7 +60,9 @@ UNIT LightVcl.Visual.SvgSpeedButton;
                         disabled look of TLightSvgSpeedButton. A second call replaces both pictures.
                         Raises when the button already uses someone else's image list. OutlineColor as in SvgToImageList.
                           SetButtonSvg(btnPlay, SvgText, Color, 0, GlyphOutlineColor(Color));
-   All three raise ESvgRenderError (or ESvgError for SVG text that cannot be read) and never show a dialog.
+     SvgToImage       - shows an SVG in a TImage, at the size of the image, with soft edges over whatever lies behind it.
+                          if Image1.Picture.Width <> Image1.Width then SvgToImage(Image1, SvgText, Color);
+   They raise ESvgRenderError (or ESvgError for SVG text that cannot be read) and never show a dialog.
 
    Tests: UnitTesting\Test.LightVcl.Visual.SvgSpeedButton.pas
 =============================================================================================================}
@@ -70,7 +72,7 @@ INTERFACE
 USES
   System.SysUtils, System.Classes, System.Math, System.Types,
   Winapi.Windows, Winapi.GDIPAPI, Winapi.GDIPOBJ,
-  Vcl.Graphics, Vcl.Controls, Vcl.Buttons, Vcl.Themes, Vcl.ImgList, Vcl.StdCtrls,
+  Vcl.Graphics, Vcl.Controls, Vcl.Buttons, Vcl.Themes, Vcl.ImgList, Vcl.StdCtrls, Vcl.ExtCtrls,
   LightCore.SvgShapes;
 
 TYPE
@@ -167,6 +169,11 @@ procedure SvgPairToImageList(ImageList: TCustomImageList; Index: Integer; CONST 
 { Shows SvgText on Button, from a cd32Bit image list owned by the button: picture 0 normal, picture 1 at 40% opacity
   for the disabled state. GlyphSize 0 = 64% of the smaller button side. OutlineColor: see RenderSvgGlyph. }
 procedure SetButtonSvg(Button: TButton; CONST SvgText: string; Color: TColor; GlyphSize: Integer = 0; OutlineColor: TColor = clNone);
+
+{ Shows SvgText in Image, fitted into Min(Width, Height); set Image.Center for an image that is not square. OutlineColor: see RenderSvgGlyph.
+  Every call draws the picture anew: call it when the size, the colour or the SVG changed.
+  Leave Image.Transparent FALSE: TBitmap.Draw then uses a mask of one colour, and the soft edges are lost. }
+procedure SvgToImage(Image: TImage; CONST SvgText: string; Color: TColor; OutlineColor: TColor = clNone);
 
 procedure Register;
 
@@ -937,6 +944,21 @@ begin
   Button.DisabledImageIndex:= 1;
   if Button.Caption = ''
   then Button.ImageAlignment:= iaCenter;
+end;
+
+
+procedure SvgToImage(Image: TImage; CONST SvgText: string; Color: TColor; OutlineColor: TColor = clNone);
+VAR Glyph: TBitmap;
+begin
+  if Image = NIL then raise ESvgRenderError.Create('SvgToImage: Image is NIL');
+  Glyph:= RenderSvgGlyph(ParseSvg(SvgText), Min(Image.Width, Image.Height), Color, OutlineColor);
+  try
+    Image.Picture.Assign(Glyph);
+    { A picture that fills the image makes TImage.PictureChanged add csOpaque, and the parent does not paint behind it: a dark square, because the glyph has clear pixels }
+    Image.ControlStyle:= Image.ControlStyle - [csOpaque];
+  finally
+    FreeAndNil(Glyph);
+  end;
 end;
 
 

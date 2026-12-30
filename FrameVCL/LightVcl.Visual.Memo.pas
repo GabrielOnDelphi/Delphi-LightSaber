@@ -1,7 +1,7 @@
 ﻿UNIT LightVcl.Visual.Memo;
 
 {=============================================================================================================
-   2026.12.24
+   2026.12.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -22,6 +22,7 @@
      FilterLines             - Remove all lines that does not contain this text
      LoadFromFile            - Load text from specified file IF the file exists. Otherwise, don't show an error
      AutoScrollBars          - Auto show/hide vertical scrollbar based on content (requires ScrollBars = ssVertical or ssBoth)
+     EmptyHint               - A text that shows while the memo is empty. The TextHint of a TMemo does not work: Windows has it only for a box of one line
 
    Note: The 'Text' property is MUCH faster than Assign. Details: https://stackoverflow.com/questions/46990961/tmemo-is-painfuly-slow-when-working-with-large-number-of-lines
 
@@ -53,10 +54,18 @@ TYPE
      FTypeMode: TTypeMode;
      FAutoScrollBars: Boolean;                                            { Auto show/hide vertical scrollbar based on content }
      FUpdatingScrollBars: Boolean;                                        { Recursion guard for UpdateAutoScrollBars }
+     FEmptyHint: string;
+     FEmptyHintColor: TColor;
+     FHintShown: Boolean;                                                 { The last paint drew EmptyHint }
+     procedure setEmptyHint(CONST Value: string);
+     procedure setEmptyHintColor(Value: TColor);
+     procedure drawEmptyHint(DC: HDC);
      procedure SetAutoScrollBars(Value: Boolean);
      function  startOfLine(CONST sText: string; CharPos: Integer): Integer;
      procedure swapWithNextLine(CONST sText: string; TopStart: Integer);
      procedure WMSize(var Message: TWMSize); message WM_SIZE;
+     procedure WMPaint(var Message: TWMPaint); message WM_PAINT;
+     procedure WMSetFocus(var Message: TWMSetFocus); message WM_SETFOCUS;
    protected
      procedure Change; override;
      procedure KeyDown   (VAR Key: Word; Shift: TShiftState); override;   { "Select All" (CTRL+A) functionality }
@@ -136,6 +145,8 @@ TYPE
      property CursorAfterSearch: Boolean   read FCursAfter write  FCursAfter default FALSE;       { If TRUE, instead of highlighting the found word, place the cursor after the word (no selection). Used in Matthias Kloss' program }
      property TypeMode         : TTypeMode read FTypeMode  write  FTypeMode;
      property AutoScrollBars   : Boolean   read FAutoScrollBars write SetAutoScrollBars default FALSE;  { Auto show/hide vertical scrollbar. Set ScrollBars to ssVertical or ssBoth for this to work }
+     property EmptyHint        : string    read FEmptyHint write setEmptyHint;                    { Shows while the memo is empty; '' = nothing }
+     property EmptyHintColor   : TColor    read FEmptyHintColor write setEmptyHintColor default clGrayText;
   end;
 
 
@@ -171,6 +182,7 @@ begin
   FCursAfter:= FALSE;                                                                               { If TRUE, instead of highlighting the found word, place the cursor after the word (no selection) }
   FAutoScrollBars:= FALSE;
   FUpdatingScrollBars:= FALSE;
+  FEmptyHintColor:= clGrayText;
 
   { Note: RegisterStyleHook is not needed — TMemoStyleHook is inherited from TMemo.
     Do NOT add UnRegisterStyleHook in Destroy — it would remove the VCL-provided hook,
@@ -200,6 +212,80 @@ procedure TLightMemo.Change;
 begin
  inherited;
  UpdateAutoScrollBars;
+ if (FEmptyHint <> '') AND (FHintShown <> (GetTextLen = 0))
+ then Invalidate;                           { Windows repaints only the place of the new character: EmptyHint would stay on screen, or not come back }
+end;
+
+
+procedure TLightMemo.setEmptyHint(CONST Value: string);
+begin
+ if Value = FEmptyHint then EXIT;
+ FEmptyHint:= Value;
+ Invalidate;
+end;
+
+
+procedure TLightMemo.setEmptyHintColor(Value: TColor);
+begin
+ if Value = FEmptyHintColor then EXIT;
+ FEmptyHintColor:= Value;
+ Invalidate;
+end;
+
+
+procedure TLightMemo.WMSetFocus(var Message: TWMSetFocus);
+begin
+ inherited;
+ if FEmptyHint <> ''
+ then Invalidate;
+end;
+
+
+procedure TLightMemo.WMPaint(var Message: TWMPaint);
+VAR DC: HDC;
+begin
+ inherited;
+ FHintShown:= (FEmptyHint <> '') AND (GetTextLen = 0);
+ if NOT FHintShown then EXIT;
+
+ if Message.DC <> 0
+ then drawEmptyHint(Message.DC)             { PaintTo: a picture of the memo }
+ else
+  begin
+   DC:= GetDC(Handle);
+   if DC = 0 then EXIT;
+   TRY
+     drawEmptyHint(DC);
+   FINALLY
+     ReleaseDC(Handle, DC);
+   END;
+  end;
+end;
+
+
+procedure TLightMemo.drawEmptyHint(DC: HDC);
+VAR
+  Ink: TCanvas;
+  Area: TRect;
+  Text: string;
+begin
+ Ink:= TCanvas.Create;
+ TRY
+   Ink.Handle:= DC;
+   TRY
+     Ink.Font:= Font;
+     Ink.Font.Color := FEmptyHintColor;
+     Ink.Brush.Style:= bsClear;
+     Area:= Default(TRect);
+     Perform(EM_GETRECT, 0, LPARAM(@Area));      { Where Windows puts the text; SetMargins changes it }
+     Text:= FEmptyHint;
+     Ink.TextRect(Area, Text, [tfWordBreak, tfNoPrefix]);
+   FINALLY
+     Ink.Handle:= 0;
+   END;
+ FINALLY
+   FreeAndNil(Ink);
+ END;
 end;
 
 

@@ -1,7 +1,7 @@
 UNIT LightVcl.Visual.RichLog;
 
 {=============================================================================================================
-   2026.12.25
+   2026.12.28
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    TRichLog
@@ -1249,16 +1249,31 @@ end;
    SCROLL BAR, KEYS, WHEEL
 -------------------------------------------------------------------------------------------------------------}
 
-{ The range of the bar is [0, BottomEntry], the top entries a page can start with }
+{ BottomEntry: the top entry of the last page.
+  Windows draws the thumb as PageSize of the Max+1 entries, so its last position is Max - PageSize + 1, which is BottomEntry.
+  The entries can have different heights, so the thumb shows the size of the last page. It keeps that size while the user scrolls. }
 procedure TRichLog.updateBar(BottomEntry: Integer);
-VAR NeedBar: Boolean;
+VAR
+   NeedBar: Boolean;
+   Page: Integer;
 begin
  NeedBar:= BottomEntry > 0;
  FUpdatingBar:= TRUE;
  TRY
-   if NeedBar
-   then FScrollBar.SetParams(EnsureRange(FTopEntry, 0, BottomEntry), 0, BottomEntry)
-   else FScrollBar.SetParams(0, 0, 0);
+   if NeedBar then
+     begin
+       { The order matters: SetParams raises when Max < PageSize, and SetPageSize ignores a value above Max }
+       Page:= FFilteredCount - BottomEntry;
+       if FScrollBar.PageSize > Page
+       then FScrollBar.PageSize:= Page;
+       FScrollBar.SetParams(EnsureRange(FTopEntry, 0, BottomEntry), 0, FFilteredCount - 1);
+       FScrollBar.PageSize:= Page;
+     end
+   else
+     begin
+       FScrollBar.PageSize:= 0;
+       FScrollBar.SetParams(0, 0, 0);
+     end;
    FScrollBar.LargeChange:= Min(Max(1, FDrawnCount - 1), 32767);   { TScrollBarInc = 1..32767 }
  FINALLY
    FUpdatingBar:= FALSE;
