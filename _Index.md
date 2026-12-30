@@ -53,7 +53,7 @@ procedure LoadFrom(CONST FullPath: string);
 procedure SaveTo (CONST FullPath: string);
 ```
 
-## LightCore.Binary (49)
+## LightCore.Binary (50)
 
 ```pascal
 function HexToInt (CONST HexStr: string): Longint;
@@ -103,6 +103,7 @@ function EnsureByte (b: Integer): Byte; inline; overload; { Make sure that b is 
 function EnsureByte (b: Real): Byte; inline; overload;
 function Ensure100 (i: integer): Byte; inline; overload; { Makes sure that the 'I' is not lower than 0 and not higher than 100 }
 function Ensure100 (s: Single): Single; inline; overload; { Makes sure that the 'S' is not lower than 0 and not higher than 100 }
+function BytesContain (CONST Buf: TBytes; Start, Len: Integer; CONST Needle: string): Boolean;
 function ReadMotorolaWord (Stream: TStream): Word;
 function ReadMotorolaCardinal(Stream: TStream): Cardinal; { 4-byte big-endian unsigned (e.g. PNG IHDR width/height) }
 ```
@@ -140,6 +141,23 @@ function Given(CONST Name: string): Boolean; { Distinguishes 'absent' from 'expl
 function PositionalCount: Integer;
 function Positional(Index: Integer): string; { 1-based like ParamStr. Beyond PositionalCount returns '' (optional positionals).
 function UsageText: string; { 'Switches:' + one aligned line per registered switch }
+```
+
+## LightCore.ColorList (12)
+
+```pascal
+function Changed: Boolean; { By the user }
+function getItem(Index: Integer): TNamedColor;
+procedure addProblem(CONST Text: string);
+function isSwitchedOff(CONST Line: string): Integer;
+procedure Add(CONST Group, Name: string; Default: TAlphaColor; CONST Comment: string; CanBeTransparent: Boolean = FALSE);
+procedure Read(CONST Text: string); { First sets every colour back to its default }
+function FileText(CONST Head: string): string; { Head: lines above the colours. Each gets a ";" in front }
+function IndexOf(CONST Name: string): Integer; { -1 = not in the list }
+function AnyChanged: Boolean;
+function TryHexToAlphaColor(CONST Text: string; AllowAlpha: Boolean; OUT Color: TAlphaColor): Boolean;
+function AlphaColorToHex(Color: TAlphaColor; WithAlpha: Boolean = FALSE): string;
+function AlphaColorToBgr(Color: TAlphaColor): TColor;
 ```
 
 ## LightCore.Debugger (14)
@@ -562,15 +580,17 @@ procedure AddBodyLineB(CONST s: string); { add 's' in a new line to the current 
 procedure Register;
 ```
 
-## LightCore.Internet (60)
+## LightCore.Internet (62)
 
 ```pascal
 function UrlEncode (CONST URL: string): string; { Convert unsafe characters. For example space is converted to %20 } { Prepare text to be used in 'a href' link }
+function UrlEncodeValue (CONST Value: string): string; { For ONE value behind '?name=' or '&name=': encodes everything except letters, digits and - . _ ~ . UrlEncode leaves & + ? = / as they are, so it is only for a whole URL }
 function UrlExtractDomain (CONST URL: string): string; { Removes the HTTP and WWW part. Example: www.stuff.com/img.jpg -> stuff.com }
 function UrlExtractDomainRelaxed (CONST URL: string): string;
 function UrlExtractDomainWWW (CONST URL: string): string; { Removes the HTTP part. Example: http://www.stuff.com/img.jpg -> www.stuff.com }
 function UrlExtractProtAndDomain (CONST URL: string): string; { Removes everyting after the .com. Example: http://www.stuff.com/img.jpg -> http://www.stuff.com }
 function UrlRemoveStart (CONST URL: string): string; { http://www.stuff.com/img.jpg -> stuff.com/img.jpg }
+function UrlExtractHostNoLogin (CONST URL: string): string; { Protocol, host and port, safe to show or to log: https://user:password@www.stuff.com:81/a?key=1 -> https://www.stuff.com:81. Any protocol. '' when the text has no '://' }
 function URLExtractLastFolder (CONST URL: string): string;
 function URLExtractPrevFolder (CONST URL: string): string;
 function UrlExtractFilePath (CONST URL: string): string;
@@ -627,7 +647,7 @@ procedure OpenURL(const URL: string); { Opens URL in the default browser. Cross-
 Procedure CreateUrl (CONST FullFileName, sFullURL: string); { Creates an .URL file }
 ```
 
-## LightCore.IO (148)
+## LightCore.IO (160)
 
 ```pascal
 function TrailLinuxPathEx (CONST Path: string): string; { Adds / in front and at the end of the path }
@@ -655,6 +675,10 @@ function Trail (CONST Path: string): string; { Replacement for includeTrailingPa
 function SameFolder(Path1, Path2: string): Boolean; { Receives two folders. Ex: C:\Test1\ and C:\teSt1 will return true }
 function SameFolderFromFile(Path1, Path2: string): Boolean; { Receives two partial or complete file names and compare their folders. Ex: C:\Test1 and C:\teSt1\me.txt will return true }
 function IsSubfolder(Path1: String; Path2: String): Boolean;
+function PathIsInFolder(CONST Path, Folder: string; SameCounts: Boolean= FALSE): Boolean; { TRUE when Path lies in Folder or below it. Unlike IsSubfolder, the order of the two matters }
+function FolderAsOnDisk(CONST Folder: string): string; { 'c:\program files\' -> 'C:\Program Files': the spelling of the disk, without the last backslash }
+function DistinctFolderNames(CONST Folders: TArray<string>): TArray<string>; { The last folder name of each folder, with parent folders in front where two names are equal. Folders holds no folder twice }
+function FolderNamesOf (CONST Folders: TArray<string>): TArray<string>; { DistinctFolderNames for any list: a folder that stands in it twice gets the same name twice, and '' stays '' }
 procedure ForceDirectoriesE (CONST Folder: string); { RAISES on failure, with the RTL's own exception carrying the Windows reason text. Use it for "I am about to write a file in here" }
 function ForceDirectoriesB (CONST Folder: string): Boolean; { NEVER raises. TRUE = the folder is there now (created, or already existed). FALSE = it is not: empty or invalid path, path over MAX_PATH, missing or write-protected drive, no write permission. Unlike System.SysUtils.ForceDirectories it also answers correctly when another thread creates the same folder at the same moment }
 function CorrectFolder (CONST Folder : string; ReplaceWith: char= ' '): string; { Folder is single folder. Example '\test\' }
@@ -682,6 +706,7 @@ function CountFilesInFolder (CONST Path: string; CONST SearchSubFolders, CountHi
 function GetTimestampFileName(CONST Folder, Prefix, Extension: string): string;
 function IncrementFileNameEx (CONST FileName: string; StartAt, NumberLength: Integer): string; { Same sa IncrementFileName but it automatically adds a number if the file doesn't already ends with a number }
 function IncrementFileName (CONST FileName: string; AddDash: Boolean = false): string; { Receives a file name that ends in a number. returns the same filename plus the number incremented with one. }
+function MakeUniqueFileName (CONST FileName: string): string; { FileName itself, or 'name (2).ext', 'name (3).ext'... when that file exists already }
 function MakeUniqueFolderName (CONST RootPath, FolderName: string): string; { Returns a unique path ended with a number. Old name: Getnewfoldername }
 function ChangeFilePath (CONST FullFileName, NewPath: string): string; { Change file path to NewPath }
 function AppendNumber2Filename(CONST FileName: string; StartAt, NumberLength: Integer): string; { Add the number at the end of the filename. Example: AppendNumber2Filename('Log.txt', 1) will output 'Log1.txt' }
@@ -730,13 +755,16 @@ procedure CopyFileTop (CONST SourceName, DestName: string; CopyBytes: Int64); { 
 procedure AppendTo (CONST MasterFile, SegmentFile, Separator: string; SeparatorFirst: Boolean= TRUE); { Append Segment to Master. Master must exists. }
 procedure MergeTwoFiles (CONST InpFile1, InpFile2, OutputFile, Separator: string; SeparatorFirst: Boolean= TRUE); { Not an overload of MergeFiles: the compiler cannot tell the two apart (E2251) }
 function MergeFiles (CONST Folder, FileType, OutputFile, Separator: string; DigSubdirectories: Boolean= FALSE; SeparatorFirst: Boolean= TRUE): Integer;
+function BytesFromFile (CONST FileName: string): TBytes; { Also when another program has the file open }
 function BytesToFile (CONST FileName: string; CONST Data: TBytes; CONST Overwrite: Boolean= TRUE): Boolean;
+procedure BytesToFileFlushed(CONST FileName: string; CONST Data: TBytes); { Returns only when the bytes are on the disk. Raises on every failure, a full disk too }
 function CopyFile (CONST SourceName, DestName: string): Boolean;
 function FileCopyQuick (CONST From_FullPath, To_DestFolder: string): boolean; { in this function you don't have to provide the full path for the second parameter but only the destination folder }
 function FileMoveTo (CONST From_FullPath, To_FullPath : string; Overwrite: Boolean= FALSE): Boolean; { Overwrite=FALSE: an existing target is not touched and the result is FALSE }
 function FileMoveReplace (CONST From_FullPath, To_FullPath : string): Boolean; { Off Windows, FileMoveTo(Overwrite=TRUE) calls it. When the move fails, an existing To_FullPath stays as it was }
 function FileMoveToDir (CONST From_FullPath, To_DestFolder: string; Overwrite: Boolean= FALSE): Boolean;
 function AtomicReplaceFile (CONST TempName, FinalName: string): Boolean; { Atomically swap an already-written TempName into FinalName — for crash-safe "write to temp then rename" saves. See body. }
+procedure AtomicReplaceFileEx(CONST TempName, FinalName: string); { AtomicReplaceFile, but it raises EOSError with the reason of the system (Message, ErrorCode) when the swap failed }
 function CopyFolder (CONST FromFolder, ToFolder : String; Overwrite: Boolean= True; CONST FileType: string= '*.*'): integer; { copy a folder and all its files and subfolders }
 function MoveFolderRel (CONST FromFolder, ToRelFolder: string; Overwrite: Boolean= True): string;
 procedure MoveFolder (CONST FromFolder, ToFolder : String; SilentOverwrite: Boolean= True);
@@ -745,6 +773,8 @@ function BackupFileIncrement (CONST FileName: string; CONST DestFolder: string= 
 function BackupFileBak (CONST FileName: string): Boolean; { Creates a copy of this file, and appends as file extension. Ex: File.txt -> File.txt.bak }
 function BackupFileDate (CONST FileName: string; TimeStamp: Boolean= TRUE; Overwrite: Boolean = TRUE): Boolean; overload; { Create a copy of the specified file in the same folder. The '_backup' string is attached at the end of the filename }
 function BackupFileDate (CONST FileName, DestFolder: string; TimeStamp: Boolean= TRUE; Overwrite: Boolean = TRUE): Boolean; overload;
+function BackupFileDated (CONST FileName, DestFolder: string): string; { Copies the file to 'DestFolder\Name - 2026-01-31 235959.ext' and returns that name. Never overwrites. Raises on failure }
+procedure RecycleOldBackups (CONST FileName, NewCopy: string; KeptCopies: Integer); { Sends the oldest copies that BackupFileDated made of FileName to the Recycle Bin. NewCopy: the copy just made; it always stays, and counts }
 function FolderDeleteRefusal(CONST Path: string): string; { Why DeleteFolder and EmptyDirectory refuse Path, or '' when they accept it. Deletes nothing }
 procedure CheckFolderDeletable(CONST Path: string); { Raises EProtectedFolder when FolderDeleteRefusal gives a reason }
 procedure EmptyDirectory (CONST Path: string); { Delete all files in the specified folder, but don't delete the folder itself. It will search also in subfolders. Deletes for good: for the user's files use RecycleItemSilent / RecycleItemShell (LightCore.IO), which delete for good only on a drive with no Recycle Bin (DriveHasRecycleBin) }
@@ -766,6 +796,7 @@ function GetFolderSize (CONST Folder: string; CONST FileType: string= '*.*'; Dig
 function FileIsLockedR (CONST FileName: string): Boolean;
 function FileIsLockedRW (CONST FileName: string): Boolean; { Returns true if the file cannot be open for reading and writing } { old name: FileInUse }
 function CanCreateFile (CONST FileName: string): Boolean; { Tests if FileName can be created (or overwritten if it already exists). Existing files are NOT modified by the test. }
+function OpenFileWaiting (CONST FileName: string; WaitMs: Cardinal): THandleStream; { Opens an existing file to read and write, and waits while another program holds it }
 function CanWriteToFolder (CONST Folder: string; const FileName: String = 'TempFile.Delete.Me'): Boolean; { Tests folder write access by creating a temporary file. The temp file is auto-deleted on close. WARNING: If FileName already exists, it will be OVERWRITTEN and then DELETED! }
 function ExtractTimeFromFileName (CONST FileName: string): TTime; { The time must be at the end of the file name. Example: 'MyPicture 20-00.jpg'. Returns 0 if the time could not be extracted. }
 function DateToStr_IO (CONST DateTime: TDateTime): string; { Original name: StrTimeToSeconds_unsafe }
@@ -774,6 +805,7 @@ function DateTimeToStr_IO (CONST DateTime: TDateTime): string; overload; { Used 
 function DateTimeToStr_IO: string; overload;
 function ExtractDriveLetter (CONST Path: string): char; deprecated 'Use IOUtils.TDirectory.GetDirectoryRoot instead.' { Returns #0 for invalid or network paths. GetDirectoryRoot returns something like: 'C:\' }
 function ValidDriveLetter (CONST Drive: Char): Boolean; { Returns false if the drive letter is not in ['A'..'Z'] }
+function IsDriveRoot (CONST Folder: string): Boolean; { TRUE for a whole drive or a whole network share. TRUE for an empty text too! }
 function DriveProtected (CONST Drive: Char): Boolean; { Attempt to create temporary file on specified drive. If created, the temporary file is deleted. } {old name: IsDiskWriteProtected }
 function Drive2Byte (CONST Drive: Char): Byte; { Converts the drive letter to the number of that drive. Example drive "A:" is 1 and drive "C:" is 3 }
 function Drive2Char (CONST DriveNumber: Byte): Char; { Converts the drive number to the letter of that drive. Example drive 1 is "A:" floppy }
@@ -797,10 +829,19 @@ procedure AnyToWin (CONST InputFile, OutputFile: String; Notify: TConvertNotify)
 function FixEntersInPlace (CONST FileName: string): Boolean; { Rewrites the file to CRLF only if it is not already CRLF-only. TRUE = the file was changed }
 ```
 
-## LightCore.Json (16)
+## LightCore.JobThread (3)
+
+```pascal
+procedure deliver;
+procedure Execute; override;
+procedure Detach; { After this call OnDone is never called. Call it before the owner of OnDone is freed }
+```
+
+## LightCore.Json (17)
 
 ```pascal
 function ParseJsonObject(CONST Text: string): TJSONObject;
+function JsonDepth(CONST Text: string): Integer;
 function JsonObj (Obj: TJSONObject; CONST Key: string): TJSONObject;
 function JsonArr (Obj: TJSONObject; CONST Key: string): TJSONArray;
 function JsonStr (Obj: TJSONObject; CONST Key: string; CONST Default: string= ''): string;
@@ -959,7 +1000,7 @@ function Verbosity2String(Verbosity: TLogVerbLvl): string;
 function NormalizeLogBreaks(CONST Msg: string): string;
 ```
 
-## LightCore.Math (32)
+## LightCore.Math (34)
 
 ```pascal
 function Min3 (CONST a, b, c: integer): Integer;
@@ -993,6 +1034,8 @@ function Combinations (CONST n, r: integer): Int64; { Combinations of n taken r 
 function FastModulo(const X, Y: Integer): Integer; assembler; { https://forum.lazarus.freepascal.org/index.php/topic,36342.15.html }
 function MixBytes(FG, BG, BlendPower: byte): Byte; { This function mixes two bytes According to value of TRANS. The value of TRANS is between 0 (result then will be equal to FG) and 255 (result then will be equal to BG) }
 function IsPanoramic (Width, Height: Integer): Boolean; overload;
+function RoundAxisStep (CONST Highest: Double; MaxLines: Integer = 4; CONST IfEmpty: Double = 1): Double; { The distance of the grid lines of a chart: a round number (1, 2.5 or 5 times a power of ten) that puts at most MaxLines lines between 0 and Highest; the line at 0 does not count. IfEmpty: the answer when Highest is 0 or less. }
+function EaseOutCubic (CONST Progress: Single): Single; { The easing of a value transition: fast at the start, slow at the end. Progress = the elapsed part of the time; it is clamped to 0..1 }
 function GenerateRandomBoolean: Boolean;
 ```
 
@@ -1051,7 +1094,7 @@ procedure Update(NowMs: Int64);
 function NextEventMs(NowMs: Int64): Integer; { -1 = it will not hide by itself }
 ```
 
-## LightCore (132)
+## LightCore (141)
 
 ```pascal
 function CRLFToEnter (CONST s: string): string; // old name: FixCRLF
@@ -1064,6 +1107,8 @@ function RemoveEnters (CONST s: string): string; overload; { Works both with Lin
 function RemoveEnters (CONST s: Ansistring): Ansistring; overload;
 function ReplaceEnters (CONST s, ReplaceWith: string): string;
 function FlattenLineBreaks (CONST s: string): string; { One space for each CRLF, CR, LF, U+2028, U+2029. Returns s itself when it has none }
+function EscapeLineBreaks (CONST s: string): string; { Puts a text on one line, without loss: writes CR, LF and TAB as \r, \n and \t, and \ as \\ }
+function UnescapeLineBreaks (CONST s: string): string; { The opposite of EscapeLineBreaks }
 function RemoveLastEnter (CONST s: string): string; overload; { Cuts the last Enter from a string }
 function RemoveLastEnter (CONST s: AnsiString): AnsiString; overload;
 function ReplaceUnicodeChars (CONST s: string; ReplaceWith: char): String; { Replace all Unicode characters withsomething else }
@@ -1092,6 +1137,10 @@ function TrimUntil (CONST s: string; Limiter: Char): string; { Remove any charac
 function TrimUntilDiff (CONST s: string; Limiter: Char): string; { Remove characters from both ends of a string until something different than Limiter is found. Example: TrimUntilDiff('--ACGT--', '-') returns 'ACGT' }
 function Retabulate (CONST s, Delimiter: string; SpaceCount: Integer): string; { Converts multiple spaces to Tab or other similar separator. For example Retabulate('xx xx yy, 3, Tab') will convert the first 3 spaces to tab but not also the next 2 spaces }
 function ReplaceNbsp (CONST s, ReplaceWith: string): string;
+function CleanPastedText (CONST s: string): string; { For a typed or pasted text: every kind of line end becomes LF, control characters go (only Tab stays), no empty lines around it }
+function TrimEmptyLines (CONST s: string): string; { Cuts the empty lines at the start and at the end. Lines end with LF. The spaces in front of the first word stay }
+function TrimBlanks (CONST s: string): string; { Like Trim, but for all white space of Unicode, for example the no-break space of Word }
+function IsBlankChar (C: Char): Boolean; { TRUE for the white space of Unicode and for the separators #28..#31 }
 function IsWordSeparator (CONST aChar: Char): Boolean; { Returns true if the specified char is a word separator .;?,! }
 function CopyWords (CONST s: string; MaxChars: Integer): string; { Copy from s all complete words. The result will not have more than MaxChars characters. }
 procedure ReplaceShortWords (var s: string; MinLength: Integer; FilterIfNoWovels: Boolean); { This procedure will replace short words (length < MinLength) with spaces. It also filters words that only contain consonants }
@@ -1100,6 +1149,8 @@ function ReplaceWholeWords (const InputStr, OldWord, NewWord: string): string; o
 function PosWholeWord (CONST SubStr, S: string; Offset: Integer= 1): Integer; { Like PosEx, but the hit must be a WHOLE word. Returns 0 if not found. }
 function WordCountStrict (CONST s: string): Integer;
 function WordCount (CONST s: string): Integer;
+function SplitSearchWords (CONST Query: string): TArray<string>; { The words of a search box, in small letters. For ContainsAllWords }
+function ContainsAllWords (CONST Text: string; CONST Words: TArray<string>): Boolean; { TRUE when Text holds every word, in any order, in capital or small letters. A part of a word counts too. No words: FALSE }
 function CutInclude2Left (CONST s, SearchFor: string): string; { Delete all chars from end of MATCH to Left - including the match }
 function CutInclude2Right (CONST s, SearchFor: string): string; { Delete all chars from beg of MATCH to Right - including the match }
 function CutExcludeLeft (CONST s, SearchFor: string): string; { Delete all chars from beg of MATCH to Left - excluding the match }
@@ -1142,6 +1193,7 @@ function FormatBytes (CONST Size: Int64; CONST Decimals: Integer= 1): string; { 
 function FormatBytesMB (CONST Size: Int64; CONST Decimals: Integer= 1): string; { Like FormatBytes, but never goes above MB: instead of 10GB it returns 10240MB }
 function FormatNumber (CONST Size: Int64; CONST Decimals: Integer= 1): string; { It will return 1K for 1000, 1M for 1000000 and so on }
 function BoolToStrYesNo (CONST B: Boolean): string;
+function CountWithNoun (Count: Int64; CONST One, Many: string; ThousandSep: Boolean= FALSE): string; { '1 file', '2 files'. ThousandSep: '1,234 files', with a comma whatever the locale }
 function FixNumber (CONST s: string): Integer; { Converts a text that contains an invalid number to a valid number. For example '!2345' will return '2345' }
 function StringIsInteger (CONST s: string): Boolean;
 function CharIsNumber (CONST c: char) : Boolean;
@@ -1221,11 +1273,28 @@ function GeneratePlatformRep: string;
 function GenerateAppBitnessRep: string;
 ```
 
-## LightCore.Process (2)
+## LightCore.Process (5)
 
 ```pascal
 function ProcessRunning (CONST ExeFileName: string): Boolean;
 function KillProcess (CONST ExeName: string): Boolean;
+function ProcessExePath (ProcessID: Cardinal): string;
+function RunningExePaths (CONST ExeName: string): TArray<string>;
+function ProcessStartTime (ProcessID: Cardinal; OUT StartedAt: TDateTime): Boolean;
+```
+
+## LightCore.RecordFile (9)
+
+```pascal
+function readFile(Info: PTypeInfo; Value: Pointer; OUT ReadAt: TDateTime): Boolean;
+procedure writeFile(Info: PTypeInfo; Value: Pointer; ReadAt: TDateTime);
+function pack(Info: PTypeInfo; Value: Pointer): TBytes;
+function Load<T>(OUT Value: T; OUT ReadAt: TDateTime): Boolean;
+procedure Save<T>(CONST Value: T; ReadAt: TDateTime); overload;
+procedure Save<T>(CONST Value, Key: T; ReadAt: TDateTime); overload;
+procedure SaveTime<T>(CONST Value: T; ReadAt: TDateTime);
+procedure SetKey<T>(CONST Key: T); { After Load, when Save gets a Key too }
+function ReadLocked<T>(VAR Value: T): Boolean;
 ```
 
 ## LightCore.Reports (2)
@@ -1264,6 +1333,25 @@ procedure ShowTaskBar(ShowIt: Boolean);
 procedure AddFile2TaskbarMRU(FileName: string); { Add the file to 'recent open files' menu that appears when right clicking on program's button in TaskBar }
 function IsTaskbarAutoHideOn : Boolean;
 function IsApiFunctionAvailable(const DLLname, FuncName: string; VAR p: pointer): Boolean; { Returns True if FuncName exists in DLLname }
+```
+
+## LightCore.SortTable (14)
+
+```pascal
+function ToText: string; { "desc COST"; '' when not sorted }
+procedure AddRow(CONST RowId: string; CONST Cells: array of TTableCell);
+function FreeId(CONST RowId: string): string; { RowId; when a row has it already, RowId with a number behind it }
+function ColumnIndex(CONST Column: string): Integer; { -1 when the table has no such column }
+function RowIndex(CONST RowId: string): Integer; { Into Rows; -1 when the table has no such row }
+function RightAligned(Col: Integer): Boolean; { TRUE for a column of amounts ("118.1 M", "~410", "12 days"). A date, "P1" and "T12" are no amounts. }
+function SortedRows(CONST Sort: TTableSort): TArray<Integer>; { SortedRows[i] = the index into Rows of the row that stands at place i }
+function NextSort(CONST Sort: TTableSort; Col: Integer): TTableSort; { The sort after a click on the header of column Col }
+function NumberCell (CONST Value: Double; CONST Text: string): TTableCell;
+function TextCell (CONST Text: string): TTableCell;
+function NoValueCell(CONST Text: string): TTableCell;
+function TextOrNone (CONST Text: string): TTableCell; { A text of one line; an empty one stands below every other, in both directions }
+function FitColumns(CONST Natural: TArray<Integer>; CONST IsText: TArray<Boolean>; Total, Least: Integer): TArray<Integer>;
+function ShareWidth(CONST Natural: TArray<Integer>; CONST IsText: TArray<Boolean>; Total, Least: Integer): TArray<Integer>;
 ```
 
 ## LightCore.Sound (14)
@@ -1594,12 +1682,14 @@ function BiosDate: string; { Never returns an empty string. Returns BiosUnknown 
 function BiosID : string; { Never returns an empty string. Returns BiosUnknown when the BIOS identifier is not published }
 ```
 
-## LightCore.SystemConsole (3)
+## LightCore.SystemConsole (5)
 
 ```pascal
 procedure SetConsoleColor(AColor: TColor);
 function ConsoleColorAttribute(AColor: TColor): Word;
 function ConsoleOutputToStr(CONST Bytes: TBytes): string;
+function ReadStdInput: TBytes;
+procedure WriteStdOutput(CONST Text: string);
 ```
 
 ## LightCore.SystemPermissions (3)
@@ -1619,7 +1709,7 @@ function WindowsUpTime: TDateTime;
 function UserIdleTime: Cardinal;
 ```
 
-## LightCore.TextFile (25)
+## LightCore.TextFile (31)
 
 ```pascal
 procedure StringToFile (CONST FileName: string; CONST aString: String; WriteOp: TWriteOperation= woOverwrite; WritePreamble: TWritePreamble= wpAuto);
@@ -1643,13 +1733,19 @@ function ConvertToAnsi (CONST FileName: string): Boolean;
 procedure ConvertToUTF (CONST FileName: string);
 function ForceAddBOM (CONST FileName: string): Boolean;
 function ForceRemoveBOM (CONST FileName: string): Boolean;
+function LastLineIsClosed (CONST FileName: string): Boolean; { FALSE: the last line has no line feed (a text editor may leave it open), so a line that is added now would continue it. TRUE also when there is no file or it is empty }
+function SameBytes (CONST A, B: TBytes): Boolean;
+function ErrorText: string; { Why the file could not be read, for the user; '' when Status = tfsOk }
+function TryLoadTextFile (CONST FileName: string; OUT Content: TTextFileContent; MaxSize: Int64= MAX_TEXT_FILE): Boolean; { The whole file as text. TRUE when Status = tfsOk }
+function TryReadTextHandle (Handle: THandle; Size: Integer; OUT Content: TTextFileContent): Boolean; { The second half of TryLoadTextFile: reads Size bytes from the current position of an open file and decodes them. Does not close Handle }
+function BytesToText (CONST Bytes: TBytes; OUT BadBytes: Boolean): string; { By the rules of encoding above. Never raises }
 function HasUtf16Mark (CONST Bytes: TBytes): Boolean; { TRUE if Bytes start with the UTF-16 little-endian byte order mark, FF FE }
 function LooksLikeUtf16 (CONST Bytes: TBytes): Boolean; { A guess, for text without a byte order mark: UTF-16 (TRUE) or the OEM code page (FALSE) }
 function Utf16ToStr (CONST Bytes: TBytes; Start: Integer): string; { Start: index of the first byte to convert. 2 skips the byte order mark }
 function OemToStr (CONST Bytes: TBytes): string; { From the OEM code page (the old DOS character set). Zeros are left out }
 ```
 
-## LightCore.Time (33)
+## LightCore.Time (38)
 
 ```pascal
 function TodayIs: string; { Returns today as date based on Locale. Example: Montag }
@@ -1673,6 +1769,7 @@ function DateIsToday (Year, Month, Day: word): Boolean; { Returns true if the sp
 function StringToSeconds (CONST s: String): Integer; { Converts a string formated like 'hh:mm:ss' to seconds. }
 function StringIsDate (CONST s: string): Boolean;
 function StringIsTime (CONST s: string): Boolean;
+function TryStrToIsoDate (CONST s: string; out Date: TDateTime): Boolean; { Only 'yyyy-mm-dd', whatever the locale. FALSE: Date is 0 }
 function DateToStrUS (CONST Time: TDateTime): string; { converts date to string, using the US (YYY.MM.DD) format }
 procedure SecondsToTime (Seconds : Cardinal; VAR D, H, M, S: Cardinal);
 function MiliSecToTimeAuto (MSeconds: Cardinal): string;
@@ -1685,6 +1782,10 @@ function DateTimeToMilliseconds(aDateTime: TDateTime): Int64;
 function DateToTime_ (aDate : TDateTime): string;
 function Date2Cardinal (xDate: TDate): Cardinal;
 function Cardinal2Date (xCardinal: Cardinal): TDate;
+function LocalToEpoch (LocalTime: TDateTime): Int64;
+function EpochToLocal (Epoch: Int64): TDateTime;
+function IncRealMinutes (LocalTime: TDateTime; Minutes: Int64): TDateTime; { The local time that many real minutes later. Negative = before }
+function RealMinutesBetween (FromLocal, ToLocal: TDateTime): Int64; { Rounded. Negative when ToLocal is earlier. System.DateUtils.MinutesBetween ignores a clock change and the direction }
 ```
 
 ## LightCore.Types (6)
@@ -1696,6 +1797,15 @@ function Average: Single;
 procedure Add(const Element: Integer);
 function NextDay: TWeekDays;
 function ToString: string;
+```
+
+## LightCore.VersionText (4)
+
+```pascal
+function TryParseVersion(CONST Text: string; OUT Parts: TArray<Integer>): Boolean;
+function CompareVersionParts(CONST A, B: TArray<Integer>): Integer;
+function VersionBelow(CONST Version, Minimum: string): Boolean;
+function ShortVersion(CONST Version: string): string;
 ```
 
 ## LightCore.Win.Download (3)
@@ -1713,12 +1823,25 @@ function ProtectString(CONST PlainText, Entropy: string): string;
 function TryUnprotectString(CONST ProtectedText, Entropy: string; OUT PlainText: string): Boolean;
 ```
 
-## LightCore.Win.EnvironmentVar (3)
+## LightCore.Win.EnvironmentVar (7)
 
 ```pascal
 function ExpandEnvironmentStrings(CONST Vars: string): string;
 function SetEnvironmentVars(CONST Name, Value: string; User: Boolean = True): Boolean;
 function GetEnvironmentVars(CONST Name: string; User: Boolean = True): string;
+function FindProgramOnPath(CONST ExeName: string): string;
+function EnvironmentBlock: string;
+function FreshEnvironmentBlock: string;
+function EnvironmentBlockToList(CONST Block: string): TStringList;
+```
+
+## LightCore.Win.FolderId (4)
+
+```pascal
+function IsKnown: Boolean;
+function Same(CONST Other: TFolderId): Boolean; { FALSE when the ID is not known }
+function ReadFolderId(CONST Path: string; OUT Id: TFolderId): Boolean;
+function FindFolderById(CONST Id: TFolderId; CONST OldPath: string): string;
 ```
 
 ## LightCore.Win.FrameTimer (10)
@@ -1734,6 +1857,15 @@ procedure SetFramesPerSecond(Value: Double);
 function GetFramesPerSecond: Double;
 procedure SetOnTimer(Value: TNotifyEvent);
 function GetSkipped: Integer;
+```
+
+## LightCore.Win.IniEncoding (4)
+
+```pascal
+function IniFileOfApp(CONST AppName: string): string;
+function ConvertIniToUtf16(CONST IniFile, MutexName: string; CodePage: Cardinal= CP_ACP): TIniConversion;
+function IniToText(CONST Bytes: TBytes; CodePage: Cardinal; OUT Text, Problem: string): Boolean;
+function MakeUtf16Ini(CONST IniFile: string): Boolean;
 ```
 
 ## LightCore.Win.Internet (6)
@@ -1773,6 +1905,14 @@ function DriveFreeSpaceS (CONST Drive: Char): string;
 function DriveFreeSpaceF (CONST FullPath: string): Int64; { Same as DriveFreeSpace but this accepts a full filename/directory path. It will automatically extract the drive }
 ```
 
+## LightCore.Win.NumberIcon (3)
+
+```pascal
+function LayoutDigits(CONST Txt: string): TIconCellGrid;
+function MakeNumberIcon(Red, Green, Blue: Byte; CONST Txt: string): HICON; overload;
+function MakeNumberIcon(Red, Green, Blue: Byte; CONST Txt: string; Size: Integer; DigitColor: TColorRef= WHITE_DIGITS): HICON; overload;
+```
+
 ## LightCore.Win.Registry (23)
 
 ```pascal
@@ -1801,11 +1941,20 @@ function RegReadMultiSzString (CONST Root: HKEY; CONST Key, KeyName: string; Can
 function RegReadMultiSzStringSP(CONST Root: HKEY; CONST Key, KeyName: string; CanCreate: Boolean= FALSE): string; { This will return strings separated by SPACE }
 ```
 
-## LightCore.Win.Shell (16)
+## LightCore.Win.RunProgram (2)
+
+```pascal
+function RunAndCapture(CONST ExePath, Args, Environment: string; TimeoutMs: Cardinal; CONST WorkFolder: string= ''; CONST Cancelled: TFunc<Boolean>= NIL): TRunResult;
+function StartCmdLine(CONST CmdLine, WorkFolder, Environment: string; Flags: Cardinal= 0; WindowState: Integer= WINDOW_AS_USUAL): Boolean;
+```
+
+## LightCore.Win.Shell (18)
 
 ```pascal
 function AssociateWith (CONST FileExtension, AsociationName: string; CONST ForAllUsers: Boolean= FALSE; {LogErrors: Boolean= FALSE; we always log} Notify: Boolean= TRUE): Boolean; { Associate a application with an extension. EXAMPLE: FileExtension:= '.txt' / AsociationName:= 'Metapad'. A registry failure goes into AppDataCore's log. Nothing appears on screen }
 function AssociationReset (CONST FileExtension: string; CONST ForAllUsers: Boolean): Boolean;
+function HasLinkHandler (CONST Scheme: string; Query: TAssocQuery): Boolean; { FALSE: no program of this PC opens the links of Scheme. Example: HasLinkHandler('mailto', AskWindows). It opens nothing }
+function AskWindows (CONST Scheme: string; Fact: Cardinal; OUT Answer: string): HRESULT; { The Query for the real Windows. A test passes its own }
 procedure AssociateSelf_ShellMenu; { A registry failure goes into AppDataCore's log. Nothing appears on screen }
 function AddContextMenu (CONST CommandName, Extensions: string): Boolean; overload;
 procedure AddContextMenu (CONST GUID: TGUID; CONST ShellExtDll, FileExt, UtilityName: string); overload;
@@ -1822,13 +1971,19 @@ procedure RestoreShowDesktopFile;
 procedure AddUninstaller(CONST UninstallerExePath, ProductName: string); { Uninstaller= Full path to the EXE file that represents the uninstaller; ProductName= the uninstaller will be listed with this name. Keep it simple without special chars like '\'. Example: 'BioniX Wallpaper' }
 ```
 
+## LightCore.Win.ShellIcon (1)
+
+```pascal
+function ReadShellIcon(CONST Source: string; Size: Integer; IconOnly: Boolean = TRUE): TIconPixels;
+```
+
 ## LightCore.Win.Sound (1)
 
 ```pascal
 procedure PlayWinSound (CONST SystemSoundName: string);
 ```
 
-## LightCore.Win.System (6)
+## LightCore.Win.System (7)
 
 ```pascal
 function ServiceStart (CONST aMachine, aServiceName: string): Boolean;
@@ -1837,6 +1992,7 @@ function ServiceGetStatus (CONST sMachine, sService: string): DWord;
 function ServiceGetStatusName(CONST sMachine, sService: string): string;
 function GetUserNameEx (ANameFormat: Cardinal): string; { source http://stackoverflow.com/questions/8446940/how-to-get-fully-qualified-domain-name-on-windows-in-delphi }
 function GetWin32ErrorString(ErrorCode: DWORD): string;
+function WindowsAnimates: Boolean; { FALSE when the user switched off the animations of Windows (Settings, Accessibility, Visual effects). A program should then not animate its windows either }
 ```
 
 ## LightCore.Win.SystemPermissions (2)
@@ -1846,11 +2002,12 @@ function AppElevationLevel: Integer;
 function SetPrivilege(CONST PrivilegeName: string; bEnabled : Boolean): Boolean;
 ```
 
-## LightCore.Win.SystemTime (2)
+## LightCore.Win.SystemTime (3)
 
 ```pascal
 procedure CurrentSysTimeStore(CONST SecretKey: string); { Stores current system clock time to a hidden registry key }
 function CurrentSysTimeValid(CONST SecretKey: string): Boolean; { Read the last saved system time and compares it with current clock. If current value is smaller than the stored value it means that the clock time was set back }
+function LocalTimeZoneIana: string; { Example: 'Europe/Berlin'. '' when this Windows has no icu.dll }
 ```
 
 ## LightCore.Win.Window (17)
@@ -2546,7 +2703,14 @@ function MesajYesNo (CONST MessageText: string; CONST Title: string= ''): Boolea
 procedure MesajTaskDlg (CONST MessageText, Title: string);
 ```
 
-## LightVcl.Common.EllipsisText (7)
+## LightVcl.Common.DropFiles (2)
+
+```pascal
+procedure newProc(VAR Msg: TMessage);
+procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+```
+
+## LightVcl.Common.EllipsisText (8)
 
 ```pascal
 function GetAverageCharSize(Canvas: TCanvas): TPoint;
@@ -2556,6 +2720,7 @@ function DrawStringEllipsis (CONST s: string; Canvas: TCanvas): integer; overloa
 function GetEllipsisText (CONST s: String; Canvas: TCanvas; MaxWidth, MaxHeight: Integer; Font: TFont = nil; PathEllipsis: Boolean = False; TextFormat: TTextFormat = []): String; overload;
 function GetEllipsisText (CONST s: String; Handle: HDC; MaxWidth, MaxHeight: Integer; PathEllipsis: Boolean = False; TextFormat: LongWord = 0): string; overload;
 function GetEllipsisText (CONST s: string; Canvas: TCanvas; MaxWidth: Integer): string; overload;
+procedure FitCaption (ALabel: TLabel; Head: string; CONST Tail: string = '');
 ```
 
 ## LightVcl.Common.ExecuteProc (6)
@@ -2569,13 +2734,14 @@ function ExecuteAndGetOut(CONST CmdLine: string; Work: string = 'C:\'): string;
 procedure ExecuteAndGetOutDyn(CONST CmdLine: string; CONST Output: TProc<string>;
 ```
 
-## LightVcl.Common.ExecuteShell (9)
+## LightVcl.Common.ExecuteShell (10)
 
 ```pascal
 function ExecuteFile(CONST ExeFile: string; Params: string = '';
 function ExecuteFileEx(CONST ExeFile: string; Params: string = '';
 function ExecuteFileAndWait(CONST ExeFile: string; Params: string = '';
 function ExecuteAsAdmin(CONST ExeFile: string; Params: string = ''; hWnd: HWND = 0; Wait: Boolean = FALSE): Boolean;
+function StartFile(CONST FileName, Params, StartFolder: string; Window: HWND; OUT ProcessId: Cardinal): string;
 procedure ExecuteURL(URL: string);
 procedure ExecuteSendEmail(EmailAddress: string);
 procedure ExecuteExplorer(Path: string);
@@ -2836,7 +3002,7 @@ function trs(CONST s: string): string;
 function OpenLangFile(CONST FileName: string): TMemIniFile;
 ```
 
-## LightVcl.Common.VclUtils (30)
+## LightVcl.Common.VclUtils (33)
 
 ```pascal
 procedure MenuVisibility (Item: TMenuItem; Enabled, Visible: Boolean);
@@ -2861,6 +3027,7 @@ procedure RefreshNow(Ctrl: TControl);
 function CopyControl2Bitmap (Control: TWinControl): TBitmap; { Copy the image of a VCL control (tbutton, tmemo, tcalendar) to a bitmap }
 function CopyControl2Png (Control: TWinControl): TPngImage;
 procedure CopyParentImage (Control: TControl; Dest: TCanvas);
+procedure CopyClientArea (Control: TWinControl; Target: TBitmap); { The client area as it stands on the screen now, with its child windows and without its border. The window must be visible. }
 function ShowComponentState (Component: TComponent): string;
 function ShowControlState (Control: TControl): string;
 function ShowInheritanceTree(Control: TControl): string;
@@ -2869,6 +3036,8 @@ procedure ToggleCheckbox (CheckBox: TCheckBox; BasedOn: TButtonControl); { Disab
 function ValueInLimits (Spin: TSpinEdit): Integer; overload; { The value of the box, inside its MinValue..MaxValue, also while the user still types in it }
 function ValueInLimits (Box: TNumberBox): Extended; overload;
 function RichEditLineHeight(Font: TFont): Integer; { Height in pixels of one text line in a rich edit with this font }
+function RichEditTextHeight(RichEdit: TRichEdit; LastLineHeight: Integer = 0): Integer; { Height in pixels of the whole text at the present width, without the border and the space above the first line }
+function RichEditWholeLinesHeight(RichEdit: TRichEdit; LastLineHeight: Integer = 0): Integer; { Client height at which the lower edge cuts no line in two: the lines that fit into the present client height, at least one line. The text must not be scrolled. }
 ```
 
 ## LightVcl.Common.Window (5)
@@ -3286,7 +3455,7 @@ function DrawShadowText(Canvas: TCanvas; const Text: string; X, Y: Integer; Text
 function DrawShadowText(Canvas: TCanvas; const Text: string; TextRect: TRect; TextColor, ShadowColor: TColor; ShadowDist: Integer; DrawFlags: DWORD = DT_LEFT or DT_END_ELLIPSIS): Integer; overload;
 ```
 
-## LightVcl.Graph.Text (14)
+## LightVcl.Graph.Text (16)
 
 ```pascal
 procedure DrawTextCentered (Canvas: TCanvas; CONST Text: string; Rect: TRect);
@@ -3295,6 +3464,8 @@ function CenterTextY (BMP: TBitmap; CONST Text: string): Integer; overload;
 function CenterTextX (Canvas: TCanvas; CONST Text: string; R: TRect): Integer; overload;
 function CenterTextY (Canvas: TCanvas; CONST Text: string; R: TRect): Integer; overload;
 function GetFontHeight (aFont : TFont) : integer; { Get font height when we don't have a canvas }
+function FontTextWidth (CONST Text: string; Font: TFont): Integer;
+function WrappedTextHeight (CONST Text: string; Font: TFont; Width: Integer): Integer; { Width: the text wraps there. MaxInt = only at its own line breaks }
 procedure DrawTextShadowBox (BMP: TBitmap; CONST Text: string; AlignTop: Boolean; ShadowColor: TColor= clTextShadow; ShadowOpacity: Byte= 20; Blur: Byte= 2); overload;
 procedure DrawTextShadowBox (aCanvas: TCanvas; CONST Text: string; X, Y: Integer; ShadowColor: TColor= clTextShadow; ShadowOpacity: Byte= 20; Blur: Byte= 2); overload;
 procedure DrawTextShadow3DSoft (aCanvas: TCanvas; CONST Text: string; X, Y: Integer; ShadowColor: TColor= clTextShadow); { Faster. No transparency }
@@ -3305,7 +3476,7 @@ procedure ShadowDownLeft (BMP: TBitmap); deprecated 'Use JanFX directly';
 procedure ShadowDownRight (BMP: TBitmap); deprecated 'Use JanFX directly';
 ```
 
-## LightVcl.Graph.Util (32)
+## LightVcl.Graph.Util (34)
 
 ```pascal
 function DarkenColor (aColor: TColor; Percent: Byte): TColor; { make a color more dark or light. Percent arata la cat la suta din luminozitate sa pun noua valoare. O= totally dark, 100= unchanged }
@@ -3328,6 +3499,7 @@ function GetAverageColor (BMP: TBitmap; Fast: Boolean): TColor;
 function GetAverageColorPf8 (BMP: TBitmap): Byte; { TO BE DELETED - duplicate of LightVcl.Graph.UtilGray.GetAverageColorPf8 }
 procedure AntialisedLine(Canvas: TCanvas; CONST AX1, AY1, AX2, AY2: Real; Color: TColor);
 procedure DrawPolygon (Canvas: TCanvas; Color: TColor; const Points: array of integer);
+procedure DrawRoundBox (Canvas: TCanvas; CONST Area: TRect; Radius, Thick: Single; Fill, Frame: TColor); { A filled box with round corners, smooth edges (GDI+). The frame lies inside Area. Thick = 0: no frame. Radius = 0: square corners }
 procedure DrawTriangle (Canvas: TCanvas; Width, Height, BorderDistance: Integer); { Draw a triangle (like a Play button) the that fits into the specified control }
 procedure DrawBorder (Control: TWinControl); { Draw red frame arround the specified control }
 procedure DrawCheck (Canvas: TCanvas; Location : TPoint; Size: Integer; Shadow: Boolean = True); deprecated 'Call directly VCLGhraphUtil instead.' { Draws checkmarks of any Size at Location with/out a shadow. }
@@ -3340,6 +3512,7 @@ function ThemeColorHilight: TColor;
 function ThemeColorButtonFace: TColor;
 function ThemeGetPanelElementColor(Elem: TElementColor): TColor; { Use it like this: cl:= ThemeGetPanelElementColor; if cl= clNone then UseDefaultColor }
 function GetDeviceColorDepth: Integer;
+function PremultipliedToBitmap(CONST Pixels: TBytes; Width, Height: Integer): TBitmap;
 ```
 
 ## LightVcl.Graph.UtilGray (7)
@@ -3991,13 +4164,18 @@ procedure ClearAllRows;
 procedure Register;
 ```
 
-## LightVcl.Visual.Memo (57)
+## LightVcl.Visual.Memo (62)
 
 ```pascal
+procedure setEmptyHint(CONST Value: string);
+procedure setEmptyHintColor(Value: TColor);
+procedure drawEmptyHint(DC: HDC);
 procedure SetAutoScrollBars(Value: Boolean);
 function startOfLine(CONST sText: string; CharPos: Integer): Integer;
 procedure swapWithNextLine(CONST sText: string; TopStart: Integer);
 procedure WMSize(var Message: TWMSize); message WM_SIZE;
+procedure WMPaint(var Message: TWMPaint); message WM_PAINT;
+procedure WMSetFocus(var Message: TWMSetFocus); message WM_SETFOCUS;
 procedure Change; override;
 procedure KeyDown (VAR Key: Word; Shift: TShiftState); override; { "Select All" (CTRL+A) functionality }
 procedure KeyPress (VAR Key: Char); override;
@@ -4063,6 +4241,18 @@ procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
 procedure Loaded; override;
 procedure Resize; override;
 procedure Register;
+```
+
+## LightVcl.Visual.ModalFrame (7)
+
+```pascal
+function zoneOf(HitCode, FromX, ToX, Y, Bottom: Integer): TRect;
+procedure paintButton(Canvas: TCanvas; HitCode: Integer; CONST Zone: TRect);
+procedure paintFrame(Canvas: TCanvas; CONST Border: TRect; Width, Height: Integer);
+procedure PaintNC(Canvas: TCanvas); override;
+procedure WndProc(var Message: TMessage); override;
+procedure UseModalFrames;
+function ModalFrameColors(Body: TColor; Active: Boolean): TModalFrameColors;
 ```
 
 ## LightVcl.Visual.MsgDispatcher (13)
@@ -4317,6 +4507,50 @@ function LastControl: TControl;
 procedure Register;
 ```
 
+## LightVcl.Visual.SlideClock (5)
+
+```pascal
+procedure timerTick(Sender: TObject);
+procedure startAt(NowMs: UInt64); { Start without the timer: the clock is NowMs }
+procedure stepAt(NowMs: UInt64); { One step at the clock NowMs. Does nothing when no slide runs. }
+procedure Start; { Starts the slide, or starts it again from Eased = 0 during a slide }
+procedure Stop; { Ends the slide at once; OnStep is not called }
+```
+
+## LightVcl.Visual.SortTableGrid (29)
+
+```pascal
+procedure gridWindowProc(VAR Msg: TMessage);
+procedure setLarge(Value: Boolean);
+procedure measureColumns;
+procedure setColWidth(Col, Width: Integer);
+procedure gridResize (Sender: TObject);
+procedure gridFixedCellClick(Sender: TObject; ACol, ARow: Integer);
+procedure gridMouseDown (Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+procedure gridMouseUp (Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+procedure gridClick (Sender: TObject);
+procedure gridSelectCell (Sender: TObject; ACol, ARow: Integer; VAR CanSelect: Boolean);
+procedure sortBy(Col: Integer);
+procedure fill(NewTable: Boolean);
+procedure selectRow(CONST RowId: string; IfGone: Integer);
+function headerText(Col: Integer): string;
+function idAt(X, Y: Integer): string;
+procedure Show(CONST TableName: string; CONST Table: TSortTable);
+procedure StartAfresh;
+function RowColor(GridRow: Integer): TColor; { clNone: the row has no colour of its own }
+function DrawColored(ACol, ARow: Integer; CONST Cell: TRect; Selected: Boolean): Boolean; { FALSE: nothing drawn, the row has no colour }
+procedure DrawHeader(ACol, ARow: Integer; CONST Cell: TRect; State: TGridDrawState); { Draws nothing for another row, in the large look, or when the skin gave the header its text colour }
+function SelectedIndex: Integer; { The selected row as an index into the Rows of the table given to Show; -1 when it has no rows }
+function SelectedId: string; { Its RowId; '' when the table has no rows }
+procedure Select(CONST RowId: string); { No event. Nothing happens when the table has no such row. }
+procedure SelectTop; { No event. The row that the sort puts first. }
+procedure MeasureAgain; { For texts that came after Show and are much longer than the old ones. Drops the widths that the user set. }
+procedure FitWidth; { Runs by itself after a resize of the grid; the owner calls it when only the scroll bar came or went }
+procedure DrawLarge(ACol, ARow: Integer; CONST Cell: TRect; Selected: Boolean; Ink: TColor; Bold: Boolean = FALSE);
+function IdOfRow(GridRow: Integer): string; { '' = no record in this row of the grid }
+function IndexOfRow(GridRow: Integer): Integer; { The same as an index into the Rows of the table given to Show; -1 = no record }
+```
+
 ## LightVcl.Visual.SpinEdit (16)
 
 ```pascal
@@ -4549,7 +4783,34 @@ procedure Change; override;
 procedure Register;
 ```
 
-## LightVcl.Visual.SvgSpeedButton (30)
+## LightVcl.Visual.SvgGlowButton (22)
+
+```pascal
+procedure setSvgText(CONST Value: string);
+procedure setLit(Value: Boolean);
+procedure setColor(Index: Integer; Value: TColor);
+function getColor(Index: Integer): TColor;
+procedure setSize(Index: Integer; Value: Integer);
+function getSize(Index: Integer): Integer;
+procedure clearCache;
+procedure checkCache;
+function colorField(Index: Integer): PColor;
+function sizeField(Index: Integer): PInteger;
+function drawFace(ForLit, ForHot: Boolean): TBitmap;
+function ink(ForHot: Boolean): TColor;
+procedure CMMouseEnter (var Message: TMessage); message CM_MOUSEENTER;
+procedure CMMouseLeave (var Message: TMessage); message CM_MOUSELEAVE;
+procedure CMHitTest (var Message: TCMHitTest); message CM_HITTEST;
+procedure CMHintShow (var Message: TCMHintShow); message CM_HINTSHOW;
+procedure CMTextChanged(var Message: TMessage); message CM_TEXTCHANGED;
+procedure WMLButtonUp (var Message: TWMLButtonUp); message WM_LBUTTONUP;
+procedure Paint; override;
+function FaceRect: TRect; { The visible button, in client coordinates }
+procedure SetFaceBounds(CONST Face: TRect); { Face: in coordinates of the parent }
+procedure Register;
+```
+
+## LightVcl.Visual.SvgSpeedButton (31)
 
 ```pascal
 procedure SetSvgText(CONST Value: string);
@@ -4581,6 +4842,7 @@ function GlyphOutlineColor(GlyphColor: TColor): TColor;
 procedure SvgToImageList(ImageList: TCustomImageList; Index: Integer; CONST SvgText: string; Color: TColor; OutlineColor: TColor = clNone);
 procedure SvgPairToImageList(ImageList: TCustomImageList; Index: Integer; CONST BackSvg: string; BackColor: TColor; CONST FrontSvg: string; FrontColor: TColor);
 procedure SetButtonSvg(Button: TButton; CONST SvgText: string; Color: TColor; GlyphSize: Integer = 0; OutlineColor: TColor = clNone);
+procedure SvgToImage(Image: TImage; CONST SvgText: string; Color: TColor; OutlineColor: TColor = clNone);
 procedure Register;
 ```
 
@@ -4683,4 +4945,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3449 public routines across 245 units._
+_3636 public routines across 260 units._
