@@ -41,6 +41,7 @@ UNIT LightVcl.Common.ExecuteProc;
      * LightVcl.Common.ExecuteProc.pas
      * LightVcl.Common.ExecuteShell.pas
      * LightCore.Process.pas
+     * LightCore.Win.RunProgram.pas
 
    Tester:
       c:\Projects\Testers\Tester Execute program (ShellExecute, CreateProcess)\
@@ -89,7 +90,7 @@ IMPLEMENTATION
 
 USES
    System.Math,
-   LightCore, LightCore.SystemConsole, LightCore.TextFile, LightVcl.Common.Dialogs;
+   LightCore, LightCore.SystemConsole, LightCore.TextFile, LightCore.Win.RunProgram, LightVcl.Common.Dialogs;
 
 
 {---------------------------------------------------------------------------------------------------------------
@@ -164,7 +165,7 @@ end;
 {---------------------------------------------------------------------------------------------------------------
    ExecuteProc
 
-   Creates a new process using CreateProcess API.
+   Creates a new process in a console of its own, through StartCmdLine (LightCore.Win.RunProgram.pas).
    The function returns immediately after process creation (does not wait for completion).
 
    Accepts command line parameters in ExeFile. Example: 'C:\MyApp.exe /c /debug'
@@ -184,31 +185,11 @@ end;
      True if process was created successfully
 ---------------------------------------------------------------------------------------------------------------}
 function ExecuteProc(ExeFile: string; WindowState: Integer = SW_SHOWNORMAL): Boolean;
-VAR
-  SI: TStartupInfo;
-  PI: TProcessInformation;
 begin
   if ExeFile = ''
   then raise Exception.Create('ExecuteProc: ExeFile parameter cannot be empty');
 
-  ExeFile:= QuoteProgramPath(ExeFile);
-
-  { UniqueString ensures ExeFile has unique reference - required because CreateProcess may modify the command line buffer }
-  UniqueString(ExeFile);
-
-  ZeroMemory(@SI, SizeOf(SI));
-  SI.cb:= SizeOf(SI);
-  SI.dwFlags:= STARTF_USESHOWWINDOW;
-  SI.wShowWindow:= WindowState;
-
-  Result:= CreateProcess(NIL, PChar(ExeFile), NIL, NIL, FALSE, CREATE_NEW_CONSOLE or NORMAL_PRIORITY_CLASS, NIL, NIL, SI, PI);
-
-  if Result then
-    begin
-      { Close handles immediately - we don't need to wait or interact with the process }
-      CloseHandle(PI.hThread);
-      CloseHandle(PI.hProcess);
-    end;
+  Result:= StartCmdLine(QuoteProgramPath(ExeFile), '', '', CREATE_NEW_CONSOLE or NORMAL_PRIORITY_CLASS, WindowState);
 end;
 
 
