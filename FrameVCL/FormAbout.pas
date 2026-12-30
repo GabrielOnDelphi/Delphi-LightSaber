@@ -1,7 +1,7 @@
 UNIT FormAbout;
 
 {=============================================================================================================
-   2026.12.25
+   2026.12.30
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -19,6 +19,8 @@ UNIT FormAbout;
        cpProteusAbout.ShowAboutBox(MainForm.Proteus, TRUE, TRUE);
      Without a license library:
        TfrmAboutApp.CreateFormModal(FALSE, FALSE);
+
+   Home page: a click on the company name opens AppData.ProductHome. When ProductHome is empty, the name is plain text.
 
    License agreement: set TfrmAboutApp.EulaURL to show the link 'Online License Agreement'.
 
@@ -72,7 +74,7 @@ TYPE
 IMPLEMENTATION {$R *.dfm}
 
 USES
-   System.SysUtils, LightVcl.Common.CenterControl, LightCore.AppData, LightCore.Debugger, LightVcl.Visual.AppData, LightVcl.Common.Dialogs, LightVcl.Common.ExecuteShell;
+   System.SysUtils, Vcl.Graphics, LightVcl.Common.CenterControl, LightCore.AppData, LightCore.Debugger, LightVcl.Visual.AppData, LightVcl.Common.Dialogs, LightVcl.Common.ExecuteShell;
 
 
 
@@ -149,6 +151,13 @@ begin
 
   // Populate application info from AppData
   lblCompany.Caption:= AppData.CompanyName;
+  if AppData.ProductHome = '' then       // No address: the name must not look or act like a link
+   begin
+    lblCompany.OnClick   := NIL;
+    lblCompany.Cursor    := crDefault;
+    lblCompany.Font.Style:= [];
+    lblCompany.Font.Color:= clWindowText;
+   end;
   lblAppName.Caption:= AppData.AppName;
   lblVersion.Caption:= TAppData.GetVersionInfoV + '   |   High-DPI: ' + HighDpiAwarenessS;
 
