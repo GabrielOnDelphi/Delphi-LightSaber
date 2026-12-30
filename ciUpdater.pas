@@ -46,7 +46,7 @@ INTERFACE
 USES
   System.SysUtils, System.DateUtils, System.Classes,
   {$IFDEF FRAMEWORK_FMX} FMX.Types {$ELSE} Vcl.ExtCtrls {$ENDIF},
-  ciUpdaterRec, LightCore.Types;
+  ciUpdaterRec, LightCore.Types, LightCore.Download;
 
 TYPE
   TCheckWhen = (cwNever,
@@ -76,6 +76,7 @@ TYPE
     CheckEvery     : Integer;                 { In hours. How often to check for news when When = cwHours. Zero or less: never by hours; only the 180-day check (TooLongNoSee) runs. To check at every start, set When = cwStartUp. }
     ShowConnectFail: Boolean;                 { If true, show error messages when the program fails to connect to the internet. }
     ForceNewsFound : Boolean;                 { For DEBUGGING. If true, the object will always say that it has found news }
+    Cancel         : TDownloadCancel;         { Not mandatory, NIL = none. For a program that runs GetNews in a thread: ends the download, for example when the program closes. The program creates and frees it }
     { URLs }
     URLDownload    : string;                  { URL from where the user can download the new update. Not mandatory }
     URLRelHistory  : string;                  { URL where the user can see the Release History. Not mandatory }
@@ -136,7 +137,7 @@ IMPLEMENTATION
 
 USES
   {$IFDEF MSWINDOWS} LightCore.ExeVersion, {$ENDIF}
-  LightCore, LightCore.TextFile, LightCore.IO, LightCore.Download, LightCore.INIFile, LightCore.AppData;
+  LightCore, LightCore.TextFile, LightCore.IO, LightCore.INIFile, LightCore.AppData;
 
 Const
   TooLongNoSeeInterval = 180;    { Force to check for updates every 180 days even if the updater is disabled }
@@ -283,7 +284,7 @@ begin
  then FUpdaterStart(Self);
 
  { Download the news file }
- LightCore.Download.DownloadToFile(URLNewsFile, UpdaterFileLocation, ErrorMsg);    { ErrorMsg is not empty on a connection failure or on any HTTP status other than 200. Then no file is written. }
+ LightCore.Download.DownloadToFile(URLNewsFile, UpdaterFileLocation, ErrorMsg, NIL, NIL, Cancel);  { ErrorMsg is not empty on a connection failure or on any HTTP status other than 200. Then no file is written. }
  Result:= ErrorMsg = '';
 
  { Parse the news file }

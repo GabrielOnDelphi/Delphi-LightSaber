@@ -7,7 +7,7 @@ UNIT LightCore.Win.EnvironmentVar;
 {=============================================================================================================
    SYSTEM - Environment Variables
 
-   2026.12.03
+   2026.12.29
 
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
@@ -20,6 +20,8 @@ UNIT LightCore.Win.EnvironmentVar;
     - GetEnvironmentVars: Read environment variables from registry
     - SetEnvironmentVars: Write environment variables to registry and notify system of changes
     - ExpandEnvironmentStrings: Expand variables like %PATH% to their actual values
+    - FindProgramOnPath: Find a program through the PATH variable
+    - EnvironmentBlock, FreshEnvironmentBlock, EnvironmentBlockToList: The variables as one text, for a program that we start (LightCore.Win.RunProgram.pas)
 
   Notes:
     - Machine-level operations (User=False) require administrator privileges
@@ -33,13 +35,13 @@ UNIT LightCore.Win.EnvironmentVar;
      * LightVcl.Common.ExecuteProc.pas
      * LightVcl.Common.ExecuteShell.pas
 
-   Windows-only unit, package LightCore.Win. All three functions return a value and are tied to Windows technology: GetEnvironmentVars and SetEnvironmentVars read and write the environment keys of the Windows registry, and ExpandEnvironmentStrings expands the Windows %NAME% form. Off Windows an empty string or a FALSE would read as "the variable is not set" or "access denied", which is a silent wrong answer. A build for Android, macOS or iOS therefore stops at the top of this unit with a fatal compiler message. ListEnvironmentVars, which lists the variables of the process environment block, is in LightCore.EnvironmentVar.
+   Windows-only unit, package LightCore.Win. All functions return a value and are tied to Windows technology: GetEnvironmentVars and SetEnvironmentVars read and write the environment keys of the Windows registry, ExpandEnvironmentStrings expands the Windows %NAME% form, FindProgramOnPath uses PATHEXT, and CreateProcess takes the environment block. Off Windows an empty string or a FALSE would read as "the variable is not set" or "access denied", which is a silent wrong answer. A build for Android, macOS or iOS therefore stops at the top of this unit with a fatal compiler message. ListEnvironmentVars, which lists the variables of the process environment block, is in LightCore.EnvironmentVar.
 =============================================================================================================}
 
 INTERFACE
 USES
    Winapi.Windows, Winapi.Messages,
-   System.SysUtils, System.Win.Registry;
+   System.SysUtils, System.Classes, System.Win.Registry;
 
 
 { Expands environment variable references (e.g., %PATH%) in the input string.
@@ -59,12 +61,31 @@ function SetEnvironmentVars(CONST Name, Value: string; User: Boolean = True): Bo
   Returns empty string if variable not found or registry key cannot be opened. }
 function GetEnvironmentVars(CONST Name: string; User: Boolean = True): string;
 
+{ The full path of a program found through the PATH variable of this process, or ''.
+  ExeName without an extension: each extension of PATHEXT is tried, in its order.
+  The current folder is never searched, also not through an empty or relative entry of PATH. }
+function FindProgramOnPath(CONST ExeName: string): string;
+
+
+{ An environment block, as CreateProcess wants it with CREATE_UNICODE_ENVIRONMENT:
+  NAME=VALUE entries, each closed by #0, the block closed by one more #0. }
+
+{ The variables of this process }
+function EnvironmentBlock: string;
+
+{ What Windows gives to a program of this user that is started from the Start menu: none of the variables that this process got from the program that started it.
+  '' when Windows does not tell. }
+function FreshEnvironmentBlock: string;
+
+{ The entries of a block as NAME=VALUE, without the entries of Windows that keep the current folder of each drive ('=C:=C:\...'). The caller frees the list. }
+function EnvironmentBlockToList(CONST Block: string): TStringList;
+
 
 
 IMPLEMENTATION
 
 USES
-   LightCore.Types;
+   Winapi.UserEnv, System.StrUtils, LightCore.Types;
 
 
 CONST
@@ -220,6 +241,132 @@ begin
 
   { Count includes null terminator, so subtract 1 for final string length }
   SetLength(Result, Count - 1);
+end;
+
+
+{---------------------------------------------------------------------------------------------------------------
+   FindProgramOnPath
+---------------------------------------------------------------------------------------------------------------}
+
+{ The full path of FileName in the first PATH folder that holds it. Not FileSearch: that one looks in the current folder first (System.SysUtils).
+  An empty or relative PATH entry is skipped, because it leads to the current folder too. }
+function searchPathFolders(CONST FileName: string): string;
+VAR Entry, Folder: string;
+begin
+  for Entry in SplitString(System.SysUtils.GetEnvironmentVariable('PATH'), ';') do
+   begin
+    Folder:= Trim(StringReplace(Entry, '"', '', [rfReplaceAll]));
+    if (Length(Folder) < 3)
+    OR NOT (((Folder[2] = ':') AND CharInSet(Folder[3], ['\', '/'])) OR ((Folder[1] = '\') AND (Folder[2] = '\'))) then Continue;
+    Result:= IncludeTrailingPathDelimiter(Folder) + FileName;
+    if FileExists(Result) then EXIT;
+   end;
+  Result:= '';
+end;
+
+
+function FindProgramOnPath(CONST ExeName: string): string;
+VAR
+  Ext: string;
+  Exts: TArray<string>;
+begin
+  Result:= '';
+  if ExeName = '' then EXIT;
+
+  { With an extension the name is searched as it is. When that finds nothing, the part behind the dot may belong to the name: "python3.11" is python3.11.exe }
+  if ExtractFileExt(ExeName) <> '' then
+   begin
+    Result:= searchPathFolders(ExeName);
+    if Result <> '' then EXIT;
+   end;
+
+  Exts:= TArray<string>(SplitString(System.SysUtils.GetEnvironmentVariable('PATHEXT'), ';'));
+  if Length(Exts) = 0
+  then Exts:= ['.COM', '.EXE', '.BAT', '.CMD'];
+  for Ext in Exts do
+    if Ext <> '' then
+     begin
+      Result:= searchPathFolders(ExeName + Ext);
+      if Result <> '' then EXIT;
+     end;
+end;
+
+
+{---------------------------------------------------------------------------------------------------------------
+   The environment block
+---------------------------------------------------------------------------------------------------------------}
+
+{ A copy of the block, with its closing #0 }
+function textOfBlock(Block: PChar): string;
+VAR
+  Cursor: PChar;
+  Entry: string;
+  Raw: TStringBuilder;
+begin
+  Raw:= TStringBuilder.Create;
+  TRY
+    Cursor:= Block;
+    while Cursor^ <> #0 do
+     begin
+      Entry:= Cursor;
+      Inc(Cursor, Length(Entry) + 1);
+      Raw.Append(Entry).Append(#0);
+     end;
+    Raw.Append(#0);
+    Result:= Raw.ToString;
+  FINALLY
+    FreeAndNil(Raw);
+  END;
+end;
+
+
+function EnvironmentBlock: string;
+VAR Block: PChar;
+begin
+  Block:= GetEnvironmentStrings;
+  if Block = NIL
+  then RaiseLastOSError;
+  TRY
+    Result:= textOfBlock(Block);
+  FINALLY
+    FreeEnvironmentStrings(Block);
+  END;
+end;
+
+
+function FreshEnvironmentBlock: string;
+VAR
+  Token: THandle;
+  Block: Pointer;
+begin
+  Result:= '';
+  if NOT OpenProcessToken(GetCurrentProcess, TOKEN_QUERY OR TOKEN_DUPLICATE, Token) then EXIT;
+  TRY
+    if NOT CreateEnvironmentBlock(Block, Token, FALSE) then EXIT;     { FALSE = nothing from this process }
+    TRY
+      Result:= textOfBlock(PChar(Block));
+    FINALLY
+      DestroyEnvironmentBlock(Block);
+    END;
+  FINALLY
+    CloseHandle(Token);
+  END;
+end;
+
+
+function EnvironmentBlockToList(CONST Block: string): TStringList;
+VAR Start, Stop: Integer;
+begin
+  Result:= TStringList.Create;
+  Start:= 1;
+  while (Start <= Length(Block)) AND (Block[Start] <> #0) do
+   begin
+    Stop:= Start;
+    while (Stop <= Length(Block)) AND (Block[Stop] <> #0) do Inc(Stop);
+    if Block[Start] <> '='
+    then Result.Add(Copy(Block, Start, Stop - Start));
+    Start:= Stop + 1;
+   end;
 end;
 
 

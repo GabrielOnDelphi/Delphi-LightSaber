@@ -2,7 +2,7 @@
 
 {=============================================================================================================
    Gabriel Moraru
-   2026.12.25
+   2026.12.29
 --------------------------------------------------------------------------------------------------------------
    Features:
 
@@ -12,6 +12,7 @@
        ~ BOM
        ~ Encoding detection
      * Raw bytes (not a file) to string: UTF-16, OEM code page
+     * TryLoadTextFile: a whole file to string, for a file that other programs write at the same time. It never raises for a file fault, it says why
 
        Wikipedia:
        The UTF-8 representation of the BOM is the (hexadecimal) byte sequence EF BB BF .
@@ -97,6 +98,45 @@ USES
 
 
 {--------------------------------------------------------------------------------------------------
+   READ A FILE THAT OTHER PROGRAMS WRITE
+
+   Sharing    opened with fmShareDenyNone, so the program that writes the file is not disturbed. StringFromFile fails while another program has the file open for writing.
+   Size       a file larger than MaxSize is refused before it is read.
+   Short read a file that gets shorter while it is read is an error (tfsShrank), never half a text.
+   Encoding   a byte-order mark of UTF-8, UTF-16 LE or UTF-16 BE is honoured and removed. Without one the bytes are UTF-8, never ANSI.
+   Bad bytes  a byte that is not valid UTF-8 becomes U+FFFD, the file is still read, and BadBytes is TRUE.
+--------------------------------------------------------------------------------------------------}
+ function  LastLineIsClosed    (CONST FileName: string): Boolean;                                  { FALSE: the last line has no line feed (a text editor may leave it open), so a line that is added now would continue it. TRUE also when there is no file or it is empty }
+ function  SameBytes           (CONST A, B: TBytes): Boolean;
+
+{$IFDEF MSWINDOWS}
+CONST
+  MAX_TEXT_FILE = 32 * 1024 * 1024;   { The default limit: more than any list, prompt or settings file needs }
+
+TYPE
+  TTextFileStatus = (
+    tfsOk,
+    tfsOpenFailed,     { OsError says why }
+    tfsTooBig,         { Size holds the size found }
+    tfsReadFailed,     { OsError says why }
+    tfsShrank);        { The file ended before the size it had when it was opened }
+
+  TTextFileContent = record
+    Status  : TTextFileStatus;
+    OsError : Cardinal;     { The Windows error code; 0 when Windows reported none }
+    Size    : Int64;        { In bytes }
+    Text    : string;       { '' unless Status = tfsOk }
+    BadBytes: Boolean;      { TRUE: some bytes were not valid UTF-8 and show as U+FFFD }
+    function ErrorText: string;   { Why the file could not be read, for the user; '' when Status = tfsOk }
+  end;
+
+ function  TryLoadTextFile     (CONST FileName: string; OUT Content: TTextFileContent; MaxSize: Int64= MAX_TEXT_FILE): Boolean;   { The whole file as text. TRUE when Status = tfsOk }
+ function  TryReadTextHandle   (Handle: THandle; Size: Integer; OUT Content: TTextFileContent): Boolean;   { The second half of TryLoadTextFile: reads Size bytes from the current position of an open file and decodes them. Does not close Handle }
+ function  BytesToText         (CONST Bytes: TBytes; OUT BadBytes: Boolean): string;               { By the rules of encoding above. Never raises }
+{$ENDIF}
+
+
+{--------------------------------------------------------------------------------------------------
    BYTES TO STRING
    For text that does not come from a file, such as the output of a program
 --------------------------------------------------------------------------------------------------}
@@ -114,7 +154,7 @@ USES
 
 CONST
   { POSIX file permissions for TFileStream.Create's 3rd parameter (Rights).
-    On Windows, the 3rd parameter is a sharing mode (e.g. fmShareDenyWrite).
+    On Windows, FileCreate and FileOpen ignore it: the sharing mode is a part of the 2nd parameter (Mode).
     On POSIX (Android/macOS/Linux), it's passed directly to __open() as the mode_t permission bits.
     WARNING: Do NOT pass fmShareDenyWrite ($0020) as Rights on POSIX — it maps to
     octal 0o40 (group-read only), leaving the owner with NO permissions.
@@ -123,6 +163,17 @@ CONST
   FILE_RIGHTS = fmShareDenyWrite;
   {$ELSE}
   FILE_RIGHTS = 438;  // 0o666 = rw-rw-rw-
+  {$ENDIF}
+
+  { Mode for TFileStream.Create when text is added to an existing file.
+    Windows: without a sharing mode, the file cannot be opened while any other program has it open, not even for reading.
+    With fmShareDenyWrite, a program that reads the file does not disturb, if it opened the file with fmShareDenyNone. A second writer stays locked out.
+    A reader that opened the file with fmShareDenyWrite forbids the write itself: EFOpenError.
+    POSIX: no sharing mode, because FileOpen would then ask for a lock (fcntl) and fail when it does not get it. }
+  {$IFDEF MSWINDOWS}
+  APPEND_MODE = fmOpenReadWrite OR fmShareDenyWrite;
+  {$ELSE}
+  APPEND_MODE = fmOpenReadWrite;
   {$ENDIF}
 
 {--------------------------------------------------------------------------------------------------
@@ -149,7 +200,7 @@ begin
 
   if (WriteOp= woAppend)
   AND FileExists(FileName)
-  then aMode := fmOpenReadWrite
+  then aMode := APPEND_MODE
   else
     begin
       aMode := fmCreate;
@@ -287,7 +338,7 @@ begin
 
  if (WriteOp= woAppend)
  AND FileExists(FileName)
- then aMode := fmOpenReadWrite
+ then aMode := APPEND_MODE
  else
    begin
      aMode := fmCreate;
@@ -300,7 +351,7 @@ begin
 
  Stream := TFileStream.Create(filename, aMode, FILE_RIGHTS);
  TRY
-  if aMode = fmOpenReadWrite
+  if aMode = APPEND_MODE
   then Stream.Position:= Stream.Size; { Go to the end }
 
   Stream.WriteBuffer( PAnsiChar(aString)^, Length(aString) );
@@ -475,6 +526,7 @@ TYPE
       It examines each byte to determine the length of the UTF-8 sequence (1 to 4 bytes).
       It checks if the first byte of each sequence is valid according to UTF-8 rules.
       For multi-byte sequences, it verifies that each continuation byte is valid (starts with '10' in binary).
+      It rejects overlong forms, surrogates and codes above U+10FFFF.
       If any invalid byte or sequence is found, it exits with False.
     At the end it checks if the last chunk (which may be partial) ends with an incomplete multi-byte sequence.
   }
@@ -546,6 +598,17 @@ begin
       for var J := 1 to SequenceLen - 1 do
         if (Buffer[I + J] and $C0) <> $80 then
           Exit(False);                                // Invalid continuation byte
+
+      { Bytes of the right form that are still not UTF-8. Source: RFC 3629, section 4, https://www.rfc-editor.org/rfc/rfc3629
+        Overlong = a code written with more bytes than it needs. Surrogate = U+D800 to U+DFFF, which only UTF-16 uses. The last valid code is U+10FFFF }
+      case Buffer[I] of
+        $C0, $C1: Exit(False);                                  // Overlong, below U+0080
+        $E0: if Buffer[I + 1] < $A0 then Exit(False);           // Overlong, below U+0800
+        $ED: if Buffer[I + 1] > $9F then Exit(False);           // Surrogate
+        $F0: if Buffer[I + 1] < $90 then Exit(False);           // Overlong, below U+10000
+        $F4: if Buffer[I + 1] > $8F then Exit(False);           // Above U+10FFFF
+        $F5..$F7: Exit(False);                                  // Above U+10FFFF
+      end;
 
       Inc(I, SequenceLen);
     end;
@@ -782,6 +845,155 @@ begin
   Result:= string(Ansi);
 end;
 
+{$ENDIF}
+
+
+{--------------------------------------------------------------------------------------------------
+   READ A FILE THAT OTHER PROGRAMS WRITE
+--------------------------------------------------------------------------------------------------}
+
+function LastLineIsClosed(CONST FileName: string): Boolean;
+VAR
+  Stream: TFileStream;
+  Last: Byte;
+begin
+  if NOT FileExists(FileName) then EXIT(TRUE);
+  Stream:= TFileStream.Create(FileName, fmOpenRead OR fmShareDenyNone);
+  TRY
+    if Stream.Size = 0 then EXIT(TRUE);
+    Stream.Seek(Int64(-1), soEnd);
+    Stream.ReadBuffer(Last, 1);
+    Result:= Last = 10;
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+end;
+
+
+function SameBytes(CONST A, B: TBytes): Boolean;
+begin
+  Result:= (Length(A) = Length(B)) AND ((Length(A) = 0) OR CompareMem(@A[0], @B[0], Length(A)));
+end;
+
+
+{$IFDEF MSWINDOWS}
+function TTextFileContent.ErrorText: string;
+begin
+  case Status of
+    tfsOpenFailed: Result:= 'Cannot open the file: ' + SysErrorMessage(OsError);
+    tfsTooBig    : Result:= 'The file is too big: ' + IntToStr(Size) + ' bytes';
+    tfsReadFailed: Result:= 'Cannot read the file: ' + SysErrorMessage(OsError);
+    tfsShrank    : Result:= 'Cannot read the file: it got shorter while it was read';
+  else
+    Result:= '';
+  end;
+end;
+
+
+{ TEncoding.UTF8.GetString is not used for a text with bad bytes: that encoding is created with MB_ERR_INVALID_CHARS and raises
+  (System.SysUtils.pas, TUTF8Encoding.Create). }
+function BytesToText(CONST Bytes: TBytes; OUT BadBytes: Boolean): string;
+VAR
+  Len, Start: Integer;
+  Lenient: TEncoding;
+begin
+  BadBytes:= FALSE;
+  Len:= Length(Bytes);
+
+  { UTF-16 with a byte-order mark. An odd last byte is ignored. }
+  if HasUtf16Mark(Bytes)
+  then EXIT(Utf16ToStr(Bytes, 2));
+  if (Len >= 2) AND (Bytes[0] = $FE) AND (Bytes[1] = $FF)
+  then EXIT(TEncoding.BigEndianUnicode.GetString(Bytes, 2, ((Len - 2) DIV 2) * 2));
+
+  { UTF-8, with or without a byte-order mark }
+  Start:= 0;
+  if (Len >= 3) AND (Bytes[0] = $EF) AND (Bytes[1] = $BB) AND (Bytes[2] = $BF)
+  then Start:= 3;
+  if Start = Len then EXIT('');
+
+  if TEncoding.UTF8.IsBufferValid(@Bytes[Start], Len - Start)
+  then EXIT(TEncoding.UTF8.GetString(Bytes, Start, Len - Start));
+
+  BadBytes:= TRUE;
+  Lenient:= TMBCSEncoding.Create(CP_UTF8, 0, 0);   { Flags 0: no MB_ERR_INVALID_CHARS, so Windows puts U+FFFD for a broken byte }
+  TRY
+    Result:= Lenient.GetString(Bytes, Start, Len - Start);
+  FINALLY
+    FreeAndNil(Lenient);
+  END;
+end;
+
+
+function TryReadTextHandle(Handle: THandle; Size: Integer; OUT Content: TTextFileContent): Boolean;
+VAR
+  Bytes: TBytes;
+  Done, Got: Integer;
+begin
+  Content:= Default(TTextFileContent);
+  Content.Size:= Size;
+  SetLength(Bytes, Size);
+  Done:= 0;
+  while Done < Size do
+    begin
+      Got:= FileRead(Handle, Bytes[Done], Size - Done);
+      if Got < 0 then
+        begin
+          Content.OsError:= GetLastError;   { First, before any other call can overwrite it }
+          Content.Status := tfsReadFailed;
+          EXIT(FALSE);
+        end;
+      if Got = 0 then
+        begin
+          Content.Status:= tfsShrank;
+          EXIT(FALSE);
+        end;
+      Inc(Done, Got);
+    end;
+
+  Content.Text:= BytesToText(Bytes, Content.BadBytes);
+  Result:= TRUE;
+end;
+
+
+{ FileOpen, not TFileStream.Create: the EFOpenError of TFileStream.Create says "Cannot create file" also for a read
+  (SFCreateErrorEx, System.Classes.pas) and repeats the path. }
+function TryLoadTextFile(CONST FileName: string; OUT Content: TTextFileContent; MaxSize: Int64= MAX_TEXT_FILE): Boolean;
+VAR
+  Handle: THandle;
+  Size: Int64;
+begin
+  Assert(MaxSize <= MaxInt, 'TryLoadTextFile: MaxSize must fit an Integer');
+  Content:= Default(TTextFileContent);
+
+  Handle:= FileOpen(FileName, fmOpenRead OR fmShareDenyNone);
+  if Handle = INVALID_HANDLE_VALUE then
+    begin
+      Content.OsError:= GetLastError;
+      Content.Status := tfsOpenFailed;
+      EXIT(FALSE);
+    end;
+
+  TRY
+    Size:= FileSeek(Handle, Int64(0), 2);
+    if Size < 0 then
+      begin
+        Content.OsError:= GetLastError;
+        Content.Status := tfsReadFailed;
+        EXIT(FALSE);
+      end;
+    if Size > MaxSize then
+      begin
+        Content.Size  := Size;
+        Content.Status:= tfsTooBig;
+        EXIT(FALSE);
+      end;
+    FileSeek(Handle, Int64(0), 0);
+    Result:= TryReadTextHandle(Handle, Integer(Size), Content);
+  FINALLY
+    FileClose(Handle);
+  END;
+end;
 {$ENDIF}
 
 

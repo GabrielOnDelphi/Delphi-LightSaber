@@ -1,7 +1,7 @@
 UNIT LightCore.Json;
 
 {=============================================================================================================
-   2026.12.22
+   2026.12.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
   Two helpers over System.JSON, for data that another program wrote and that may be damaged.
@@ -50,6 +50,11 @@ USES
 
 { NIL when Text is not one complete JSON object. The caller frees the result. }
 function ParseJsonObject(CONST Text: string): TJSONObject;
+
+{ How deep the objects and arrays of a JSON text lie in each other: 0 for a plain number, 1 for [5], 2 for [[5]].
+  System.JSON calls itself for each level, so a hostile text with very many levels can fill the stack: ask this before you parse a text from a stranger.
+  It only counts brackets outside strings, it does not check the JSON. }
+function JsonDepth(CONST Text: string): Integer;
 
 { The result belongs to Obj: do not free it. }
 function JsonObj  (Obj: TJSONObject; CONST Key: string): TJSONObject;
@@ -176,6 +181,30 @@ begin
   if Value is TJSONObject
   then Result:= TJSONObject(Value)
   else FreeAndNil(Value);
+end;
+
+
+function JsonDepth(CONST Text: string): Integer;
+VAR
+  i, Depth: Integer;
+  InText: Boolean;
+begin
+  Result:= 0;
+  Depth := 0;
+  InText:= FALSE;
+  i:= 1;
+  while i <= Length(Text) do
+   begin
+    case Text[i] of
+      '"': InText:= NOT InText;
+      '\': if InText then Inc(i);                 { The next character is escaped: it can be a quote }
+      '[', '{': if NOT InText then Inc(Depth);
+      ']', '}': if NOT InText then Dec(Depth);
+    end;
+    if Depth > Result
+    then Result:= Depth;
+    Inc(i);
+   end;
 end;
 
 

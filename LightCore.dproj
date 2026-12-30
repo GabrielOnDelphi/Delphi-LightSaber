@@ -179,6 +179,9 @@
         <DCCReference Include="LightCore.StreamMem.pas"/>
         <DCCReference Include="LightCore.StreamBuff.pas"/>
         <DCCReference Include="LightCore.TextFile.pas"/>
+        <DCCReference Include="LightCore.RecordFile.pas"/>
+        <DCCReference Include="LightCore.JobThread.pas"/>
+        <DCCReference Include="LightCore.SortTable.pas"/>
         <DCCReference Include="LightCore.StreamFile.pas"/>
         <DCCReference Include="LightCore.LogTypes.pas"/>
         <DCCReference Include="LightCore.LogRam.pas"/>
@@ -220,6 +223,7 @@
         <DCCReference Include="LightCore.System.pas"/>
         <DCCReference Include="LightCore.Process.pas"/>
         <DCCReference Include="LightCore.ExeVersion.pas"/>
+        <DCCReference Include="LightCore.VersionText.pas"/>
         <DCCReference Include="LightCore.Sound.pas"/>
         <DCCReference Include="LightCore.Keyboard.pas"/>
         <DCCReference Include="LightCore.EnvironmentVar.pas"/>
@@ -231,6 +235,7 @@
         <DCCReference Include="LightCore.Graphics.pas"/>
         <DCCReference Include="LightCore.CmdLine.pas"/>
         <DCCReference Include="LightCore.Colors.pas"/>
+        <DCCReference Include="LightCore.ColorList.pas"/>
         <DCCReference Include="LightCore.CamUtils.pas"/>
         <DCCReference Include="LightCore.Graph.Loader.Resolution.pas"/>
         <DCCReference Include="LightCore.Graph.Loader.WBC.pas"/>

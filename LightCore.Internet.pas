@@ -1,7 +1,7 @@
 UNIT LightCore.Internet;
 
 {-------------------------------------------------------------------------------------------------------------
-   2026.12.25
+   2026.12.29
    www.GabrielMoraru.com
 
    URL utils / URL parsing and validation
@@ -40,6 +40,7 @@ CONST
  // BETTER PARSER HERE: E:\Backups\My projects\2021\2021.03 Stormy\BSalsa EmbeddedWB\Source\EwbUrl.pas
 
  function  UrlEncode                (CONST URL: string): string;                                  { Convert unsafe characters. For example space is converted to %20 }   { Prepare text to be used in 'a href' link }
+ function  UrlEncodeValue           (CONST Value: string): string;                                { For ONE value behind '?name=' or '&name=': encodes everything except letters, digits and - . _ ~ . UrlEncode leaves & + ? = / as they are, so it is only for a whole URL }
 
  { Extract }
  function  UrlExtractDomain         (CONST URL: string): string;                                  { Removes the HTTP and WWW part. Example:  www.stuff.com/img.jpg -> stuff.com }
@@ -47,6 +48,7 @@ CONST
  function  UrlExtractDomainWWW      (CONST URL: string): string;                                  { Removes the HTTP part. Example:  http://www.stuff.com/img.jpg -> www.stuff.com }
  function  UrlExtractProtAndDomain  (CONST URL: string): string;                                  { Removes everyting after the .com. Example:  http://www.stuff.com/img.jpg -> http://www.stuff.com }
  function  UrlRemoveStart           (CONST URL: string): string;                                  { http://www.stuff.com/img.jpg  ->  stuff.com/img.jpg }
+ function  UrlExtractHostNoLogin    (CONST URL: string): string;                                  { Protocol, host and port, safe to show or to log: https://user:password@www.stuff.com:81/a?key=1 -> https://www.stuff.com:81. Any protocol. '' when the text has no '://' }
 
  function  URLExtractLastFolder     (CONST URL: string): string;
  function  URLExtractPrevFolder     (CONST URL: string): string;
@@ -1214,6 +1216,44 @@ begin
     end;
 end;
 
+
+
+
+{ Every byte of the UTF-8 text except the unreserved characters of RFC 3986, section 2.3 (letters, digits and - . _ ~) becomes %XX.
+  TNetEncoding.URL.EncodeQuery leaves '&' and '+' as they are, and an '&' would end the value. }
+function UrlEncodeValue(CONST Value: string): string;
+VAR B: Byte;
+begin
+  Result:= '';
+  for B in TEncoding.UTF8.GetBytes(Value) do
+    if AnsiChar(B) in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~']
+    then Result:= Result + Char(B)
+    else Result:= Result + '%' + IntToHex(B, 2);
+end;
+
+
+{ UrlExtractProtAndDomain keeps 'user:password@'. This one never gives a part of the login back. }
+function UrlExtractHostNoLogin(CONST URL: string): string;
+VAR SchemeEnd, HostEnd, i: Integer;
+begin
+  SchemeEnd:= Pos('://', URL);
+  if SchemeEnd = 0 then EXIT('');
+
+  { https://url.spec.whatwg.org/, "authority state": the host ends at the first of these characters; the backslash counts for http and https }
+  HostEnd:= Length(URL) + 1;
+  for i:= SchemeEnd + 3 to Length(URL) do
+    if CharInSet(URL[i], ['/', '\', '?', '#']) then
+     begin
+      HostEnd:= i;
+      Break;
+     end;
+  Result:= system.COPY(URL, 1, HostEnd - 1);
+
+  { The LAST @ ends the login: a raw @ inside the password must not leak its tail }
+  i:= LastDelimiter('@', Result);
+  if i > 0
+  then Result:= system.COPY(Result, 1, SchemeEnd + 2) + system.COPY(Result, i + 1, MaxInt);
+end;
 
 
 

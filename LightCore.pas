@@ -1,7 +1,7 @@
 ﻿UNIT LightCore;
 
 {=============================================================================================================
-   2026.09.06
+   2026.12.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    - String manipulation (string conversions, sub-string detection, word manipulation, cut, copy, split, wrap, etc)
@@ -52,6 +52,8 @@ CONST
 
  function  ReplaceEnters       (CONST s, ReplaceWith: string): string;
  function  FlattenLineBreaks   (CONST s: string): string;                                                         { One space for each CRLF, CR, LF, U+2028, U+2029. Returns s itself when it has none }
+ function  EscapeLineBreaks    (CONST s: string): string;                                                         { Puts a text on one line, without loss: writes CR, LF and TAB as \r, \n and \t, and \ as \\ }
+ function  UnescapeLineBreaks  (CONST s: string): string;                                                         { The opposite of EscapeLineBreaks }
  function  RemoveLastEnter     (CONST s: string): string;         overload;                                      { Cuts the last Enter from a string }
  function  RemoveLastEnter     (CONST s: AnsiString): AnsiString; overload;
 
@@ -95,6 +97,11 @@ CONST
  function  Retabulate          (CONST s, Delimiter: string; SpaceCount: Integer): string;                         { Converts multiple spaces to Tab or other similar separator. For example Retabulate('xx   xx  yy, 3, Tab') will convert the first 3 spaces to tab but not also the next 2 spaces }
  function  ReplaceNbsp         (CONST s, ReplaceWith: string): string;
 
+ function  CleanPastedText     (CONST s: string): string;                                                         { For a typed or pasted text: every kind of line end becomes LF, control characters go (only Tab stays), no empty lines around it }
+ function  TrimEmptyLines      (CONST s: string): string;                                                         { Cuts the empty lines at the start and at the end. Lines end with LF. The spaces in front of the first word stay }
+ function  TrimBlanks          (CONST s: string): string;                                                         { Like Trim, but for all white space of Unicode, for example the no-break space of Word }
+ function  IsBlankChar         (C: Char): Boolean;                                                                { TRUE for the white space of Unicode and for the separators #28..#31 }
+
 
 {=============================================================================================================
    WORDS
@@ -107,6 +114,8 @@ CONST
  function  PosWholeWord        (CONST SubStr, S: string; Offset: Integer= 1): Integer;                              { Like PosEx, but the hit must be a WHOLE word. Returns 0 if not found. }
  function  WordCountStrict     (CONST s: string): Integer;
  function  WordCount           (CONST s: string): Integer;
+ function  SplitSearchWords    (CONST Query: string): TArray<string>;                                             { The words of a search box, in small letters. For ContainsAllWords }
+ function  ContainsAllWords    (CONST Text: string; CONST Words: TArray<string>): Boolean;                        { TRUE when Text holds every word, in any order, in capital or small letters. A part of a word counts too. No words: FALSE }
 
 
 {=============================================================================================================
@@ -181,6 +190,7 @@ CONST
  function  FormatBytesMB       (CONST Size: Int64; CONST Decimals: Integer= 1): string;                       { Like FormatBytes, but never goes above MB: instead of 10GB it returns 10240MB }
  function  FormatNumber        (CONST Size: Int64; CONST Decimals: Integer= 1): string;                       { It will return 1K for 1000, 1M for 1000000 and so on }
  function  BoolToStrYesNo      (CONST B: Boolean): string;
+ function  CountWithNoun       (Count: Int64; CONST One, Many: string; ThousandSep: Boolean= FALSE): string;      { '1 file', '2 files'. ThousandSep: '1,234 files', with a comma whatever the locale }
 
 
 {============================================================================================================
@@ -958,6 +968,52 @@ begin
       Inc(i);
     end;
   SetLength(Result, OutLen);
+end;
+
+
+{ Puts a text on one line without loss, for a file with one record per line and TAB between the fields.
+  UnescapeLineBreaks gives the text back. FlattenLineBreaks is for a view: it cannot be undone. }
+function EscapeLineBreaks(CONST s: string): string;
+begin
+  Result:= StringReplace(s,      '\', '\\', [rfReplaceAll]);      { First, or it would double the \ of the lines below }
+  Result:= StringReplace(Result, TAB, '\t', [rfReplaceAll]);
+  Result:= StringReplace(Result, CR,  '\r', [rfReplaceAll]);
+  Result:= StringReplace(Result, LF,  '\n', [rfReplaceAll]);
+end;
+
+
+{ A \ before any other letter is dropped and the letter stays. A single \ at the end of the text stays.
+  Into a buffer of the full length: a text of many MB that grows letter by letter is slow. }
+function UnescapeLineBreaks(CONST s: string): string;
+VAR i, Count: Integer;
+
+  procedure put(Letter: Char);
+  begin
+    Inc(Count);
+    Result[Count]:= Letter;
+  end;
+
+begin
+  Count:= 0;
+  SetLength(Result, Length(s));
+  i:= 1;
+  while i <= Length(s) do
+   begin
+    if (s[i] = '\') AND (i < Length(s)) then
+     begin
+      Inc(i);
+      case s[i] of
+        't': put(TAB);
+        'r': put(CR);
+        'n': put(LF);
+      else
+        put(s[i]);
+      end;
+     end
+    else put(s[i]);
+    Inc(i);
+   end;
+  SetLength(Result, Count);
 end;
 
 
@@ -2731,6 +2787,128 @@ begin
   LastPos:= Found;
 end; *)
 
+
+
+{=============================================================================================================
+   PASTED TEXT
+=============================================================================================================}
+
+function IsBlankChar(C: Char): Boolean;
+begin
+  case Ord(C) of
+    9..13, 28..32, $85, $A0, $1680, $2000..$200A, $2028, $2029, $202F, $205F, $3000: Result:= TRUE;
+  else
+    Result:= FALSE;
+  end;
+end;
+
+
+function TrimBlanks(CONST s: string): string;
+VAR First, Last: Integer;
+begin
+  First:= 1;
+  Last := Length(s);
+  while (First <= Last) AND IsBlankChar(s[First]) do
+    Inc(First);
+  while (Last >= First) AND IsBlankChar(s[Last]) do
+    Dec(Last);
+  Result:= system.COPY(s, First, Last - First + 1);
+end;
+
+
+{ A line that holds only white space counts as empty }
+function TrimEmptyLines(CONST s: string): string;
+VAR First, Last: Integer;
+begin
+  { # The first and the last character that can be seen }
+  First:= 1;
+  while (First <= Length(s)) AND IsBlankChar(s[First]) do
+    Inc(First);
+  if First > Length(s) then EXIT('');
+  Last:= Length(s);
+  while IsBlankChar(s[Last]) do
+    Dec(Last);
+
+  { # Their whole lines }
+  while (First > 1) AND (s[First - 1] <> LF) do
+    Dec(First);
+  while (Last < Length(s)) AND (s[Last + 1] <> LF) do
+    Inc(Last);
+  Result:= system.COPY(s, First, Last - First + 1);
+end;
+
+
+{ CRLF, CR, LF, vertical tab (the soft line break of Word), form feed, NEL, U+2028 and U+2029 each become one LF.
+  Half of a surrogate pair has no UTF-8 form: it becomes U+FFFD, so that a file saved as UTF-8 gives the same text back. }
+function CleanPastedText(CONST s: string): string;
+VAR
+  Builder: TStringBuilder;
+  i: Integer;
+begin
+  Builder:= TStringBuilder.Create(Length(s));
+  TRY
+    i:= 1;
+    while i <= Length(s) do
+     begin
+      case Ord(s[i]) of
+        9     : Builder.Append(s[i]);
+        13    : begin
+                  Builder.Append(LF);
+                  if (i < Length(s)) AND (s[i + 1] = LF)
+                  then Inc(i);
+                end;
+        10..12, $85, $2028, $2029: Builder.Append(LF);
+        0..8, 14..31, 127..$84, $86..$9F: ;
+        $D800..$DBFF:
+                if (i < Length(s)) AND s[i + 1].IsLowSurrogate then
+                 begin
+                  Builder.Append(s[i]);
+                  Builder.Append(s[i + 1]);
+                  Inc(i);
+                 end
+                else Builder.Append(#$FFFD);
+        $DC00..$DFFF: Builder.Append(#$FFFD);
+      else
+        Builder.Append(s[i]);
+      end;
+      Inc(i);
+     end;
+    Result:= TrimEmptyLines(Builder.ToString);
+  FINALLY
+    FreeAndNil(Builder);
+  END;
+end;
+
+
+{=============================================================================================================
+   SEARCH BOX
+=============================================================================================================}
+
+function SplitSearchWords(CONST Query: string): TArray<string>;
+begin
+  Result:= Query.ToLower.Split([' ', #9, #10, #13], TStringSplitOptions.ExcludeEmpty);
+end;
+
+
+{ Words come from SplitSearchWords: they must be in small letters }
+function ContainsAllWords(CONST Text: string; CONST Words: TArray<string>): Boolean;
+VAR Small, Part: string;
+begin
+  if (Text = '') OR (Length(Words) = 0) then EXIT(FALSE);
+  Small:= Text.ToLower;
+  for Part in Words do
+    if Pos(Part, Small) = 0 then EXIT(FALSE);
+  Result:= TRUE;
+end;
+
+
+function CountWithNoun(Count: Int64; CONST One, Many: string; ThousandSep: Boolean= FALSE): string;
+begin
+  if Count = 1 then EXIT('1 ' + One);
+  if ThousandSep
+  then Result:= FormatFloat('#,##0', Count, TFormatSettings.Invariant) + ' ' + Many
+  else Result:= IntToStr(Count) + ' ' + Many;
+end;
 
 
 end.

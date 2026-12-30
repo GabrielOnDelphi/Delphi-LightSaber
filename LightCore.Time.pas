@@ -2,7 +2,7 @@ UNIT LightCore.Time;
 
 {=============================================================================================================
    www.GabrielMoraru.com
-   2026.01.30
+   2026.12.29
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 --------------------------------------------------------------------------------------------------------------
    DateTime utilities
@@ -52,6 +52,7 @@ USES
  function  StringToSeconds       (CONST s: String): Integer;                                   { Converts a string formated like 'hh:mm:ss' to seconds.  }
  function  StringIsDate          (CONST s: string): Boolean;
  function  StringIsTime          (CONST s: string): Boolean;
+ function  TryStrToIsoDate       (CONST s: string; out Date: TDateTime): Boolean;              { Only 'yyyy-mm-dd', whatever the locale. FALSE: Date is 0 }
  function  DateToStrUS           (CONST Time: TDateTime): string;                              { converts date to string, using the US (YYY.MM.DD) format }
 
  // CONVERSIONS
@@ -70,6 +71,14 @@ USES
  // CONVERSIONS
  function  Date2Cardinal         (xDate: TDate): Cardinal;
  function  Cardinal2Date         (xCardinal: Cardinal): TDate;
+
+ // REAL TIME. Right also over the days on which the clocks change.
+ // Epoch = seconds since 1970-01-01 00:00 UTC. A local time that the clock skips in spring counts as one hour later (the RTL raises ELocalTimeInvalid).
+ // A local time that comes twice in autumn is read as the RTL reads it (DateTimeToUnix).
+ function  LocalToEpoch          (LocalTime: TDateTime): Int64;
+ function  EpochToLocal          (Epoch: Int64): TDateTime;
+ function  IncRealMinutes        (LocalTime: TDateTime; Minutes: Int64): TDateTime;            { The local time that many real minutes later. Negative = before }
+ function  RealMinutesBetween    (FromLocal, ToLocal: TDateTime): Int64;                       { Rounded. Negative when ToLocal is earlier. System.DateUtils.MinutesBetween ignores a clock change and the direction }
 
 
 
@@ -260,6 +269,26 @@ begin
   Result.DateSeparator:= '-';
   Result.TimeSeparator:= ':';
   Result.ShortDateFormat:= 'YYYY-MM-DD';
+end;
+
+
+{ 'yyyy-mm-dd', whatever the locale. Exactly 4 digits, dash, 2 digits, dash, 2 digits: TryStrToInt alone would also take ' 1', '+1' and '$A'.
+  A date that does not exist (2026-02-30) gives FALSE. }
+function TryStrToIsoDate(CONST s: string; out Date: TDateTime): Boolean;
+VAR
+  Y, M, D, i: Integer;
+begin
+  Date:= 0;
+  if Length(S) <> 10 then EXIT(FALSE);
+  for i:= 1 to 10 do
+    if (i <> 5) AND (i <> 8) AND NOT CharInSet(S[i], ['0'..'9'])
+    then EXIT(FALSE);
+
+  Result:= (S[5] = '-') AND (S[8] = '-')
+       AND TryStrToInt(Copy(S, 1, 4), Y)
+       AND TryStrToInt(Copy(S, 6, 2), M)
+       AND TryStrToInt(Copy(S, 9, 2), D)
+       AND TryEncodeDate(Y, M, D, Date);
 end;
 
 
@@ -480,6 +509,34 @@ begin
   Result := Abs(DateTimeToMilliseconds(MilestoneDate) - DateTimeToMilliseconds(CurrentDate)) / MSecsPerDay;
 end; }
 
+
+
+{ Real time }
+
+function LocalToEpoch(LocalTime: TDateTime): Int64;
+begin
+  if TTimeZone.Local.IsInvalidTime(LocalTime)
+  then LocalTime:= IncHour(LocalTime, 1);
+  Result:= DateTimeToUnix(LocalTime, FALSE);
+end;
+
+
+function EpochToLocal(Epoch: Int64): TDateTime;
+begin
+  Result:= UnixToDateTime(Epoch, FALSE);
+end;
+
+
+function IncRealMinutes(LocalTime: TDateTime; Minutes: Int64): TDateTime;
+begin
+  Result:= EpochToLocal(LocalToEpoch(LocalTime) + Minutes * SecsPerMin);
+end;
+
+
+function RealMinutesBetween(FromLocal, ToLocal: TDateTime): Int64;
+begin
+  Result:= Round((LocalToEpoch(ToLocal) - LocalToEpoch(FromLocal)) / SecsPerMin);
+end;
 
 
 end.

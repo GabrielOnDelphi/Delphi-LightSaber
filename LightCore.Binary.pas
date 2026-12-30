@@ -1,7 +1,7 @@
 UNIT LightCore.Binary;
  
 {=============================================================================================================
-   2026.07.06
+   2026.12.29
 
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
@@ -103,6 +103,9 @@ USES
 
  function  Ensure100        (i: integer): Byte;                 inline; overload;               { Makes sure that the 'I' is not lower than 0 and not higher than 100 }
  function  Ensure100        (s: Single): Single;                inline; overload;               { Makes sure that the 'S' is not lower than 0 and not higher than 100 }
+
+ { TRUE when the text Needle stands in the bytes Buf[Start] to Buf[Start+Len-1]. Needle: ASCII only. An empty Needle gives TRUE. Raises ERangeError when the bytes do not lie inside Buf }
+ function  BytesContain     (CONST Buf: TBytes; Start, Len: Integer; CONST Needle: string): Boolean;
 
  function  ReadMotorolaWord    (Stream: TStream): Word;
  function  ReadMotorolaCardinal(Stream: TStream): Cardinal;             { 4-byte big-endian unsigned (e.g. PNG IHDR width/height) }
@@ -846,6 +849,40 @@ begin
 end;
 
 *)
+
+{ Made to look at every byte of large files, so the range and overflow checks of a Debug build are off here.
+  Safe: the bounds are checked first, and every index is tested against them. }
+{$IFOPT R+} {$DEFINE BINARY_RANGECHECKS_WERE_ON}    {$R-} {$ENDIF}
+{$IFOPT Q+} {$DEFINE BINARY_OVERFLOWCHECKS_WERE_ON} {$Q-} {$ENDIF}
+function BytesContain(CONST Buf: TBytes; Start, Len: Integer; CONST Needle: string): Boolean;
+VAR
+  i, k, n, Last: Integer;
+  First: Byte;
+begin
+  if (Start < 0) OR (Len > Length(Buf) - Start)
+  then raise ERangeError.Create('BytesContain: these bytes are not inside the buffer');
+
+  n:= Length(Needle);
+  if n = 0   then EXIT(TRUE);
+  if Len < n then EXIT(FALSE);
+  First:= Byte(Ord(Needle[1]));
+  Last := Start + Len - n;
+  i:= Start;
+  while i <= Last do
+   begin
+    if Buf[i] = First then
+     begin
+      k:= 1;
+      while (k < n) AND (Buf[i + k] = Byte(Ord(Needle[k + 1]))) do Inc(k);
+      if k = n then EXIT(TRUE);
+     end;
+    Inc(i);
+   end;
+  Result:= FALSE;
+end;
+{$IFDEF BINARY_RANGECHECKS_WERE_ON}    {$R+} {$UNDEF BINARY_RANGECHECKS_WERE_ON}    {$ENDIF}
+{$IFDEF BINARY_OVERFLOWCHECKS_WERE_ON} {$Q+} {$UNDEF BINARY_OVERFLOWCHECKS_WERE_ON} {$ENDIF}
+
 
 end.
 

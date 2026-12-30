@@ -104,6 +104,11 @@
         <DCCReference Include="LightCore.Win.System.pas"/>
         <DCCReference Include="LightCore.Win.IO.pas"/>
         <DCCReference Include="LightCore.Win.Shell.pas"/>
+        <DCCReference Include="LightCore.Win.ShellIcon.pas"/>
+        <DCCReference Include="LightCore.Win.NumberIcon.pas"/>
+        <DCCReference Include="LightCore.Win.IniEncoding.pas"/>
+        <DCCReference Include="LightCore.Win.RunProgram.pas"/>
+        <DCCReference Include="LightCore.Win.FolderId.pas"/>
         <DCCReference Include="LightCore.Win.Internet.pas"/>
         <DCCReference Include="LightCore.Win.SystemTime.pas"/>
         <DCCReference Include="LightCore.Win.FrameTimer.pas"/>

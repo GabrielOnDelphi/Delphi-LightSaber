@@ -829,12 +829,18 @@ procedure AnyToWin (CONST InputFile, OutputFile: String; Notify: TConvertNotify)
 function FixEntersInPlace (CONST FileName: string): Boolean; { Rewrites the file to CRLF only if it is not already CRLF-only. TRUE = the file was changed }
 ```
 
-## LightCore.JobThread (3)
+## LightCore.JobThread (9)
 
 ```pascal
 procedure deliver;
 procedure Execute; override;
 procedure Detach; { After this call OnDone is never called. Call it before the owner of OnDone is freed }
+function Start(Job: TObject; CONST Work: TJobWork; CONST OnDone: TJobDone): Boolean;
+procedure Cancel; { Ends the job, waits for it and drops its result. Start works again after it }
+procedure Stop; { For the end of the owner: as Cancel, but does not wait, and Start does nothing any more }
+function WasStarted: Boolean; { A job was started since Create or Cancel; it may have ended }
+function Add: TJobRunner; { This object owns it }
+procedure StopAll; { Stops every runner before the first wait: a wait can run queued calls }
 ```
 
 ## LightCore.Json (17)
@@ -4945,4 +4951,4 @@ procedure PutIconInSystrayBalloon; { This will also show the balloon IF BalloonH
 procedure Register;
 ```
 
-_3636 public routines across 260 units._
+_3642 public routines across 260 units._

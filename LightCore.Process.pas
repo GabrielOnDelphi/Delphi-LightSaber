@@ -3,7 +3,7 @@ UNIT LightCore.Process;
 {=============================================================================================================
    Process Management
 
-   2026.09.11
+   2026.12.29
    www.GabrielMoraru.com
 
 ==============================================================================================================
@@ -11,8 +11,10 @@ UNIT LightCore.Process;
   System functions to query and control running processes:
      * ProcessRunning - Check if a process with given name is running
      * KillProcess    - Terminate all processes matching a given name, or only the process of a given EXE path
+     * ProcessExePath, RunningExePaths - The full path of the EXE of a process, or of every process of a given name
+     * ProcessStartTime - When a process started
 
-  Both routines exist only on Windows. Off Windows the unit declares nothing, so a call made in an Android, macOS or iOS build fails to compile instead of returning a wrong Boolean.
+  All routines exist only on Windows. Off Windows the unit declares nothing, so a call made in an Android, macOS or iOS build fails to compile instead of returning a wrong Boolean.
 
   Note:
      Process.szExeFile from TProcessEntry32 only contains the filename without path,
@@ -46,10 +48,24 @@ USES
 
  function ProcessRunning   (CONST ExeFileName: string): Boolean;
  function KillProcess      (CONST ExeName: string): Boolean;
+
+ { The full path of the EXE of a process. '' when the process has ended or Windows refuses the answer (for example a process with administrator rights) }
+ function ProcessExePath   (ProcessID: Cardinal): string;
+
+ { The full paths of every running process whose EXE file has the name of ExeName; a folder in ExeName is ignored.
+   A process whose path Windows refuses is in the list with its file name only. }
+ function RunningExePaths  (CONST ExeName: string): TArray<string>;
+
+ { TRUE when the process runs; StartedAt is the local time. FALSE when it has ended, or when Windows refuses the answer.
+   Windows gives the ID of an ended process to a new one: the start time tells the two apart. }
+ function ProcessStartTime (ProcessID: Cardinal; OUT StartedAt: TDateTime): Boolean;
 {$ENDIF}
 
 IMPLEMENTATION
 {$IFDEF MSWINDOWS}
+
+USES
+   System.DateUtils;
 
 
 
@@ -100,8 +116,7 @@ CONST
 function QueryFullProcessImageNameW(hProcess: THandle; dwFlags: DWORD; lpExeName: PWideChar; VAR lpdwSize: DWORD): BOOL; stdcall; external kernel32 name 'QueryFullProcessImageNameW';
 
 
-{ Returns the full path of the EXE of a process, or '' when it cannot be read (no access, or the process has ended) }
-function processImagePath(ProcessID: DWORD): string;
+function ProcessExePath(ProcessID: Cardinal): string;
 VAR
   ProcessHandle: THandle;
   Size: DWORD;
@@ -115,6 +130,64 @@ begin
     if QueryFullProcessImageNameW(ProcessHandle, 0, PWideChar(Result), Size)   { 0 = Win32 path format }
     then SetLength(Result, Size)
     else Result:= '';
+  FINALLY
+    CloseHandle(ProcessHandle);
+  END;
+end;
+
+
+function RunningExePaths(CONST ExeName: string): TArray<string>;
+VAR
+  SnapshotHandle: THandle;
+  ProcEntry: TProcessEntry32;
+  TargetExeName, Path: string;
+begin
+  Result:= NIL;
+  TargetExeName:= ExtractFileName(ExeName);
+  if TargetExeName = '' then EXIT;
+
+  SnapshotHandle:= CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if SnapshotHandle = INVALID_HANDLE_VALUE then EXIT;
+  TRY
+    ProcEntry.dwSize:= SizeOf(ProcEntry);
+    if Process32First(SnapshotHandle, ProcEntry) then
+      REPEAT
+        if SameText(ProcEntry.szExeFile, TargetExeName) then
+         begin
+          Path:= ProcessExePath(ProcEntry.th32ProcessID);
+          if Path = ''
+          then Path:= ProcEntry.szExeFile;
+          Result:= Result + [Path];
+         end;
+      UNTIL NOT Process32Next(SnapshotHandle, ProcEntry);
+  FINALLY
+    CloseHandle(SnapshotHandle);
+  END;
+end;
+
+
+function ProcessStartTime(ProcessID: Cardinal; OUT StartedAt: TDateTime): Boolean;
+VAR
+  ProcessHandle: THandle;
+  Creation, ExitTime, KernelTime, UserTime: TFileTime;
+  SysTime: TSystemTime;
+  ExitCode: DWORD;
+begin
+  Result:= FALSE;
+  StartedAt:= 0;
+  ProcessHandle:= OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, ProcessID);
+  if ProcessHandle = 0 then EXIT;
+  TRY
+    { A process that has ended can still be opened while another program holds a handle of it }
+    if NOT GetExitCodeProcess(ProcessHandle, ExitCode)
+    OR (ExitCode <> STILL_ACTIVE)
+    OR NOT GetProcessTimes(ProcessHandle, Creation, ExitTime, KernelTime, UserTime)
+    OR NOT FileTimeToSystemTime(Creation, SysTime) then EXIT;
+
+    { TTimeZone uses the clock rule (summer or winter time) of the given date. FileTimeToLocalFileTime uses the rule of today, so it can be one hour wrong:
+      https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-filetimetolocalfiletime }
+    StartedAt:= TTimeZone.Local.ToLocalTime(SystemTimeToDateTime(SysTime));
+    Result:= TRUE;
   FINALLY
     CloseHandle(ProcessHandle);
   END;
@@ -163,7 +236,7 @@ begin
         REPEAT
           { szExeFile only contains filename, but use ExtractFileName for safety }
           if SameText(ExtractFileName(ProcEntry.szExeFile), TargetExeName)
-          AND ((TargetPath = '') OR SameText(processImagePath(ProcEntry.th32ProcessID), TargetPath)) then
+          AND ((TargetPath = '') OR SameText(ProcessExePath(ProcEntry.th32ProcessID), TargetPath)) then
           begin
             ProcessHandle:= OpenProcess(PROCESS_TERMINATE, False, ProcEntry.th32ProcessID);
             if ProcessHandle <> 0

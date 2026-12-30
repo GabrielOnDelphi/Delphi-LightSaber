@@ -5,7 +5,7 @@ UNIT LightCore.Win.System;
 {$ENDIF}
 
 {=============================================================================================================
-   2026.09.30
+   2026.12.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -14,13 +14,14 @@ UNIT LightCore.Win.System;
    Provides access to:
      - Windows Services (start, stop, query status)
      - The text of a Win32 error code
+     - The setting "Animation effects" of Windows
      - The user name in the formats of the Windows function GetUserNameExW, for example GODZILLA\John Lennon
 
    See also:
      LightCore.System.pas         - computer and user names, fonts, BIOS, display modes, print screen, mouse jiggle
      LightVcl.Common.System.pas   - the busy mouse cursor of a VCL application
 
-   Windows-only unit, package LightCore.Win. The four service routines drive the Windows Service Control Manager, GetWin32ErrorString asks the Windows function FormatMessage for the text of a Win32 error code, and GetUserNameEx calls GetUserNameExW in secur32.dll. None of these exists off Windows, so a build for Android, macOS or iOS stops at the top of this unit with a fatal compiler message.
+   Windows-only unit, package LightCore.Win. The four service routines drive the Windows Service Control Manager, GetWin32ErrorString asks the Windows function FormatMessage for the text of a Win32 error code, WindowsAnimates reads a setting of Windows through SystemParametersInfo, and GetUserNameEx calls GetUserNameExW in secur32.dll. None of these exists off Windows, so a build for Android, macOS or iOS stops at the top of this unit with a fatal compiler message.
 =============================================================================================================}
 
 INTERFACE
@@ -47,11 +48,22 @@ USES
    SYSTEM API
 ==================================================================================================}
  function GetWin32ErrorString(ErrorCode: DWORD): string;
+ function WindowsAnimates: Boolean;                                                          { FALSE when the user switched off the animations of Windows (Settings, Accessibility, Visual effects). A program should then not animate its windows either }
 
 
 
 IMPLEMENTATION
 
+
+{ When Windows gives no answer: TRUE, the setting of a new Windows.
+  https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow }
+function WindowsAnimates: Boolean;
+VAR Value: BOOL;
+begin
+  if NOT SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, @Value, 0)
+  then Value:= TRUE;
+  Result:= Value;
+end;
 
 
 

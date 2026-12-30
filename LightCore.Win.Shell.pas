@@ -5,7 +5,7 @@ UNIT LightCore.Win.Shell;
 {$ENDIF}
 
 {=============================================================================================================
-   2026.09.30
+   2026.12.29
    www.GabrielMoraru.com
 
 --------------------------------------------------------------------------------------------------------------
@@ -16,6 +16,7 @@ UNIT LightCore.Win.Shell;
      * Create desktop shortcuts (when your app starts for the first time it can create a shortcut on the desktop so user can easily find it)
      * Restore the 'Show Desktop' icon of the Quick Launch bar
      * Register an uninstaller in Windows Programs and Features (Add/Remove Programs)
+     * Ask Windows whether a program opens the links of a scheme (mailto:, https:, or the own scheme of a program)
 
    See also:
      LightCore.Shell.pas          - the taskbar, the program associated with a file type, the list of recent files of the taskbar button, IsApiFunctionAvailable
@@ -26,6 +27,7 @@ UNIT LightCore.Win.Shell;
 
 INTERFACE
 USES
+   Winapi.ShLwApi,   { First: it declares StrToInt and other names of the RTL }
    Winapi.Windows, Winapi.ShlObj, Winapi.ActiveX,
    System.Win.Registry, System.Win.ComObj, System.Classes, System.SysUtils;
 
@@ -35,6 +37,13 @@ USES
 ==================================================================================================}
  function  AssociateWith       (CONST FileExtension, AsociationName: string; CONST ForAllUsers: Boolean= FALSE; {LogErrors: Boolean= FALSE; we always log} Notify: Boolean= TRUE): Boolean; { Associate a application with an extension. EXAMPLE: FileExtension:= '.txt' /  AsociationName:= 'Metapad'. A registry failure goes into AppDataCore's log. Nothing appears on screen }
  function  AssociationReset    (CONST FileExtension: string; CONST ForAllUsers: Boolean): Boolean;
+TYPE
+ { Asks Windows for one fact about the links of Scheme. Fact: an ASSOCSTR_ constant of Winapi.ShLwApi. Result: the HRESULT }
+ TAssocQuery = reference to function(CONST Scheme: string; Fact: Cardinal; OUT Answer: string): HRESULT;
+
+ function  HasLinkHandler      (CONST Scheme: string; Query: TAssocQuery): Boolean;                 { FALSE: no program of this PC opens the links of Scheme. Example: HasLinkHandler('mailto', AskWindows). It opens nothing }
+ function  AskWindows          (CONST Scheme: string; Fact: Cardinal; OUT Answer: string): HRESULT;  { The Query for the real Windows. A test passes its own }
+
  procedure AssociateSelf_ShellMenu;                                                                 { A registry failure goes into AppDataCore's log. Nothing appears on screen }
 
 
@@ -71,6 +80,44 @@ USES
 IMPLEMENTATION
 USES
    LightCore.Win.IO, LightCore.IO, LightCore.TextFile, LightCore.AppData, LightCore.Win.Registry, LightCore;
+
+
+
+{--------------------------------------------------------------------------------------------------
+                              LINKS (mailto:, https:)
+
+   The question to Windows is the NAME of the program, not its command or its EXE:
+     a program that is a Windows app package has a name but no command, and AssocQueryString answers "no association" for the other two.
+     A program with an installer of the old kind has all three.
+   https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-assocquerystringw
+--------------------------------------------------------------------------------------------------}
+function AskWindows(CONST Scheme: string; Fact: Cardinal; OUT Answer: string): HRESULT;
+CONST
+  ASSOCF_IS_PROTOCOL = $00001000;              { https://learn.microsoft.com/en-us/windows/win32/shell/assocf_str }
+VAR
+  Buffer: array[0..2047] of Char;
+  Len: DWORD;
+begin
+  Answer:= '';
+  Len   := Length(Buffer);
+  Buffer[0]:= #0;
+  Result:= AssocQueryStringW(ASSOCF_IS_PROTOCOL, Fact, PChar(Scheme), NIL, Buffer, @Len);
+  if Result = S_OK
+  then Answer:= Buffer;
+end;
+
+
+{ Only the clear answer "no association" and an EXE that is gone give FALSE. After any other fault the answer is TRUE, so that a caller still tries to open the link }
+function HasLinkHandler(CONST Scheme: string; Query: TAssocQuery): Boolean;
+CONST
+  NO_ASSOCIATION = HRESULT($80070483);         { HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION) }
+VAR Answer: string;
+begin
+  if Query(Scheme, ASSOCSTR_FRIENDLYAPPNAME, Answer) = NO_ASSOCIATION then EXIT(FALSE);
+
+  { A program that was deleted by hand leaves its registry keys behind }
+  Result:= (Query(Scheme, ASSOCSTR_EXECUTABLE, Answer) <> S_OK) OR (Answer = '') OR FileExists(Answer);
+end;
 
 
 

@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.IO;
 
 {=============================================================================================================
-   2026.12.26
+   2026.12.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
 
@@ -207,6 +207,14 @@ CONST
  function  SameFolder(Path1, Path2: string): Boolean;                                              { Receives two folders. Ex:  C:\Test1\ and C:\teSt1 will return true }
  function  SameFolderFromFile(Path1, Path2: string): Boolean;                                      { Receives two partial or complete file names and compare their folders. Ex:  C:\Test1 and C:\teSt1\me.txt will return true }
  function  IsSubfolder(Path1: String; Path2: String): Boolean;
+ function  PathIsInFolder(CONST Path, Folder: string; SameCounts: Boolean= FALSE): Boolean;       { TRUE when Path lies in Folder or below it. Unlike IsSubfolder, the order of the two matters }
+ {$IFDEF MSWINDOWS}
+ function  FolderAsOnDisk(CONST Folder: string): string;                                           { 'c:\program files\' -> 'C:\Program Files': the spelling of the disk, without the last backslash }
+ {$ENDIF}
+
+ { Short names for a list of folders. The result has the indexes of Folders }
+ function  DistinctFolderNames(CONST Folders: TArray<string>): TArray<string>;                     { The last folder name of each folder, with parent folders in front where two names are equal. Folders holds no folder twice }
+ function  FolderNamesOf      (CONST Folders: TArray<string>): TArray<string>;                     { DistinctFolderNames for any list: a folder that stands in it twice gets the same name twice, and '' stays '' }
 
 
 {--------------------------------------------------------------------------------------------------
@@ -268,6 +276,7 @@ TYPE
  function  GetTimestampFileName(CONST Folder, Prefix, Extension: string): string;
  function  IncrementFileNameEx  (CONST FileName: string; StartAt, NumberLength: Integer): string;  { Same sa IncrementFileName but it automatically adds a number if the file doesn't already ends with a number }
  function  IncrementFileName    (CONST FileName: string; AddDash: Boolean = false): string;        { Receives a file name that ends in a number. returns the same filename plus the number incremented with one. }
+ function  MakeUniqueFileName   (CONST FileName: string): string;                                  { FileName itself, or 'name (2).ext', 'name (3).ext'... when that file exists already }
  function  MakeUniqueFolderName (CONST RootPath, FolderName: string): string;                      { Returns a unique path ended with a number. Old name:  Getnewfoldername }
  function  ChangeFilePath       (CONST FullFileName, NewPath: string): string;                     { Change file path to NewPath }
  function  AppendNumber2Filename(CONST FileName: string; StartAt, NumberLength: Integer): string;  { Add the number at the end of the filename. Example: AppendNumber2Filename('Log.txt', 1) will output 'Log1.txt' }
@@ -356,7 +365,11 @@ TYPE
 
 
  { OTHERS }
+ function  BytesFromFile     (CONST FileName: string): TBytes;                                     { Also when another program has the file open }
  function  BytesToFile       (CONST FileName: string; CONST Data: TBytes; CONST Overwrite: Boolean= TRUE): Boolean;
+ {$IFDEF MSWINDOWS}
+ procedure BytesToFileFlushed(CONST FileName: string; CONST Data: TBytes);                         { Returns only when the bytes are on the disk. Raises on every failure, a full disk too }
+ {$ENDIF}
 {System.IOUtils.TFile.Encrypt https://docwiki.embarcadero.com/Libraries/Alexandria/en/System.IOUtils.TFile.Encrypt - Encrypt a given file using the operating system-provided facilities.}
 
 
@@ -372,6 +385,7 @@ TYPE
  function  FileMoveReplace    (CONST From_FullPath, To_FullPath  : string): Boolean;                              { Off Windows, FileMoveTo(Overwrite=TRUE) calls it. When the move fails, an existing To_FullPath stays as it was }
  function  FileMoveToDir      (CONST From_FullPath, To_DestFolder: string; Overwrite: Boolean= FALSE): Boolean;
  function  AtomicReplaceFile  (CONST TempName, FinalName: string): Boolean;     { Atomically swap an already-written TempName into FinalName — for crash-safe "write to temp then rename" saves. See body. }
+ procedure AtomicReplaceFileEx(CONST TempName, FinalName: string);              { AtomicReplaceFile, but it raises EOSError with the reason of the system (Message, ErrorCode) when the swap failed }
 
  {FOLDERS}
  function  CopyFolder         (CONST FromFolder, ToFolder   : String; Overwrite: Boolean= True; CONST FileType: string= '*.*'): integer;          { copy a folder and all its files and subfolders }
@@ -387,6 +401,10 @@ TYPE
  function BackupFileBak       (CONST FileName: string): Boolean;                                                            { Creates a copy of this file, and appends as file extension. Ex: File.txt -> File.txt.bak }
  function BackupFileDate      (CONST FileName: string;             TimeStamp: Boolean= TRUE; Overwrite: Boolean = TRUE): Boolean;  overload;     { Create a copy of the specified file in the same folder. The '_backup' string is attached at the end of the filename }
  function BackupFileDate      (CONST FileName, DestFolder: string; TimeStamp: Boolean= TRUE; Overwrite: Boolean = TRUE): Boolean;  overload;
+ function BackupFileDated     (CONST FileName, DestFolder: string): string;                                                  { Copies the file to 'DestFolder\Name - 2026-01-31 235959.ext' and returns that name. Never overwrites. Raises on failure }
+ {$IFDEF MSWINDOWS}
+ procedure RecycleOldBackups  (CONST FileName, NewCopy: string; KeptCopies: Integer);                                       { Sends the oldest copies that BackupFileDated made of FileName to the Recycle Bin. NewCopy: the copy just made; it always stays, and counts }
+ {$ENDIF}
 
 
 {--------------------------------------------------------------------------------------------------
@@ -429,6 +447,7 @@ TYPE
  function  FileIsLockedR        (CONST FileName: string): Boolean;
  function  FileIsLockedRW       (CONST FileName: string): Boolean;                    { Returns true if the file cannot be open for reading and writing } { old name: FileInUse }
  function  CanCreateFile        (CONST FileName: string): Boolean;                    { Tests if FileName can be created (or overwritten if it already exists). Existing files are NOT modified by the test. }
+ function  OpenFileWaiting      (CONST FileName: string; WaitMs: Cardinal): THandleStream;    { Opens an existing file to read and write, and waits while another program holds it }
 
  function  CanWriteToFolder     (CONST Folder: string; const FileName: String = 'TempFile.Delete.Me'): Boolean;    { Tests folder write access by creating a temporary file. The temp file is auto-deleted on close. WARNING: If FileName already exists, it will be OVERWRITTEN and then DELETED! }
  {$ENDIF}
@@ -450,6 +469,9 @@ TYPE
  function  ExtractDriveLetter (CONST Path: string): char; deprecated  'Use IOUtils.TDirectory.GetDirectoryRoot instead.'   { Returns #0 for invalid or network paths. GetDirectoryRoot returns something like:  'C:\' }
  { Validity }
  function  ValidDriveLetter   (CONST Drive: Char): Boolean;                                        { Returns false if the drive letter is not in ['A'..'Z'] }
+ {$IFDEF MSWINDOWS}
+ function  IsDriveRoot        (CONST Folder: string): Boolean;                                     { TRUE for a whole drive or a whole network share. TRUE for an empty text too! }
+ {$ENDIF}
  function  DriveProtected     (CONST Drive: Char): Boolean;                                        { Attempt to create temporary file on specified drive. If created, the temporary file is deleted. } {old name: IsDiskWriteProtected }
  { Convert }
  function  Drive2Byte         (CONST Drive: Char): Byte;                                           { Converts the drive letter to the number of that drive. Example drive "A:" is 1 and drive "C:" is 3 }
@@ -632,6 +654,164 @@ begin
   if Length(Path1) > Length(Path2)
   then Result := Pos(Path2 + PathDelim, Path1 + PathDelim) = 1         { Path2 is parent of Path1 }
   else Result := Pos(Path1 + PathDelim, Path2 + PathDelim) = 1;        { Path1 is parent of Path2 }
+end;
+
+
+{ The form in which PathIsInFolder compares: ExpandFileName turns 'C:/X', 'C:\X\' and 'C:\A\..\X' into 'C:\X'.
+  A bare drive ('C:', '\\server\share') stays as written: ExpandFileName('C:') gives the current folder of drive C, not its root. }
+function comparablePath(CONST Path: string): string;
+begin
+  Result:= ExcludeTrailingPathDelimiter(Trim(Path));
+  if (Result <> '') AND NOT SameText(Result, ExtractFileDrive(Result))
+  then Result:= ExcludeTrailingPathDelimiter(ExpandFileName(Result));
+end;
+
+
+{ TRUE when Path (a file or a folder) lies in Folder or below it.
+  SameCounts: the answer when both are the same folder.
+  Only the text is compared, the disk is not read: neither path must exist, and a junction is not followed.
+  Slashes, '..' and a relative path are resolved first, so 'C:/X' holds 'C:\X\a.txt'.
+  An empty Path or Folder gives FALSE, and so does a Folder that is only '\' or '/'.
+  POSIX: case-sensitive. }
+function PathIsInFolder(CONST Path, Folder: string; SameCounts: Boolean= FALSE): Boolean;
+VAR P, F: string;
+begin
+  P:= comparablePath(Path);
+  F:= comparablePath(Folder);
+  if (P = '') OR (F = '') then EXIT(FALSE);
+
+  {$IFDEF MSWINDOWS}
+  Result:= AnsiStartsText(F + PathDelim, P) OR (SameCounts AND AnsiSameText(P, F));
+  {$ELSE}
+  Result:= StartsStr(F + PathDelim, P) OR (SameCounts AND (P = F));
+  {$ENDIF}
+end;
+
+
+{$IFDEF MSWINDOWS}
+{ Folder in the spelling of the disk: a capital drive letter, each folder name as Windows stores it, and a short name (PROGRA~1) as its long name.
+  Forward slashes become backslashes, and the last backslash goes, except in 'C:\'.
+  A part that does not exist keeps its spelling, and so do '.', '..' and a part with a wildcard.
+  A network path keeps its spelling too, because a server that is off would hold the caller for seconds. }
+function FolderAsOnDisk(CONST Folder: string): string;
+VAR
+  Parts: TArray<string>;
+  Rec: TSearchRec;
+  i: Integer;
+begin
+  Result:= ExcludeTrailingPathDelimiter(StringReplace(Trim(Folder), '/', '\', [rfReplaceAll]));
+  if (Length(Result) < 2) OR (Result[2] <> ':') then EXIT;
+
+  Parts := Result.Split(['\']);
+  Result:= UpperCase(Copy(Parts[0], 1, 1)) + Copy(Parts[0], 2, MaxInt);
+  for i:= 1 to High(Parts) do
+   begin
+    if (Parts[i] <> '.') AND (Parts[i] <> '..')                 { FindFirst gives another name for them }
+    AND (LastDelimiter('*?', Parts[i]) = 0)                     { FindFirst gives the first file that fits }
+    AND (FindFirst(Result + '\' + Parts[i], faAnyFile, Rec) = 0) then
+     begin
+      Parts[i]:= Rec.Name;
+      System.SysUtils.FindClose(Rec);
+     end;
+    Result:= Result + '\' + Parts[i];
+   end;
+
+  if Length(Result) = 2
+  then Result:= Result + '\';                                   { 'C:' would mean the current folder of drive C }
+end;
+{$ENDIF}
+
+
+{ The last Levels folder names of Path ('Viewer\Source' for 2); the whole Path when it has not that many }
+function folderTail(CONST Path: string; Levels: Integer): string;
+VAR
+  Whole, Above, Parent: string;
+  i: Integer;
+begin
+  Whole:= ExcludeTrailingPathDelimiter(Path);
+  Above:= Whole;
+  for i:= 1 to Levels do
+   begin
+    Parent:= ExtractFileDir(Above);
+    if (Parent = '') OR (Parent = Above) then EXIT(Path);
+    Above:= Parent;
+   end;
+  Result:= Copy(Whole, Length(IncludeTrailingPathDelimiter(Above)) + 1, MaxInt);
+end;
+
+
+{ The last folder name of each folder.
+  Two folders with the same last name (compared without case) get their parent folder in front ('Viewer\Source', 'Printer\Source'), and one more until the names differ.
+  A folder with no parent left is given whole.
+  The result has the indexes of Folders, which holds no folder twice: the same folder twice would be given whole (see FolderNamesOf).
+  Only the text is used, the disk is not read. }
+function DistinctFolderNames(CONST Folders: TArray<string>): TArray<string>;
+VAR
+  Levels: TArray<Integer>;      { How many folder names each result shows }
+  Same: TArray<Boolean>;        { Another folder has the same name in this round }
+  Longer: string;
+  Changed: Boolean;
+  i, j: Integer;
+begin
+  SetLength(Result, Length(Folders));
+  SetLength(Levels, Length(Folders));
+  for i:= 0 to High(Folders) do
+   begin
+    Levels[i]:= 1;
+    Result[i]:= folderTail(Folders[i], 1);
+   end;
+
+  repeat
+    { # Mark first, then change: every folder of a group of equal names gets longer in the same round }
+    Same:= NIL;
+    SetLength(Same, Length(Folders));
+    for i:= 0 to High(Folders) do
+      for j:= i + 1 to High(Folders) do
+        if SameText(Result[i], Result[j]) then
+         begin
+          Same[i]:= TRUE;
+          Same[j]:= TRUE;
+         end;
+
+    Changed:= FALSE;
+    for i:= 0 to High(Folders) do
+      if Same[i] then
+       begin
+        Inc(Levels[i]);
+        Longer:= folderTail(Folders[i], Levels[i]);
+        if Longer <> Result[i] then
+         begin
+          Result[i]:= Longer;
+          Changed:= TRUE;
+         end;
+       end;
+  until NOT Changed;            { No equal names, or none that can get longer }
+end;
+
+
+{ DistinctFolderNames for a list in which a folder can stand more than once: the same folder always gets the same name, and '' stays ''.
+  Two folders are the same when their texts are equal (without case on Windows), so 'C:\X' and 'C:\X\' are two folders here. }
+function FolderNamesOf(CONST Folders: TArray<string>): TArray<string>;
+VAR
+  Unique: TStringList;
+  Names: TArray<string>;        { Same indexes as Unique }
+  i: Integer;
+begin
+  SetLength(Result, Length(Folders));
+  Unique:= TStringList.Create;
+  TRY
+    Unique.CaseSensitive:= {$IFDEF MSWINDOWS} FALSE {$ELSE} TRUE {$ENDIF};
+    for i:= 0 to High(Folders) do
+      if (Folders[i] <> '') AND (Unique.IndexOf(Folders[i]) < 0)
+      then Unique.Add(Folders[i]);
+
+    Names:= DistinctFolderNames(Unique.ToStringArray);
+    for i:= 0 to High(Folders) do
+      if Folders[i] <> ''
+      then Result[i]:= Names[Unique.IndexOf(Folders[i])];
+  FINALLY
+    FreeAndNil(Unique);
+  END;
 end;
 
 
@@ -1427,6 +1607,21 @@ begin
 end;
 
 
+{ FileName itself when no such file exists. Else the first free name of 'name (2).ext', 'name (3).ext'...
+  It creates nothing, so another program can take the name before the caller does. }
+function MakeUniqueFileName(CONST FileName: string): string;
+VAR i: Integer;
+begin
+  Result:= FileName;
+  i:= 1;
+  while FileExists(Result) do
+   begin
+    Inc(i);
+    Result:= ChangeFileExt(FileName, '') + ' (' + IntToStr(i) + ')' + ExtractFileExt(FileName);
+   end;
+end;
+
+
 {--------------------------------------------------------------------------------------------------
    INCREMENT FILE NAME
      Increments the trailing number in a filename.
@@ -1537,6 +1732,98 @@ begin
    Result:= FALSE;
  END;
 end;
+
+
+{ Copies FileName into DestFolder, with the date and the time in the name, and returns the full name of the copy: 'Notes - 2026-01-31 235959.txt'.
+  A second copy in the same second gets a number: 'Notes - 2026-01-31 235959 (2).txt'. An existing file is never overwritten.
+  It creates DestFolder. It raises when the folder or the copy cannot be made.
+  RecycleOldBackups finds the copies by this form of the name, so the form must not change. }
+function BackupFileDated(CONST FileName, DestFolder: string): string;
+begin
+  ForceDirectoriesE(DestFolder);
+  Result:= MakeUniqueFileName(IncludeTrailingPathDelimiter(DestFolder) + TPath.GetFileNameWithoutExtension(FileName) + ' - ' + FormatDateTime('yyyy"-"mm"-"dd hhnnss', Now) + ExtractFileExt(FileName));
+  TFile.Copy(FileName, Result, FALSE);
+end;
+
+
+{$IFDEF MSWINDOWS}
+{ The age of a copy that BackupFileDated made, as a text that sorts from old to new: '2026-01-31 235959 000001'.
+  '' when Name is not a copy of the file BaseName + Ext. }
+function backupAge(CONST Name, BaseName, Ext: string): string;
+CONST
+  STAMP = '0000-00-00 000000';                                  { 0 stands for any digit }
+VAR
+  Middle, Number: string;                                       { Middle: what stands between BaseName + ' - ' and Ext }
+  i: Integer;
+begin
+  Result:= '';
+  if NOT StartsText(BaseName + ' - ', Name) OR NOT EndsText(Ext, Name) then EXIT;
+  Middle:= Copy(Name, Length(BaseName) + 4, Length(Name) - Length(BaseName) - 3 - Length(Ext));
+  if Length(Middle) < Length(STAMP) then EXIT;
+  for i:= 1 to Length(STAMP) do
+    if STAMP[i] = '0'
+    then
+     begin
+      if NOT CharInSet(Middle[i], ['0'..'9']) then EXIT;
+     end
+    else
+      if Middle[i] <> STAMP[i] then EXIT;
+
+  Number:= '1';                                                 { The first copy of a second has no number, the next one is '(2)': MakeUniqueFileName }
+  if Length(Middle) > Length(STAMP) then
+   begin
+    if (Copy(Middle, Length(STAMP) + 1, 2) <> ' (') OR (Middle[Length(Middle)] <> ')') then EXIT;
+    Number:= Copy(Middle, Length(STAMP) + 3, Length(Middle) - Length(STAMP) - 3);
+    if (Number = '') OR (Length(Number) > 6) then EXIT;
+    for i:= 1 to Length(Number) do
+      if NOT CharInSet(Number[i], ['0'..'9']) then EXIT;
+   end;
+  Result:= Copy(Middle, 1, Length(STAMP)) + ' ' + StringOfChar('0', 6 - Length(Number)) + Number;
+end;
+
+
+{$WARN SYMBOL_PLATFORM OFF}   { W1002: faHidden, faSysFile and faArchive are marked 'platform'; this code is inside IFDEF MSWINDOWS }
+{ Limits the copies that BackupFileDated makes of one file.
+  FileName: the file that was copied. NewCopy: the copy just made, with its path; it always stays, and counts as one of the KeptCopies.
+  All other copies of FileName in the folder of NewCopy count too, the hidden ones as well; the oldest ones go to the Recycle Bin. Other files are never touched.
+  They go one by one, so a copy that another program holds open does not stop the others. It stays until the next call.
+  On a drive without a Recycle Bin (NoRecycleBinReason) all copies stay, because RecycleItemSilent would delete them for good there.
+  Raises EArgumentException, and touches nothing, when NewCopy is empty or KeptCopies is below 1. }
+procedure RecycleOldBackups(CONST FileName, NewCopy: string; KeptCopies: Integer);
+VAR
+  Folder, BaseName, Ext, Age: string;
+  Copies: TArray<string>;                                       { The age, then '|' and the file name }
+  Rec: TSearchRec;
+  i: Integer;
+begin
+  if NewCopy = ''
+  then raise EArgumentException.Create('RecycleOldBackups: NewCopy is empty');
+  if KeptCopies < 1
+  then raise EArgumentException.Create('RecycleOldBackups: KeptCopies must be at least 1');
+
+  Folder  := System.SysUtils.ExtractFilePath(ExpandFileName(NewCopy));
+  Ext     := ExtractFileExt(FileName);
+  BaseName:= TPath.GetFileNameWithoutExtension(FileName);
+  Copies  := NIL;
+  if FindFirst(Folder + BaseName + ' - *' + Ext, faArchive OR faHidden OR faSysFile, Rec) <> 0 then EXIT;      { No faDirectory: files only }
+  TRY
+    repeat
+      if SameText(Rec.Name, ExtractFileName(NewCopy)) then Continue;
+      Age:= backupAge(Rec.Name, BaseName, Ext);
+      if Age <> ''
+      then Copies:= Copies + [Age + '|' + Rec.Name];
+    until FindNext(Rec) <> 0;
+  FINALLY
+    System.SysUtils.FindClose(Rec);
+  END;
+
+  if (Length(Copies) < KeptCopies) OR NOT DriveHasRecycleBin(Folder) then EXIT;
+  TArray.Sort<string>(Copies);
+  for i:= 0 to Length(Copies) - KeptCopies do
+    RecycleItemSilent(Folder + Copy(Copies[i], Pos('|', Copies[i]) + 1, MaxInt));    { FALSE = it could not move: the next call tries again }
+end;
+{$WARN SYMBOL_PLATFORM ON}
+{$ENDIF}
 
 
 { Creates a backup by appending .bak extension. Ex: File.txt -> File.txt.bak
@@ -2049,6 +2336,41 @@ begin
 end;
 
 
+{ The whole file. Raises when the file is missing or cannot be read.
+  fmShareDenyNone: it also reads a file that another program holds open for writing. TFile.ReadAllBytes cannot do that. }
+function BytesFromFile(CONST FileName: string): TBytes;
+VAR Stream: TFileStream;
+begin
+  Stream:= TFileStream.Create(FileName, fmOpenRead OR fmShareDenyNone);
+  TRY
+    SetLength(Result, Stream.Size);
+    Stream.ReadBuffer(Result, Length(Result));
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+end;
+
+
+{$IFDEF MSWINDOWS}
+{ Writes Data to FileName and replaces an existing file.
+  To the disk and not only into the memory of Windows: after a power cut the file is there. So it is slower than BytesToFile.
+  Raises when the file cannot be created or not all bytes can be written, where BytesToFile answers FALSE for a full disk.
+  Use it for the first step of a safe save: write a temporary file, then replace the old file by it (AtomicReplaceFile). }
+procedure BytesToFileFlushed(CONST FileName: string; CONST Data: TBytes);
+VAR Stream: TFileStream;
+begin
+  Stream:= TFileStream.Create(FileName, fmCreate);
+  TRY
+    Stream.WriteBuffer(Data, Length(Data));
+    if NOT FlushFileBuffers(Stream.Handle)
+    then RaiseLastOSError;
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+end;
+{$ENDIF}
+
+
 
 
 
@@ -2232,6 +2554,17 @@ begin
 end;
 
 
+{ The one call that puts TempName in the place of FinalName. The rules stand above AtomicReplaceFile. }
+function moveOver(CONST TempName, FinalName: string): Boolean;
+begin
+  {$IFDEF MSWINDOWS}
+  Result:= Winapi.Windows.MoveFileEx(PChar(TempName), PChar(FinalName), MOVEFILE_REPLACE_EXISTING OR MOVEFILE_WRITE_THROUGH);
+  {$ELSE}
+  Result:= System.SysUtils.RenameFile(TempName, FinalName);     { POSIX rename(2): atomic replace-or-create }
+  {$ENDIF}
+end;
+
+
 { Atomically replace FinalName with TempName, where TempName is an already-fully-written
   file sitting in the SAME directory as FinalName. The point: a crash-safe save writes
   the new content to a temp sibling, then calls this — so a crash mid-write damages only
@@ -2263,15 +2596,21 @@ begin
   Result:= FALSE;
   if NOT TFile.Exists(TempName) then EXIT;     { nothing written — caller bug; refuse }
   TRY
-    {$IFDEF MSWINDOWS}
-    Winapi.Windows.MoveFileEx(PChar(TempName), PChar(FinalName), MOVEFILE_REPLACE_EXISTING OR MOVEFILE_WRITE_THROUGH);
-    {$ELSE}
-    System.SysUtils.RenameFile(TempName, FinalName);          { POSIX rename(2) — atomic replace-or-create }
-    {$ENDIF}
+    moveOver(TempName, FinalName);
     Result:= TFile.Exists(FinalName) AND NOT TFile.Exists(TempName);
   EXCEPT
     Result:= FALSE;     { FinalName left as it was — caller keeps the previous good file }
   END;
+end;
+
+
+{ AtomicReplaceFile for a caller that shows or logs why the swap failed. Read the rules above it: same folder, same volume.
+  Raises EOSError when the swap failed: Message holds the text of the system, ErrorCode its number. FinalName is then left untouched, and TempName is still there.
+  The number is read directly after the call, before another call to the system can replace it. }
+procedure AtomicReplaceFileEx(CONST TempName, FinalName: string);
+begin
+  if NOT moveOver(TempName, FinalName)
+  then RaiseLastOSError;
 end;
 
 
@@ -4026,6 +4365,43 @@ begin
 end;
 
 
+TYPE
+  { THandleStream does not close its handle }
+  TOwnedHandleStream = class(THandleStream)
+  public
+    destructor Destroy; override;
+  end;
+
+destructor TOwnedHandleStream.Destroy;
+begin
+  FileClose(Handle);
+  inherited Destroy;
+end;
+
+
+{ Opens an existing file to read and write. The caller frees the stream, which closes the file.
+  While the stream lives, other programs can read the file but not write it. So a program can read a file, change the text and write it back, and no other program can write in between.
+  When another program holds the file, it tries again every 20 ms, for WaitMs milliseconds at most. WaitMs = 0: one try.
+  Raises EStreamError with the reason of Windows when the time is over, and at once for every other failure (no such file, no right to write).
+  It blocks the thread meanwhile: use a short WaitMs in the main thread. }
+function OpenFileWaiting(CONST FileName: string; WaitMs: Cardinal): THandleStream;
+VAR
+  Handle: THandle;
+  Error: Cardinal;
+  Start: UInt64;
+begin
+  Start:= GetTickCount64;
+  repeat
+    Handle:= FileOpen(FileName, fmOpenReadWrite OR fmShareDenyWrite);
+    if Handle <> INVALID_HANDLE_VALUE then EXIT(TOwnedHandleStream.Create(Handle));
+    Error:= GetLastError;
+    if (Error <> ERROR_SHARING_VIOLATION) OR (GetTickCount64 - Start >= WaitMs)
+    then raise EStreamError.Create('Cannot open the file ' + FileName + ': ' + SysErrorMessage(Error));
+    Sleep(20);
+  until FALSE;
+end;
+
+
 { Tests if FileName can be created, or overwritten if it already exists.
   Existing files are probed by opening them for write access WITHOUT modifying them. }
 function CanCreateFile(const FileName: String): Boolean;
@@ -4103,6 +4479,25 @@ END;
 begin
  Result:= FALSE;     { No drive-letter concept on POSIX }
 END;
+{$ENDIF}
+
+
+{$IFDEF MSWINDOWS}
+{ TRUE for a whole drive or a whole network share: 'C:', 'C:\', '\\server\share\'. The disk is not read.
+  An empty text gives TRUE too: for a caller that is about to search or empty a folder, "no folder" is as dangerous as a drive.
+  The text is tested as written AND after ExpandFileName, which turns 'C:/', 'C:\\' and 'C:\Projects\..' into 'C:\'.
+  The written form must stay: ExpandFileName('C:') gives the current folder of drive C, not its root. }
+function IsDriveRoot(CONST Folder: string): Boolean;
+VAR F, Expanded: string;
+begin
+  F:= ExcludeTrailingPathDelimiter(Trim(Folder));
+  Result:= SameText(F, ExtractFileDrive(F));
+  if NOT Result then
+    begin
+      Expanded:= ExcludeTrailingPathDelimiter(ExpandFileName(F));
+      Result:= SameText(Expanded, ExtractFileDrive(Expanded));
+    end;
+end;
 {$ENDIF}
 
 

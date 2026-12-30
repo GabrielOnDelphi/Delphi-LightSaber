@@ -1,7 +1,7 @@
 ﻿UNIT LightCore.Math;
 
 {=============================================================================================================
-   2026.09.10
+   2026.12.29
    www.GabrielMoraru.com
    Github.com/GabrielOnDelphi/Delphi-LightSaber/blob/main/System/Copyright.txt
 ==============================================================================================================
@@ -14,6 +14,7 @@
      - Statistical functions (median, mean, interquartile)
      - Factorial and combinations
      - Image geometry (aspect ratio classification)
+     - Charts and animation (round axis steps, ease-out curve)
 
 =============================================================================================================}
 
@@ -107,6 +108,13 @@ USES
    Both halves must keep the `overload` directive, or the VCL half hides this one.
 ==================================================================================================}
  function  IsPanoramic     (Width, Height: Integer): Boolean;   overload;
+
+
+{==================================================================================================
+   CHARTS, ANIMATION
+==================================================================================================}
+ function  RoundAxisStep   (CONST Highest: Double; MaxLines: Integer = 4; CONST IfEmpty: Double = 1): Double;   { The distance of the grid lines of a chart: a round number (1, 2.5 or 5 times a power of ten) that puts at most MaxLines lines between 0 and Highest; the line at 0 does not count. IfEmpty: the answer when Highest is 0 or less. }
+ function  EaseOutCubic    (CONST Progress: Single): Single;                                     { The easing of a value transition: fast at the start, slow at the end. Progress = the elapsed part of the time; it is clamped to 0..1 }
 
 
 {==================================================================================================
@@ -554,6 +562,42 @@ end;
 function GenerateRandomBoolean: Boolean;
 begin
  Result:= Random(2)= 1;
+end;
+
+
+
+
+{-------------------------------------------------------------------------------------------------------------
+   CHARTS, ANIMATION
+-------------------------------------------------------------------------------------------------------------}
+function RoundAxisStep(CONST Highest: Double; MaxLines: Integer = 4; CONST IfEmpty: Double = 1): Double;
+CONST
+  ROUND_STEPS: array[0..2] of Double = (1, 2.5, 5);
+VAR
+  Power: Double;
+  i: Integer;
+begin
+  Assert(MaxLines > 0, 'RoundAxisStep: MaxLines must be at least 1');
+  if Highest <= 0 then EXIT(IfEmpty);
+
+  Power:= IntPower(10, Floor(Log10(Highest / MaxLines)));
+  for i:= 0 to High(ROUND_STEPS) do
+   begin
+    Result:= ROUND_STEPS[i] * Power;
+    if Highest / Result <= MaxLines then EXIT;
+   end;
+  Result:= 10 * Power;
+end;
+
+
+{ 1 - (1 - Progress)^3 }
+function EaseOutCubic(CONST Progress: Single): Single;
+VAR Rest: Single;
+begin
+  if Progress <= 0 then EXIT(0);
+  if Progress >= 1 then EXIT(1);
+  Rest:= 1 - Progress;
+  Result:= 1 - Rest * Rest * Rest;
 end;
 
 

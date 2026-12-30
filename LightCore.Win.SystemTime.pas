@@ -5,16 +5,18 @@ UNIT LightCore.Win.SystemTime;
 {$ENDIF}
 
 {=============================================================================================================
-   2026.10.13
+   2026.12.29
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
-   Registry-based time validation (detects clock rollback)
+   Registry-based time validation (detects clock rollback), and the IANA name of the time zone of this PC
 
    CurrentSysTimeStore writes the current clock time to a registry key, and CurrentSysTimeValid reads it back on a later run and tells whether the clock was set backwards meanwhile.
 
-   Windows-only unit, package LightCore.Win. Both routines take a registry path under HKEY_CURRENT_USER and store their data in the Windows registry, which exists on no other platform. A build for Android, macOS or iOS therefore stops at the top of this unit with a fatal compiler message.
+   LocalTimeZoneIana gives the time zone by the name that web services and other platforms use, such as Europe/Berlin. Windows itself calls that zone "W. Europe Standard Time".
 
-   Thread safety: These functions are NOT thread-safe.
+   Windows-only unit, package LightCore.Win. LocalTimeZoneIana asks icu.dll, a part of Windows. The first two routines take a registry path under HKEY_CURRENT_USER and store their data in the Windows registry, which exists on no other platform. A build for Android, macOS or iOS therefore stops at the top of this unit with a fatal compiler message.
+
+   Thread safety: the two registry functions are NOT thread-safe.
 
    See also:
      LightCore.SystemTime.pas         - Windows uptime, user idle time, system file time
@@ -25,6 +27,7 @@ INTERFACE
 
  procedure CurrentSysTimeStore(CONST SecretKey: string);                                           { Stores current system clock time to a hidden registry key }
  function  CurrentSysTimeValid(CONST SecretKey: string): Boolean;                                  { Read the last saved system time and compares it with current clock. If current value is smaller than the stored value it means that the clock time was set back }
+ function  LocalTimeZoneIana: string;                                                              { Example: 'Europe/Berlin'. '' when this Windows has no icu.dll }
 
 
 IMPLEMENTATION
@@ -90,6 +93,40 @@ begin
  then EXIT(TRUE);
 
  Result:= (LastTime <= Now) AND NOT SystemTimeIsInvalid;
+end;
+
+
+
+{--------------------------------------------------------------------------------------------------
+   TIME ZONE
+--------------------------------------------------------------------------------------------------}
+
+{ icu.dll is a part of Windows: https://learn.microsoft.com/en-us/windows/win32/intl/international-components-for-unicode--icu-
+  int32_t ucal_getDefaultTimeZone(UChar* result, int32_t resultCapacity, UErrorCode* ec): the length without the final zero; ec > 0 is an error. }
+function LocalTimeZoneIana: string;
+CONST
+  LOAD_LIBRARY_SEARCH_SYSTEM32 = $00000800;    { Not in Winapi.Windows. https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw }
+TYPE
+  TGetDefaultTimeZone = function(Name: PWideChar; Capacity: Int32; VAR ErrorCode: Int32): Int32; cdecl;
+VAR
+  Dll: HMODULE;
+  GetDefaultTimeZone: TGetDefaultTimeZone;
+  Buffer: array[0..127] of WideChar;
+  Len, ErrorCode: Int32;
+begin
+  Result:= '';
+  Dll:= LoadLibraryEx('icu.dll', 0, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if Dll = 0 then EXIT;
+  TRY
+    @GetDefaultTimeZone:= GetProcAddress(Dll, 'ucal_getDefaultTimeZone');
+    if NOT Assigned(GetDefaultTimeZone) then EXIT;
+    ErrorCode:= 0;
+    Len:= GetDefaultTimeZone(@Buffer[0], Length(Buffer), ErrorCode);
+    if (ErrorCode <= 0) AND (Len > 0) AND (Len < Length(Buffer))
+    then SetString(Result, PWideChar(@Buffer[0]), Len);
+  FINALLY
+    FreeLibrary(Dll);
+  END;
 end;
 
 
