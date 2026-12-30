@@ -1,7 +1,7 @@
 UNIT FormSkinsDisk;
 
 {=============================================================================================================
-   2026.12.13
+   2026.12.30
    www.GabrielMoraru.com
 --------------------------------------------------------------------------------------------------------------
    UNIVERSAL VCL STYLE LOADER (from disk)
@@ -42,7 +42,9 @@ TYPE
   private
     FOnDefaultstyle: TNotifyEvent;
     procedure PopulateStyles;
+    class constructor InitClass;
   public
+    class var SkinEditorLink: string;    { The web page that the button "Create skin" opens. Default: wwwSkinDesinger. Empty hides the button, unless StyleDesigner.exe is in AppSysDir. Set it before the window opens }
     procedure FormPreRelease; override;
     class procedure ShowAsModal; static;
   published
@@ -182,6 +184,12 @@ end;
    SHOW FORM
 -----------------------------------------------------------------------------------------------------------------------}
 
+class constructor TFormStyleDisk.InitClass;
+begin
+  SkinEditorLink:= wwwSkinDesinger;
+end;
+
+
 class procedure TFormStyleDisk.ShowAsModal;
 begin
   AppData.CreateFormModal(TFormStyleDisk);
@@ -198,6 +206,7 @@ procedure TFormStyleDisk.FormCreate(Sender: TObject);
 begin
   PopulateStyles;
   lblTop.Hint:= 'Style files are located in ' + AppData.GetStyleDir;
+  btnSkinEditor.Visible:= (SkinEditorLink <> '') OR FileExists(AppData.AppSysDir + 'StyleDesigner.exe');
 end;
 
 
@@ -377,12 +386,12 @@ begin
 end;
 
 
-{ Opens local style editor if available, otherwise opens web-based designer }
+{ Opens the local style editor if available, otherwise the web page SkinEditorLink }
 procedure TFormStyleDisk.btnStyleEditorClick(Sender: TObject);
 begin
   if FileExists(Appdata.AppSysDir + 'StyleDesigner.exe')
   then ExecuteFile(Appdata.AppSysDir + 'StyleDesigner.exe')
-  else ExecuteURL(wwwSkinDesinger);
+  else ExecuteURL(SkinEditorLink);
 end;
 
 
