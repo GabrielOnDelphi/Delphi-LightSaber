@@ -45,6 +45,25 @@ object frmEULA: TfrmEULA
     TabOrder = 0
     OnClick = btnOKClick
   end
+  object btnDecline: TButton
+    AlignWithMargins = True
+    Left = 33
+    Top = 385
+    Width = 503
+    Height = 44
+    Hint = 'Closes the program. It asks again at the next start.'
+    Margins.Left = 33
+    Margins.Top = 7
+    Margins.Right = 33
+    Margins.Bottom = 7
+    Align = alBottom
+    Caption = 'I do not accept - close the program'
+    ParentShowHint = False
+    ShowHint = True
+    TabOrder = 2
+    Visible = False
+    OnClick = btnDeclineClick
+  end
   object mmoLicense: TMemo
     Left = 0
     Top = 0
