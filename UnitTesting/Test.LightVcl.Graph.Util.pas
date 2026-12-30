@@ -293,6 +293,27 @@ type
     procedure TestCombinePixels_SizeZero;
   end;
 
+  { DrawRoundBox and PremultipliedToBitmap }
+  [TestFixture]
+  TTestRoundBox = class
+  private
+    FBitmap: TBitmap;                  { 60 x 50, white }
+    function pixel(X, Y: Integer): TColor;
+  public
+    [Setup]    procedure Setup;
+    [TearDown] procedure TearDown;
+    [Test] procedure Box_FrameFillAndCorner;
+    [Test] procedure Box_ThickFrame;
+    [Test] procedure Box_NothingOutsideTheArea;
+    [Test] procedure Box_NoFrame;
+    [Test] procedure Box_NoRadius_SquareCorner;
+    [Test] procedure Box_NarrowBox_RadiusIsLimited;
+    [Test] procedure Box_EmptyArea_DrawsNothing;
+    [Test] procedure Pixels_RowsAndColours;
+    [Test] procedure Pixels_Transparency;
+    [Test] procedure Pixels_NilAndWrongSize;
+  end;
+
 implementation
 
 uses
@@ -1314,7 +1335,163 @@ begin
 end;
 
 
+{ TTestRoundBox }
+
+procedure TTestRoundBox.Setup;
+begin
+  FBitmap:= TBitmap.Create;
+  FBitmap.PixelFormat:= pf24bit;
+  FBitmap.SetSize(60, 50);
+  FBitmap.Canvas.Brush.Color:= clWhite;
+  FBitmap.Canvas.FillRect(Rect(0, 0, 60, 50));
+end;
+
+
+procedure TTestRoundBox.TearDown;
+begin
+  FreeAndNil(FBitmap);
+end;
+
+
+function TTestRoundBox.pixel(X, Y: Integer): TColor;
+begin
+  Result:= FBitmap.Canvas.Pixels[X, Y];
+end;
+
+
+{ The area 10..49 x 10..39. A frame of 1 pixel is sharp: the full colour on the edge, the fill beside it }
+procedure TTestRoundBox.Box_FrameFillAndCorner;
+begin
+  DrawRoundBox(FBitmap.Canvas, Rect(10, 10, 50, 40), 8, 1, clRed, clBlue);
+  Assert.AreEqual<Integer>(clBlue,  pixel(10, 25), 'left edge');
+  Assert.AreEqual<Integer>(clBlue,  pixel(49, 25), 'right edge');
+  Assert.AreEqual<Integer>(clBlue,  pixel(30, 10), 'upper edge');
+  Assert.AreEqual<Integer>(clBlue,  pixel(30, 39), 'lower edge');
+  Assert.AreEqual<Integer>(clRed,   pixel(11, 25), 'beside the left edge');
+  Assert.AreEqual<Integer>(clRed,   pixel(48, 25), 'beside the right edge');
+  Assert.AreEqual<Integer>(clRed,   pixel(30, 25), 'the middle');
+  Assert.AreEqual<Integer>(clWhite, pixel(10, 10), 'upper left corner');
+  Assert.AreEqual<Integer>(clWhite, pixel(49, 10), 'upper right corner');
+  Assert.AreEqual<Integer>(clWhite, pixel(10, 39), 'lower left corner');
+  Assert.AreEqual<Integer>(clWhite, pixel(49, 39), 'lower right corner');
+end;
+
+
+procedure TTestRoundBox.Box_ThickFrame;
+begin
+  DrawRoundBox(FBitmap.Canvas, Rect(10, 10, 50, 40), 8, 3, clRed, clBlue);
+  Assert.AreEqual<Integer>(clBlue, pixel(10, 25));
+  Assert.AreEqual<Integer>(clBlue, pixel(12, 25));
+  Assert.AreEqual<Integer>(clRed,  pixel(13, 25));
+end;
+
+
+procedure TTestRoundBox.Box_NothingOutsideTheArea;
+VAR X, Y: Integer;
+begin
+  DrawRoundBox(FBitmap.Canvas, Rect(10, 10, 50, 40), 8, 2, clRed, clBlue);
+  Assert.AreEqual<Integer>(clRed, pixel(30, 25), 'the box is there');
+  for Y:= 0 to 49 do
+    for X:= 0 to 59 do
+      if NOT PtInRect(Rect(10, 10, 50, 40), Point(X, Y)) AND (pixel(X, Y) <> clWhite)
+      then Assert.Fail('Pixel ' + IntToStr(X) + ', ' + IntToStr(Y));
+end;
+
+
+procedure TTestRoundBox.Box_NoFrame;
+begin
+  DrawRoundBox(FBitmap.Canvas, Rect(10, 10, 50, 40), 8, 0, clRed, clBlue);
+  Assert.AreEqual<Integer>(clRed,   pixel(10, 25), 'left edge');
+  Assert.AreEqual<Integer>(clRed,   pixel(49, 25), 'right edge');
+  Assert.AreEqual<Integer>(clWhite, pixel(9, 25));
+  Assert.AreEqual<Integer>(clWhite, pixel(10, 10), 'corner');
+end;
+
+
+procedure TTestRoundBox.Box_NoRadius_SquareCorner;
+begin
+  DrawRoundBox(FBitmap.Canvas, Rect(10, 10, 50, 40), 0, 1, clRed, clBlue);
+  Assert.AreEqual<Integer>(clBlue, pixel(10, 10), 'corner');
+  Assert.AreEqual<Integer>(clRed,  pixel(11, 11), 'inside the corner');
+  Assert.AreEqual<Integer>(clRed,  pixel(30, 25), 'the middle');
+end;
+
+
+{ 10 wide, 30 high, radius 15: with arcs of 30 pixels the shape would leave the area at both sides }
+procedure TTestRoundBox.Box_NarrowBox_RadiusIsLimited;
+VAR X, Y: Integer;
+begin
+  DrawRoundBox(FBitmap.Canvas, Rect(20, 10, 30, 40), 15, 1, clRed, clBlue);
+  Assert.AreEqual<Integer>(clRed,  pixel(25, 25), 'the middle');
+  Assert.AreEqual<Integer>(clBlue, pixel(20, 25), 'left edge');
+  Assert.AreEqual<Integer>(clBlue, pixel(29, 25), 'right edge');
+  for Y:= 0 to 49 do
+    for X:= 0 to 59 do
+      if ((X < 20) OR (X > 29)) AND (pixel(X, Y) <> clWhite)
+      then Assert.Fail('Pixel ' + IntToStr(X) + ', ' + IntToStr(Y));
+end;
+
+
+procedure TTestRoundBox.Box_EmptyArea_DrawsNothing;
+VAR X, Y: Integer;
+begin
+  DrawRoundBox(FBitmap.Canvas, Rect(10, 10, 10, 40), 8, 1, clRed, clBlue);
+  DrawRoundBox(FBitmap.Canvas, Rect(30, 30, 20, 20), 8, 1, clRed, clBlue);
+  for Y:= 0 to 49 do
+    for X:= 0 to 59 do
+      if pixel(X, Y) <> clWhite
+      then Assert.Fail('Pixel ' + IntToStr(X) + ', ' + IntToStr(Y));
+  Assert.AreEqual<Integer>(clWhite, pixel(10, 20));
+end;
+
+
+{ 2 x 2 pixels, no transparency: red, green / blue, white }
+procedure TTestRoundBox.Pixels_RowsAndColours;
+VAR Picture: TBitmap;
+begin
+  Picture:= PremultipliedToBitmap(TBytes.Create(0, 0, 255, 255,   0, 255, 0, 255,
+                                                255, 0, 0, 255,   255, 255, 255, 255), 2, 2);
+  TRY
+    Assert.AreEqual(2, Picture.Width);
+    Assert.AreEqual(2, Picture.Height);
+    FBitmap.Canvas.Draw(0, 0, Picture);
+  FINALLY
+    FreeAndNil(Picture);
+  END;
+  Assert.AreEqual<Integer>(clRed,   pixel(0, 0));
+  Assert.AreEqual<Integer>(clLime,  pixel(1, 0));
+  Assert.AreEqual<Integer>(clBlue,  pixel(0, 1));
+  Assert.AreEqual<Integer>(clWhite, pixel(1, 1));
+end;
+
+
+{ On black: a free pixel leaves black, a half red one (128, multiplied) gives 128. Multiplied twice it would give 64. }
+procedure TTestRoundBox.Pixels_Transparency;
+VAR Picture: TBitmap;
+begin
+  FBitmap.Canvas.Brush.Color:= clBlack;
+  FBitmap.Canvas.FillRect(Rect(0, 0, 60, 50));
+  FBitmap.Canvas.Pixels[0, 0]:= clLime;
+  Picture:= PremultipliedToBitmap(TBytes.Create(0, 0, 0, 0,   0, 0, 128, 128), 2, 1);
+  TRY
+    FBitmap.Canvas.Draw(0, 0, Picture);
+  FINALLY
+    FreeAndNil(Picture);
+  END;
+  Assert.AreEqual<Integer>(clLime, pixel(0, 0), 'a free pixel');
+  Assert.AreEqual<Integer>(TColor($000080), pixel(1, 0), 'a half red pixel');
+end;
+
+
+procedure TTestRoundBox.Pixels_NilAndWrongSize;
+begin
+  Assert.IsTrue(PremultipliedToBitmap(NIL, 0, 0) = NIL);
+  Assert.WillRaise(procedure begin PremultipliedToBitmap(TBytes.Create(1, 2, 3, 4), 2, 1) end, EArgumentException);
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestGraphUtil);
+  TDUnitX.RegisterTestFixture(TTestRoundBox);
 
 end.

@@ -142,6 +142,13 @@ type
     [Test]
     procedure TestFontChange_TimeColumnFollowsTheFont;
 
+    [Test]
+    [TestCase('time, 9 points',           '9,False')]
+    [TestCase('time, 16 points',          '16,False')]
+    [TestCase('date and time, 9 points',  '9,True')]
+    [TestCase('date and time, 16 points', '16,True')]
+    procedure TestTimeColumn_FitsABoldLine(FontSize: Integer; ShowDate: Boolean);
+
     { The rows kept their height of 22 px, so the text of a bigger font was cut at the bottom }
     [Test]
     [TestCase('9 points',  '9')]
@@ -993,6 +1000,36 @@ begin
   Assert.AreEqual(FTestForm.Font.Size, Grid.Font.Size, 'Precondition: the grid takes the font of the form');
   Assert.IsTrue(Grid.ColWidths[0] >= TimeTextWidth(Grid),
     'The column is ' + IntToStr(Grid.ColWidths[0]) + ' px, the time needs ' + IntToStr(TimeTextWidth(Grid)) + ' px');
+end;
+
+
+{ GridDrawCell draws the time of a bold line bold too. The column was measured with the normal font, so the last digit was cut }
+procedure TTestLogViewer.TestTimeColumn_FitsABoldLine(FontSize: Integer; ShowDate: Boolean);
+VAR
+  Grid: TStringGrid;
+  Viewer: TLogViewer;
+  BMP: Vcl.Graphics.TBitmap;
+  Needed: Integer;
+  Text: string;
+begin
+  FTestForm.Font.Name:= 'Segoe UI';
+  FTestForm.Font.Size:= FontSize;
+  Viewer:= NewTimeViewer(FTestForm);
+  Viewer.ShowDate:= ShowDate;
+  Grid:= GridOf(Viewer);
+
+  Text:= ' 00:00';
+  if ShowDate then Text:= DateToStr(Now) + Text;
+  BMP:= Vcl.Graphics.TBitmap.Create;
+  try
+    BMP.Canvas.Font:= Grid.Font;
+    BMP.Canvas.Font.Style:= [fsBold];
+    Needed:= BMP.Canvas.TextWidth(Text) + 5;      { GridDrawCell starts the text 5 px right of the cell edge }
+  finally
+    FreeAndNil(BMP);
+  end;
+  Assert.IsTrue(Grid.ColWidths[0] >= Needed, 'The column is ' + IntToStr(Grid.ColWidths[0]) + ' px, the bold time needs ' + IntToStr(Needed) + ' px');
+  Assert.AreEqual(Grid.ClientWidth, Grid.ColWidths[0] + Grid.ColWidths[1] + Grid.GridLineWidth, 'The two columns must fill the grid');
 end;
 
 

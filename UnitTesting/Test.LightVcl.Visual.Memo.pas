@@ -20,6 +20,7 @@ uses
   System.Classes,
   Winapi.Messages,     { EM_GETFIRSTVISIBLELINE }
   Vcl.Controls,        { alClient }
+  Vcl.Graphics,
   Vcl.Forms,
   Vcl.StdCtrls,
   LightVcl.Visual.Memo;
@@ -41,6 +42,9 @@ type
     { Basic Tests }
     [Test]
     procedure TestDefaultSearchOptions;
+
+    [Test]
+    procedure TestEmptyHint_VisibleMemo;
 
     [Test]
     procedure TestDefaultTypeMode;
@@ -252,13 +256,49 @@ type
     procedure TestCountNonEmptyLines_WrappedLineCountsOnce;
   end;
 
+
+  { EmptyHint. The form is never shown: PaintTo makes a picture of the memo. }
+  [TestFixture]
+  TTestLightMemoEmptyHint = class
+  private
+    FForm: TForm;
+    FMemo: TLightMemo;
+    FRepaints: Integer;                                   { How often the memo asked for a repaint }
+    function firstColumn(Color: TColor): Integer;         { The first column with a pixel of this colour; -1 = none }
+  public
+    [Setup]
+    procedure Setup;
+    [TearDown]
+    procedure TearDown;
+    [Test]
+    procedure TestEmptyHint_OnlyWhileEmpty;
+    [Test]
+    procedure TestEmptyHint_StandsWhereTheTextStands;
+    [Test]
+    procedure TestEmptyHint_TypingRepaints;
+    [Test]
+    procedure TestEmptyHint_NewValueRepaints;
+    [Test]
+    procedure TestEmptyHint_FocusRepaints;
+    [Test]
+    procedure TestEmptyHint_DefaultsAreNotStored;
+  end;
+
 implementation
 
 uses
-  Winapi.Windows;      { SetKeyboardState }
+  Winapi.Windows,      { SetKeyboardState }
+  System.UITypes,
+  System.TypInfo;
 
 type
   TLightMemoAccess = class(TLightMemo);   { Opens the protected KeyDown }
+
+  TMemoProbe = class(TLightMemo)
+  public
+    Repaints: PInteger;                   { Invalidate runs in the constructor too, before this is set }
+    procedure Invalidate; override;
+  end;
 
 const
   LongLine = 'needle one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen';   { Too long for one row of the 100 pixel memo of TTestLightMemoHidden }
@@ -303,6 +343,44 @@ end;
 
 
 { Basic Tests }
+
+{ Windows paints a visible memo itself (WM_PAINT with no DC). TTestLightMemoEmptyHint covers only PaintTo, which hands over a DC. }
+procedure TTesTLightMemo.TestEmptyHint_VisibleMemo;
+
+  function redPixels: Integer;
+  var
+    DC: HDC;
+    X, Y: Integer;
+  begin
+    Result:= 0;
+    FMemo.Update;
+    DC:= GetDC(FMemo.Handle);
+    try
+      for Y:= 0 to 40 do
+        for X:= 0 to 120 do
+          if GetPixel(DC, X, Y) = COLORREF(clRed)
+          then Inc(Result);
+    finally
+      ReleaseDC(FMemo.Handle, DC);
+    end;
+  end;
+
+begin
+  SetupMemo;
+  FMemo.StyleElements:= [];
+  FMemo.Color:= clWhite;
+  FMemo.Font.Name  := 'Arial';
+  FMemo.Font.Height:= -27;
+  FMemo.Font.Style := [fsBold];
+  FMemo.Text:= '';
+  FMemo.EmptyHintColor:= clRed;
+  Assert.AreEqual(0, redPixels, 'no hint set');
+  FMemo.EmptyHint:= 'HHH';
+  Assert.IsTrue(redPixels > 5, 'the hint');
+  FMemo.Perform(WM_CHAR, Ord('a'), 0);
+  Assert.AreEqual(0, redPixels, 'gone after the first letter');
+end;
+
 
 procedure TTesTLightMemo.TestDefaultSearchOptions;
 var
@@ -1111,9 +1189,189 @@ begin
 end;
 
 
+
+{ TTestLightMemoEmptyHint }
+
+procedure TMemoProbe.Invalidate;
+begin
+  inherited;
+  if Repaints <> NIL
+  then Inc(Repaints^);
+end;
+
+
+procedure TTestLightMemoEmptyHint.Setup;
+var Probe: TMemoProbe;
+begin
+  FForm:= TForm.CreateNew(nil);
+  Probe:= TMemoProbe.Create(FForm);
+  Probe.Repaints:= @FRepaints;
+  FMemo:= Probe;
+  FMemo.Parent:= FForm;
+  FMemo.BorderStyle:= bsNone;
+  FMemo.StyleElements:= [];
+  FMemo.Color:= clWhite;
+  FMemo.Font.Name := 'Arial';
+  FMemo.Font.Height:= -27;             { Pixels: a size in points grows with the scale of the screen }
+  FMemo.Font.Style:= [fsBold];
+  FMemo.Font.Color:= clBlue;
+  FMemo.SetBounds(0, 0, 200, 100);
+  FMemo.HandleNeeded;
+  FRepaints:= 0;
+end;
+
+
+procedure TTestLightMemoEmptyHint.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+
+function TTestLightMemoEmptyHint.firstColumn(Color: TColor): Integer;
+var
+  Bmp: Vcl.Graphics.TBitmap;
+  X, Y: Integer;
+begin
+  Bmp:= Vcl.Graphics.TBitmap.Create;
+  try
+    Bmp.PixelFormat:= pf24bit;
+    Bmp.SetSize(FMemo.Width, FMemo.Height);
+    FMemo.PaintTo(Bmp.Canvas, 0, 0);
+    for X:= 0 to Bmp.Width - 1 do
+      for Y:= 0 to Bmp.Height - 1 do
+        if Bmp.Canvas.Pixels[X, Y] = Color then EXIT(X);
+    Result:= -1;
+  finally
+    FreeAndNil(Bmp);
+  end;
+end;
+
+
+procedure TTestLightMemoEmptyHint.TestEmptyHint_OnlyWhileEmpty;
+begin
+  FMemo.EmptyHintColor:= clRed;
+  Assert.AreEqual(-1, firstColumn(clRed), 'no hint set');
+  FMemo.EmptyHint:= 'HHH';
+  Assert.IsTrue(firstColumn(clRed) >= 0, 'the hint, in its colour');
+  FMemo.Text:= 'x';
+  Assert.AreEqual(-1, firstColumn(clRed), 'the memo holds a text');
+  FMemo.Text:= '';
+  Assert.IsTrue(firstColumn(clRed) >= 0, 'empty again');
+end;
+
+
+{ EM_POSFROMCHAR tells where Windows puts the first character: a hidden memo does not paint its text.
+  The stem of the H begins 1 to 4 pixels right of that place at this font size. }
+procedure TTestLightMemoEmptyHint.TestEmptyHint_StandsWhereTheTextStands;
+
+  procedure check(CONST Name: string; OUT TextX: Integer);
+  var HintX: Integer;
+  begin
+    FMemo.Text:= '';
+    HintX:= firstColumn(clRed);
+    FMemo.Text:= 'HHH';
+    TextX:= SmallInt(LoWord(FMemo.Perform(EM_POSFROMCHAR, 0, 0)));
+    Assert.IsTrue((HintX > TextX) AND (HintX <= TextX + 4), Name + ': hint at ' + IntToStr(HintX) + ', text at ' + IntToStr(TextX));
+  end;
+
+var X, WithMargin: Integer;
+begin
+  FMemo.EmptyHintColor:= clRed;
+  FMemo.EmptyHint:= 'HHH';
+  check('no margin', X);
+  FMemo.SetMargins(60, 0, 0);
+  check('margin', WithMargin);
+  Assert.IsTrue(WithMargin >= X + 50, 'the margin moved the text: ' + IntToStr(WithMargin));
+end;
+
+
+{ The first character and the last deletion change the picture; the characters between them do not }
+procedure TTestLightMemoEmptyHint.TestEmptyHint_TypingRepaints;
+begin
+  FMemo.EmptyHint:= 'HHH';
+  firstColumn(clRed);
+  FRepaints:= 0;
+  FMemo.Perform(WM_CHAR, Ord('a'), 0);
+  Assert.AreEqual('a', FMemo.Text);
+  Assert.IsTrue(FRepaints > 0, 'the first character');
+
+  firstColumn(clRed);
+  FRepaints:= 0;
+  FMemo.Perform(WM_CHAR, Ord('b'), 0);
+  Assert.AreEqual(0, FRepaints, 'the second character');
+
+  FMemo.Perform(WM_CHAR, 8, 0);
+  Assert.AreEqual(0, FRepaints, 'one character is left');
+  FMemo.Perform(WM_CHAR, 8, 0);
+  Assert.AreEqual('', FMemo.Text);
+  Assert.IsTrue(FRepaints > 0, 'the last character is gone');
+end;
+
+
+procedure TTestLightMemoEmptyHint.TestEmptyHint_NewValueRepaints;
+begin
+  FMemo.EmptyHint:= 'HHH';
+  Assert.IsTrue(FRepaints > 0, 'a new hint');
+  FRepaints:= 0;
+  FMemo.EmptyHint:= 'HHH';
+  Assert.AreEqual(0, FRepaints, 'the same hint');
+  FMemo.EmptyHintColor:= clRed;
+  Assert.IsTrue(FRepaints > 0, 'a new colour');
+end;
+
+
+procedure TTestLightMemoEmptyHint.TestEmptyHint_FocusRepaints;
+begin
+  FMemo.Perform(WM_SETFOCUS, 0, 0);
+  FRepaints:= 0;
+  FMemo.Perform(WM_SETFOCUS, 0, 0);
+  Assert.AreEqual(0, FRepaints, 'no hint, no repaint');
+  FMemo.EmptyHint:= 'HHH';
+  FRepaints:= 0;
+  FMemo.Perform(WM_SETFOCUS, 0, 0);
+  Assert.IsTrue(FRepaints > 0, 'with a hint');
+end;
+
+
+{ Old forms stay as they are: a memo that does not use the hint writes neither property into its DFM }
+procedure TTestLightMemoEmptyHint.TestEmptyHint_DefaultsAreNotStored;
+
+  function dfmText: string;
+  var
+    Binary: TMemoryStream;
+    Text: TStringStream;
+  begin
+    Binary:= TMemoryStream.Create;
+    Text:= TStringStream.Create;
+    try
+      Binary.WriteComponent(FMemo);
+      Binary.Position:= 0;
+      ObjectBinaryToText(Binary, Text);
+      Result:= Text.DataString;
+    finally
+      FreeAndNil(Text);
+      FreeAndNil(Binary);
+    end;
+  end;
+
+begin
+  Assert.IsFalse(dfmText.Contains('EmptyHint'), 'the DFM of a memo without a hint');
+  Assert.AreEqual('', FMemo.EmptyHint);
+  Assert.IsTrue(IsPublishedProp(FMemo, 'EmptyHint'));
+  Assert.AreEqual(Integer(clGrayText), GetPropInfo(FMemo, 'EmptyHintColor').Default, 'the default in the class');
+  Assert.AreEqual(Integer(clGrayText), Integer(FMemo.EmptyHintColor), 'the value after Create');
+
+  FMemo.EmptyHint:= 'HHH';
+  FMemo.EmptyHintColor:= clRed;
+  Assert.IsTrue(dfmText.Contains('EmptyHint = ''HHH'''), 'a hint is written');
+  Assert.IsTrue(dfmText.Contains('EmptyHintColor = clRed'), 'a colour is written');
+end;
+
+
 initialization
   if OnHiddenDesktop
   then TDUnitX.RegisterTestFixture(TTesTLightMemo);   { Shows a window }
   TDUnitX.RegisterTestFixture(TTestLightMemoHidden);
+  TDUnitX.RegisterTestFixture(TTestLightMemoEmptyHint);
 
 end.

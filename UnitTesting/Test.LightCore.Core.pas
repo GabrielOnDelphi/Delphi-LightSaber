@@ -61,6 +61,15 @@ type
     procedure TestFlattenLineBreaks;
 
     [Test]
+    procedure TestEscapeLineBreaks;
+
+    [Test]
+    procedure TestUnescapeLineBreaks;
+
+    [Test]
+    procedure TestEscapeLineBreaks_ThereAndBack;
+
+    [Test]
     procedure TestRemoveLastEnter;
 
     [Test]
@@ -493,6 +502,39 @@ type
     [Test]
     procedure TestGetSystemLanguageNameShort;
 
+
+    [Test]
+    procedure TestCleanPastedText_LineEnds;
+
+    [Test]
+    procedure TestCleanPastedText_ControlCharsGo;
+
+    [Test]
+    procedure TestCleanPastedText_HalfSurrogatePair;
+
+    [Test]
+    procedure TestCleanPastedText_KeepsTabAndInnerSpaces;
+
+    [Test]
+    procedure TestTrimEmptyLines;
+
+    [Test]
+    procedure TestTrimBlanks;
+
+    [Test]
+    procedure TestIsBlankChar_WhiteSpaceOfUnicode;
+
+    [Test]
+    procedure TestSplitSearchWords;
+
+    [Test]
+    procedure TestContainsAllWords_InAnyOrderAndCase;
+
+    [Test]
+    procedure TestContainsAllWords_NothingToFind_False;
+
+    [Test]
+    procedure TestCountWithNoun;
   end;
 
 implementation
@@ -544,6 +586,37 @@ begin
   // CRLF should be replaced as single unit, not two replacements
   Assert.AreEqual('Hello World', ReplaceEnters('Hello'#13#10'World', ' '));
   Assert.AreEqual('A B C', ReplaceEnters('A'#13'B'#10'C', ' '));
+end;
+
+
+procedure TTestLightCore.TestEscapeLineBreaks;
+begin
+  Assert.AreEqual('',            EscapeLineBreaks(''), FALSE);
+  Assert.AreEqual('a\r\nb',      EscapeLineBreaks('a'#13#10'b'), FALSE);
+  Assert.AreEqual('a\tb',        EscapeLineBreaks('a'#9'b'), FALSE);
+  Assert.AreEqual('C:\\new',     EscapeLineBreaks('C:\new'), FALSE, 'a backslash and an n are no line break');
+  Assert.AreEqual('\\\n',        EscapeLineBreaks('\'#10), FALSE, 'a backslash before a real line break');
+end;
+
+
+procedure TTestLightCore.TestUnescapeLineBreaks;
+begin
+  Assert.AreEqual('',            UnescapeLineBreaks(''), FALSE);
+  Assert.AreEqual('a'#13#10'b',  UnescapeLineBreaks('a\r\nb'), FALSE);
+  Assert.AreEqual('a'#9'b',      UnescapeLineBreaks('a\tb'), FALSE);
+  Assert.AreEqual('C:\new',      UnescapeLineBreaks('C:\\new'), FALSE, 'a backslash and an n are no line break');
+  Assert.AreEqual('ax',          UnescapeLineBreaks('a\x'), FALSE, 'an unknown letter stays, its backslash does not');
+  Assert.AreEqual('a\',          UnescapeLineBreaks('a\'), FALSE, 'a single backslash at the end stays');
+end;
+
+
+procedure TTestLightCore.TestEscapeLineBreaks_ThereAndBack;
+CONST Text = '\n\\t'#9#13#10#10#13'C:\temp\new\'#$2028'end\';
+begin
+  Assert.AreEqual(Text, UnescapeLineBreaks(EscapeLineBreaks(Text)), FALSE);
+  Assert.AreEqual(0, Pos(#10, EscapeLineBreaks(Text)), 'one line');
+  Assert.AreEqual(0, Pos(#13, EscapeLineBreaks(Text)), 'one line');
+  Assert.AreEqual(0, Pos(#9,  EscapeLineBreaks(Text)), 'one field');
 end;
 
 
@@ -1639,6 +1712,116 @@ begin
   Assert.AreEqual(0, PosWholeWord('dog', 'cat sat'), 'Absent word returns 0');
   Assert.AreEqual(0, PosWholeWord('',    'cat sat'), 'Empty needle returns 0');
   Assert.AreEqual(0, PosWholeWord('cat', ''),        'Empty haystack returns 0');
+end;
+
+
+{ Pasted text. #11 is the soft line break of Word, #12 its page break, #$2022 a bullet, #$A0 a no-break space }
+
+procedure TTestLightCore.TestCleanPastedText_LineEnds;
+begin
+  Assert.AreEqual('First'#10'second'#10#$2022#9'bullet'#10#10'next page'#10'line'#10'paragraph'#10'last',
+    CleanPastedText('First'#11'second'#13#10#$2022#9'bullet'#13#10#12'next page'#$2028'line'#$2029'paragraph'#7#$0085'last'), FALSE);
+  Assert.AreEqual('a'#10#10'b', CleanPastedText('a'#13#13'b'), FALSE, 'two single CR are two line ends');
+end;
+
+
+procedure TTestLightCore.TestCleanPastedText_ControlCharsGo;
+begin
+  Assert.AreEqual('ab'#9'cd', CleanPastedText('a'#0#8'b'#9'c'#14#31#127'd'), FALSE);
+  Assert.AreEqual('ab'#10'c'#$A0'd', CleanPastedText('a'#$0080#$0084'b'#$0085#$0086'c'#$009F#$A0'd'), FALSE, 'U+0080 to U+009F are control characters too; U+0085 is a line end');
+end;
+
+
+procedure TTestLightCore.TestCleanPastedText_HalfSurrogatePair;
+begin
+  Assert.AreEqual('a'#$FFFD'b'#$FFFD, CleanPastedText('a'#$D83D'b'#$DE00), FALSE, 'each half alone');
+  Assert.AreEqual('a'#$FFFD, CleanPastedText('a'#$D83D), FALSE, 'the first half as the last character');
+  Assert.AreEqual(#$D83D#$DE00, CleanPastedText(#$D83D#$DE00), FALSE, 'a whole pair stays');
+end;
+
+
+procedure TTestLightCore.TestCleanPastedText_KeepsTabAndInnerSpaces;
+begin
+  Assert.AreEqual('  a'#9'b  '#10#10'  c ', CleanPastedText(#13#10'  a'#9'b  '#13#13'  c '#13#10' '), FALSE);
+  Assert.AreEqual('', CleanPastedText(''));
+  Assert.AreEqual('', CleanPastedText(' '#13#10#9), 'only white space');
+end;
+
+
+procedure TTestLightCore.TestTrimEmptyLines;
+begin
+  Assert.AreEqual('  a '#10#10' b ', TrimEmptyLines(#10' '#$A0#10'  a '#10#10' b '#10#9#10), FALSE, 'the inner empty line and the spaces beside the words stay');
+  Assert.AreEqual(' one ', TrimEmptyLines(' one '), FALSE);
+  Assert.AreEqual('', TrimEmptyLines(#10' '#10));
+  Assert.AreEqual('', TrimEmptyLines(''));
+end;
+
+
+procedure TTestLightCore.TestTrimBlanks;
+begin
+  Assert.AreEqual('a b', TrimBlanks(#$A0' '#$3000'a b'#$2009#13#10), FALSE);
+  Assert.AreEqual(#$200B'a', TrimBlanks(#$200B'a'), FALSE, 'the zero-width space is no white space in Unicode');
+  Assert.AreEqual('', TrimBlanks(' '#$A0));
+  Assert.AreEqual('', TrimBlanks(''));
+end;
+
+
+{ The characters with the property White_Space: https://www.unicode.org/Public/UCD/latest/ucd/PropList.txt }
+procedure TTestLightCore.TestIsBlankChar_WhiteSpaceOfUnicode;
+CONST
+  White: array[0..24] of Word = ($9, $A, $B, $C, $D, $20, $85, $A0, $1680, $2000, $2001, $2002, $2003, $2004, $2005, $2006, $2007, $2008, $2009, $200A, $2028, $2029, $202F, $205F, $3000);
+VAR
+  i, k: Integer;
+  Expected: Boolean;
+begin
+  for i:= 0 to $FFFF do
+   begin
+    Expected:= (i >= 28) AND (i <= 31);              { The separators of ASCII, added on purpose }
+    for k:= Low(White) to High(White) do
+      if White[k] = i then Expected:= TRUE;
+    if IsBlankChar(Char(i)) <> Expected
+    then Assert.Fail('Wrong answer for character $'+ IntToHex(i, 4));
+   end;
+  Assert.IsTrue(IsBlankChar(' '));
+end;
+
+
+{ Search box }
+
+procedure TTestLightCore.TestSplitSearchWords;
+begin
+  Assert.AreEqual('icon|tray|x', string.Join('|', SplitSearchWords('  ICON   tray'#9#13#10'X ')), FALSE);
+  Assert.AreEqual(0, Integer(Length(SplitSearchWords('   '))));
+end;
+
+
+procedure TTestLightCore.TestContainsAllWords_InAnyOrderAndCase;
+begin
+  Assert.IsTrue (ContainsAllWords('Why does the Tray icon flicker?', SplitSearchWords('ICON tray')));
+  Assert.IsTrue (ContainsAllWords('Why does the Tray icon flicker?', SplitSearchWords('flick')), 'a part of a word');
+  Assert.IsFalse(ContainsAllWords('Why does the Tray icon flicker?', SplitSearchWords('tray menu')), 'the last word is missing');
+  Assert.IsFalse(ContainsAllWords('Why does the Tray icon flicker?', SplitSearchWords('menu tray')), 'the first word is missing');
+  Assert.IsTrue (ContainsAllWords('Pr'#$00FC'fe die Datei', SplitSearchWords('PR'#$00DC'FE')), 'a capital letter outside ASCII');
+end;
+
+
+procedure TTestLightCore.TestContainsAllWords_NothingToFind_False;
+begin
+  Assert.IsFalse(ContainsAllWords('any text', SplitSearchWords('   ')));
+  Assert.IsFalse(ContainsAllWords('', SplitSearchWords('x')));
+end;
+
+
+procedure TTestLightCore.TestCountWithNoun;
+begin
+  Assert.AreEqual('1 file',      CountWithNoun(1, 'file', 'files'), FALSE);
+  Assert.AreEqual('0 files',     CountWithNoun(0, 'file', 'files'), FALSE);
+  Assert.AreEqual('2 files',     CountWithNoun(2, 'file', 'files'), FALSE);
+  Assert.AreEqual('-1 files',    CountWithNoun(-1, 'file', 'files'), FALSE);
+  Assert.AreEqual('1234 files',  CountWithNoun(1234, 'file', 'files'), FALSE);
+  Assert.AreEqual('1 file',      CountWithNoun(1, 'file', 'files', TRUE), FALSE);
+  Assert.AreEqual('999 files',   CountWithNoun(999, 'file', 'files', TRUE), FALSE);
+  Assert.AreEqual('1,234,567 files', CountWithNoun(1234567, 'file', 'files', TRUE), FALSE);
 end;
 
 

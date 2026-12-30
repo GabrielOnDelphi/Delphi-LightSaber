@@ -188,6 +188,18 @@ type
     { Other Tests }
     [Test]
     procedure TestGenerateRandomBoolean;
+
+    { Charts, animation }
+    [Test]
+    procedure TestRoundAxisStep_RoundNumbers;
+    [Test]
+    procedure TestRoundAxisStep_LineCount;
+    [Test]
+    procedure TestRoundAxisStep_EmptyChart;
+    [Test]
+    procedure TestEaseOutCubic_Curve;
+    [Test]
+    procedure TestEaseOutCubic_Clamped;
   end;
 
 implementation
@@ -671,6 +683,54 @@ begin
   Assert.IsTrue(TrueCount > 0, 'True should occur at least once');
   Assert.IsTrue(FalseCount > 0, 'False should occur at least once');
 end;
+
+
+{ Charts, animation }
+
+{ 82000 / 4 = 20500, so the next round number: 25000. The small numbers show that it is not made for thousands only. }
+procedure TTestLightCoreMath.TestRoundAxisStep_RoundNumbers;
+begin
+  Assert.AreEqual(Double(25000), RoundAxisStep(82000),  0.01);
+  Assert.AreEqual(Double(50000), RoundAxisStep(130000), 0.01);
+  Assert.AreEqual(Double(10000), RoundAxisStep(39000),  0.01);
+  Assert.AreEqual(Double(100000), RoundAxisStep(390000), 0.01);
+  Assert.AreEqual(Double(1),     RoundAxisStep(4),      0.0001, 'exactly 4 lines');
+  Assert.AreEqual(Double(2.5),   RoundAxisStep(4.1),    0.0001);
+  Assert.AreEqual(Double(0.05),  RoundAxisStep(0.13),   0.0001);
+end;
+
+
+procedure TTestLightCoreMath.TestRoundAxisStep_LineCount;
+begin
+  Assert.AreEqual(Double(10),  RoundAxisStep(82, 10), 0.0001, '8 lines');
+  Assert.AreEqual(Double(100), RoundAxisStep(82, 1),  0.0001, 'no line but the one at 0');
+  Assert.AreEqual(Double(50),  RoundAxisStep(82, 2),  0.0001, '1 line');
+end;
+
+
+procedure TTestLightCoreMath.TestRoundAxisStep_EmptyChart;
+begin
+  Assert.AreEqual(Double(1),    RoundAxisStep(0),           0.0001);
+  Assert.AreEqual(Double(1000), RoundAxisStep(-5, 4, 1000), 0.0001);
+end;
+
+
+{ 1 - (1 - 0.5)^3 = 0.875 and 1 - 0.75^3 = 0.578125. A linear easing gives 0.5 and 0.25. }
+procedure TTestLightCoreMath.TestEaseOutCubic_Curve;
+begin
+  Assert.AreEqual(Double(0),        Double(EaseOutCubic(0)),    0.0001);
+  Assert.AreEqual(Double(0.578125), Double(EaseOutCubic(0.25)), 0.0001);
+  Assert.AreEqual(Double(0.875),    Double(EaseOutCubic(0.5)),  0.0001);
+  Assert.AreEqual(Double(1),        Double(EaseOutCubic(1)),    0.0001);
+end;
+
+
+procedure TTestLightCoreMath.TestEaseOutCubic_Clamped;
+begin
+  Assert.AreEqual(Double(0), Double(EaseOutCubic(-0.5)), 0.0001);
+  Assert.AreEqual(Double(1), Double(EaseOutCubic(1.5)),  0.0001);
+end;
+
 
 initialization
   TDUnitX.RegisterTestFixture(TTestLightCoreMath);

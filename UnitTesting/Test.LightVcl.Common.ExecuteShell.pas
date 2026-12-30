@@ -86,9 +86,25 @@ type
     procedure Test_ExecuteExplorerSelect_ValidFile;
   end;
 
+  { StartFile, with wscript.exe of Windows. It has no window, and runs a small script that writes its current folder and its parameter into a file. }
+  [TestFixture]
+  TTestStartFile = class
+  private
+    FFolder: string;
+    function answerOf(const StartFolder: string): string;
+  public
+    [Setup]    procedure Setup;
+    [TearDown] procedure TearDown;
+    [Test] procedure ParametersAndStartFolder_AreGiven;
+    [Test] procedure NoStartFolder_TheCurrentFolder;
+    [Test] procedure MissingStartFolder_StartsAnyway;
+    [Test] procedure MissingFile_GivesTheReasonOfWindows;
+  end;
+
 implementation
 
 uses
+  System.Classes, System.StrUtils,
   LightCore.AppData, LightCore.LogTypes,
   Test.RunFolder;
 
@@ -365,7 +381,97 @@ begin
 end;
 
 
+{ TTestStartFile }
+
+CONST
+  START_SCRIPT = 'var files = new ActiveXObject("Scripting.FileSystemObject"); var out = files.CreateTextFile(WScript.Arguments(0));' + sLineBreak
+               + 'out.Write(new ActiveXObject("WScript.Shell").CurrentDirectory + "|" + WScript.Arguments(1) + "|end"); out.Close();';
+
+
+procedure TTestStartFile.Setup;
+begin
+  FFolder:= TPath.Combine(TPath.GetTempPath, 'LightStartFile_' + TGUID.NewGuid.ToString);
+  TDirectory.CreateDirectory(FFolder);
+  TFile.WriteAllText(FFolder + '\write.js', START_SCRIPT);
+end;
+
+
+procedure TTestStartFile.TearDown;
+CONST FILES: array[0..1] of string = ('\write.js', '\answer.txt');
+VAR Name: string;
+begin
+  for Name in FILES do
+    if StartsText(IncludeTrailingPathDelimiter(TPath.GetTempPath) + 'LightStartFile_', FFolder) AND FileExists(FFolder + Name)
+    then System.SysUtils.DeleteFile(FFolder + Name);
+  RemoveDir(FFolder);                  { Removes only an empty folder }
+end;
+
+
+{ Starts the script and returns what it wrote }
+function TTestStartFile.answerOf(const StartFolder: string): string;
+VAR
+  Pid: Cardinal;
+  Limit: UInt64;
+begin
+  Pid:= 0;
+  Assert.AreEqual('', StartFile(GetEnvironmentVariable('WINDIR') + '\System32\wscript.exe',
+                                '//B "' + FFolder + '\write.js" "' + FFolder + '\answer.txt" "two words"', StartFolder, 0, Pid));
+  Assert.IsTrue(Pid > 0, 'no process id');
+  Result:= '';
+  Limit:= GetTickCount64 + 20000;
+  while NOT EndsStr('|end', Result) AND (GetTickCount64 < Limit) do
+   begin
+    Sleep(50);
+    TRY
+      if FileExists(FFolder + '\answer.txt')
+      then Result:= TFile.ReadAllText(FFolder + '\answer.txt');
+    EXCEPT
+      on EInOutError do Result:= '';   { The script still writes }
+      on EFOpenError do Result:= '';
+    END;
+   end;
+end;
+
+
+procedure TTestStartFile.ParametersAndStartFolder_AreGiven;
+begin
+  Assert.AreEqual(FFolder + '|two words|end', answerOf(FFolder));
+end;
+
+
+procedure TTestStartFile.NoStartFolder_TheCurrentFolder;
+VAR Old: string;
+begin
+  Old:= GetCurrentDir;
+  Assert.IsTrue(SetCurrentDir(FFolder));
+  TRY
+    Assert.AreEqual(FFolder + '|two words|end', answerOf(''));
+  FINALLY
+    SetCurrentDir(Old);
+  END;
+end;
+
+
+procedure TTestStartFile.MissingStartFolder_StartsAnyway;
+begin
+  Assert.EndsWith('|two words|end', answerOf('C:\No such folder'));
+end;
+
+
+procedure TTestStartFile.MissingFile_GivesTheReasonOfWindows;
+VAR
+  Fault: string;
+  Pid: Cardinal;
+begin
+  Pid:= 7;
+  Fault:= StartFile('C:\No such folder\No such file.exe', '', '', 0, Pid);
+  Assert.IsTrue((Fault = Trim(SysErrorMessage(ERROR_FILE_NOT_FOUND))) OR (Fault = Trim(SysErrorMessage(ERROR_PATH_NOT_FOUND))), Fault);
+  Assert.AreEqual<Cardinal>(0, Pid);
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestExecuteFile);
+  TDUnitX.RegisterTestFixture(TTestStartFile);
 
 end.

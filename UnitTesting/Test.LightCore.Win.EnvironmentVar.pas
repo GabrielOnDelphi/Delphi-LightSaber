@@ -2,7 +2,7 @@ unit Test.LightCore.Win.EnvironmentVar;
 
 {=============================================================================================================
    Unit tests for LightCore.Win.EnvironmentVar.pas
-   Tests environment variable read/write operations and string expansion.
+   Tests environment variable read/write operations, string expansion, the search through PATH and the environment block.
 
    Note: Some tests modify user environment variables. These are cleaned up in TearDown.
    Machine-level tests are skipped unless running with admin privileges.
@@ -90,6 +90,38 @@ type
 
     [Test]
     procedure Test_SetAndGet_LongValue;
+
+    { FindProgramOnPath tests }
+    [Test]
+    procedure Test_FindProgramOnPath_InAPathFolder;
+
+    [Test]
+    procedure Test_FindProgramOnPath_ExtensionsOfPathExt;
+
+    [Test]
+    procedure Test_FindProgramOnPath_FileWithoutExtension_IsSkipped;
+
+    [Test]
+    procedure Test_FindProgramOnPath_FirstFolderWins;
+
+    [Test]
+    procedure Test_FindProgramOnPath_CurrentFolderIsNotSearched;
+
+    [Test]
+    procedure Test_FindProgramOnPath_NotFound;
+
+    { Environment block tests }
+    [Test]
+    procedure Test_EnvironmentBlock_HoldsTheVariablesOfThisProcess;
+
+    [Test]
+    procedure Test_FreshEnvironmentBlock_HoldsNothingOfThisProcess;
+
+    [Test]
+    procedure Test_EnvironmentBlockToList;
+
+    [Test]
+    procedure Test_FreshEnvironmentBlock_LeaksNothing;
   end;
 {$ENDIF}
 
@@ -97,7 +129,7 @@ implementation
 {$IFDEF MSWINDOWS}
 
 uses
-  System.Win.Registry;
+  Winapi.PsAPI, System.Classes, System.IOUtils, Test.RunFolder, LightCore.EnvironmentVar, System.Win.Registry;
 
 
 procedure TTestWinEnvironmentVar.TearDown;
@@ -384,6 +416,255 @@ begin
   Assert.IsTrue(SetEnvironmentVars(TEST_VAR_NAME, LongValue, True));
   Value:= GetEnvironmentVars(TEST_VAR_NAME, True);
   Assert.AreEqual(LongValue, Value);
+end;
+
+
+{ FindProgramOnPath tests }
+
+CONST
+  RunPrefix = 'EnvironmentVar';
+
+{ An empty value removes the variable }
+procedure setVariable(CONST Name, Value: string);
+begin
+  if Value = ''
+  then SetEnvironmentVariable(PChar(Name), NIL)
+  else SetEnvironmentVariable(PChar(Name), PChar(Value));
+end;
+
+
+{ FindProgramOnPath only looks for the file, so a text file with an .exe name is enough }
+function putFile(CONST Folder, FileName: string): string;
+begin
+  Assert.IsTrue(ForceDirectories(Folder));
+  Result:= IncludeTrailingPathDelimiter(Folder) + FileName;
+  TFile.WriteAllText(Result, 'x');
+end;
+
+
+{ The program lies in the last folder of PATH, so the search must walk the whole list }
+procedure TTestWinEnvironmentVar.Test_FindProgramOnPath_InAPathFolder;
+VAR Folder, OldPath, Expected: string;
+begin
+  OldPath:= System.SysUtils.GetEnvironmentVariable('PATH');
+  Folder:= IncludeTrailingPathDelimiter(NewRunFolder(RunPrefix));
+  TRY
+    Expected:= putFile(Folder + 'On path', 'ls-onpath-7f3a.exe');
+    Assert.AreEqual('', FindProgramOnPath('ls-onpath-7f3a.exe'), 'its folder is not in PATH yet');
+
+    setVariable('PATH', OldPath + ';' + Folder + 'On path');
+    Assert.AreEqual(Expected, FindProgramOnPath('ls-onpath-7f3a.exe'));
+
+    setVariable('PATH', '"' + Folder + 'On path\"');
+    Assert.AreEqual(Expected, FindProgramOnPath('ls-onpath-7f3a.exe'), 'a folder in quotes');
+  FINALLY
+    setVariable('PATH', OldPath);
+    DeleteRunFolder(Folder, RunPrefix);
+  END;
+end;
+
+
+procedure TTestWinEnvironmentVar.Test_FindProgramOnPath_ExtensionsOfPathExt;
+VAR Folder, OldPath, OldPathExt, ExeFile, OtherFile, DottedFile: string;
+begin
+  OldPath:= System.SysUtils.GetEnvironmentVariable('PATH');
+  OldPathExt:= System.SysUtils.GetEnvironmentVariable('PATHEXT');
+  Folder:= IncludeTrailingPathDelimiter(NewRunFolder(RunPrefix));
+  TRY
+    ExeFile   := putFile(Folder, 'ls-onpath-8b2c.exe');
+    OtherFile := putFile(Folder, 'ls-onpath-8b2c.d7f');
+    DottedFile:= putFile(Folder, 'ls-onpath3.11.exe');
+    setVariable('PATH', Folder);
+
+    setVariable('PATHEXT', '.COM;.EXE;.D7F');
+    Assert.AreEqual(LowerCase(ExeFile), LowerCase(FindProgramOnPath('ls-onpath-8b2c')), 'the first extension that fits');
+    Assert.AreEqual(LowerCase(DottedFile), LowerCase(FindProgramOnPath('ls-onpath3.11')), 'the part behind the dot is no extension');
+    setVariable('PATHEXT', '.D7F;.EXE');
+    Assert.AreEqual(LowerCase(OtherFile), LowerCase(FindProgramOnPath('ls-onpath-8b2c')), 'in the order of PATHEXT');
+    setVariable('PATHEXT', '');
+    Assert.AreEqual(LowerCase(ExeFile), LowerCase(FindProgramOnPath('ls-onpath-8b2c')), 'without PATHEXT: the usual extensions');
+  FINALLY
+    setVariable('PATH', OldPath);
+    setVariable('PATHEXT', OldPathExt);
+    DeleteRunFolder(Folder, RunPrefix);
+  END;
+end;
+
+
+{ npm puts such a pair into one folder: "tool" for a Unix shell beside "tool.cmd" for Windows }
+procedure TTestWinEnvironmentVar.Test_FindProgramOnPath_FileWithoutExtension_IsSkipped;
+VAR Folder, OldPath, OldPathExt, Expected: string;
+begin
+  OldPath:= System.SysUtils.GetEnvironmentVariable('PATH');
+  OldPathExt:= System.SysUtils.GetEnvironmentVariable('PATHEXT');
+  Folder:= IncludeTrailingPathDelimiter(NewRunFolder(RunPrefix));
+  TRY
+    putFile(Folder, 'ls-onpath-4a6e');
+    Expected:= putFile(Folder, 'ls-onpath-4a6e.exe');
+    setVariable('PATH', Folder);
+    setVariable('PATHEXT', '.COM;.EXE');
+    Assert.AreEqual(LowerCase(Expected), LowerCase(FindProgramOnPath('ls-onpath-4a6e')));
+    setVariable('PATHEXT', ';.EXE');
+    Assert.AreEqual(LowerCase(Expected), LowerCase(FindProgramOnPath('ls-onpath-4a6e')), 'an empty entry in PATHEXT');
+  FINALLY
+    setVariable('PATH', OldPath);
+    setVariable('PATHEXT', OldPathExt);
+    DeleteRunFolder(Folder, RunPrefix);
+  END;
+end;
+
+
+procedure TTestWinEnvironmentVar.Test_FindProgramOnPath_FirstFolderWins;
+VAR Folder, OldPath, Expected: string;
+begin
+  OldPath:= System.SysUtils.GetEnvironmentVariable('PATH');
+  Folder:= IncludeTrailingPathDelimiter(NewRunFolder(RunPrefix));
+  TRY
+    putFile(Folder + 'A', 'ls-onpath-7f3a.exe');
+    Expected:= putFile(Folder + 'B', 'ls-onpath-7f3a.exe');
+    setVariable('PATH', Folder + 'empty;' + Folder + 'B;' + Folder + 'A');
+    Assert.AreEqual(Expected, FindProgramOnPath('ls-onpath-7f3a.exe'));
+  FINALLY
+    setVariable('PATH', OldPath);
+    DeleteRunFolder(Folder, RunPrefix);
+  END;
+end;
+
+
+{ An empty entry and a "." in PATH would also lead to the current folder }
+procedure TTestWinEnvironmentVar.Test_FindProgramOnPath_CurrentFolderIsNotSearched;
+VAR Folder, OldPath, OldFolder: string;
+begin
+  OldPath:= System.SysUtils.GetEnvironmentVariable('PATH');
+  OldFolder:= GetCurrentDir;
+  Folder:= IncludeTrailingPathDelimiter(NewRunFolder(RunPrefix));
+  TRY
+    putFile(Folder, 'ls-current-5e1d.exe');
+    Assert.IsTrue(SetCurrentDir(Folder));
+    Assert.IsTrue(FileExists('ls-current-5e1d.exe'), 'the current folder holds the program');
+    Assert.AreEqual('', FindProgramOnPath('ls-current-5e1d.exe'), 'with extension');
+    Assert.AreEqual('', FindProgramOnPath('ls-current-5e1d'), 'without extension');
+    setVariable('PATH', '.;;.\..\' + ExtractFileName(ExcludeTrailingPathDelimiter(Folder)) + ';' + OldPath);
+    Assert.AreEqual('', FindProgramOnPath('ls-current-5e1d.exe'), 'a relative and an empty entry of PATH');
+  FINALLY
+    setVariable('PATH', OldPath);
+    SetCurrentDir(OldFolder);
+    DeleteRunFolder(Folder, RunPrefix);
+  END;
+end;
+
+
+procedure TTestWinEnvironmentVar.Test_FindProgramOnPath_NotFound;
+begin
+  Assert.AreEqual('', FindProgramOnPath('no such program 7f3a.exe'));
+  Assert.AreEqual('', FindProgramOnPath('no such program 7f3a'), 'without extension');
+  Assert.AreEqual('', FindProgramOnPath(''));
+end;
+
+
+{ Environment block tests }
+
+{ ListEnvironmentVars reads the same block in another way, with the entries that start with "=" }
+procedure TTestWinEnvironmentVar.Test_EnvironmentBlock_HoldsTheVariablesOfThisProcess;
+VAR
+  All: TStringList;
+  Expected, Entry: string;
+begin
+  setVariable(TEST_VAR_NAME, 'a=b '#$141);
+  setVariable('=Z:', 'Z:\ls test');
+  All:= TStringList.Create;
+  TRY
+    Assert.IsTrue(ListEnvironmentVars(All));
+    Assert.IsTrue(All.IndexOf(TEST_VAR_NAME + '=a=b '#$141) >= 0, 'Fixture: the variable');
+    Assert.IsTrue(All.IndexOf('=Z:=Z:\ls test') >= 0, 'Fixture: the entry of the drive');
+    Expected:= '';
+    for Entry in All do
+      Expected:= Expected + Entry + #0;
+    Assert.IsTrue(Expected + #0 = EnvironmentBlock, 'each entry closed by #0, the block by one more');
+  FINALLY
+    FreeAndNil(All);
+    setVariable('=Z:', '');
+    setVariable(TEST_VAR_NAME, '');
+  END;
+end;
+
+
+procedure TTestWinEnvironmentVar.Test_FreshEnvironmentBlock_HoldsNothingOfThisProcess;
+CONST OWN_VAR = 'LIGHTSABER_TEST_FRESH';               { No test writes this one into the registry }
+VAR
+  Block: string;
+  List: TStringList;
+begin
+  setVariable(OWN_VAR, 'x');
+  TRY
+    Block:= FreshEnvironmentBlock;
+  FINALLY
+    setVariable(OWN_VAR, '');
+  END;
+  Assert.IsTrue(Block.EndsWith(#0#0), 'the end of the block');
+  List:= EnvironmentBlockToList(Block);
+  TRY
+    Assert.AreEqual(-1, List.IndexOfName(OWN_VAR), 'a variable that only this process has');
+    Assert.AreEqual(System.SysUtils.GetEnvironmentVariable('USERPROFILE'), List.Values['USERPROFILE'], 'the user');
+    Assert.IsTrue(List.IndexOfName('SystemRoot') >= 0, 'SystemRoot');
+    Assert.IsTrue(List.IndexOfName('Path') >= 0, 'Path');
+  FINALLY
+    FreeAndNil(List);
+  END;
+end;
+
+
+procedure TTestWinEnvironmentVar.Test_EnvironmentBlockToList;
+
+  procedure check(CONST Expected, Block: string);
+  VAR List: TStringList;
+  begin
+    List:= EnvironmentBlockToList(Block);
+    TRY
+      Assert.AreEqual(Expected, string.Join('|', List.ToStringArray));
+    FINALLY
+      FreeAndNil(List);
+    END;
+  end;
+
+begin
+  check('A=1|B=|C=x=y', '=C:=C:\Demo'#0'A=1'#0'B='#0'C=x=y'#0#0);
+  check('A=1', 'A=1'#0#0'D=4'#0);                      { Nothing after the end of the block }
+  check('A=1', 'A=1');
+  check('', #0#0);
+  check('', '');
+end;
+
+
+{ The memory that this process has for itself, in bytes. The block comes from Windows, so FastMM does not see it. }
+function privateMemory: Int64;
+VAR Counters: TProcessMemoryCounters;
+begin
+  Counters:= Default(TProcessMemoryCounters);
+  Counters.cb:= SizeOf(Counters);
+  Assert.IsTrue(GetProcessMemoryInfo(GetCurrentProcess, @Counters, SizeOf(Counters)), 'Fixture: GetProcessMemoryInfo failed');
+  Result:= Counters.PagefileUsage;
+end;
+
+
+procedure TTestWinEnvironmentVar.Test_FreshEnvironmentBlock_LeaksNothing;
+CONST ROUNDS = 300;
+VAR
+  Before, After: DWORD;
+  MemoryBefore, Growth, BlockSize: Int64;
+  i: Integer;
+begin
+  for i:= 1 to 20 do                                   { The first calls may open something that stays open }
+    BlockSize:= Length(FreshEnvironmentBlock) * SizeOf(Char);
+  Assert.IsTrue(BlockSize > 1000, 'Fixture: the block is too small to see a leak');
+  MemoryBefore:= privateMemory;
+  Assert.IsTrue(GetProcessHandleCount(GetCurrentProcess, Before));
+  for i:= 1 to ROUNDS do
+    FreshEnvironmentBlock;
+  Assert.IsTrue(GetProcessHandleCount(GetCurrentProcess, After));
+  Growth:= privateMemory - MemoryBefore;
+  Assert.IsTrue(Integer(After) - Integer(Before) < ROUNDS div 2, IntToStr(Integer(After) - Integer(Before)) + ' handles more after ' + IntToStr(ROUNDS) + ' calls');
+  Assert.IsTrue(Growth < ROUNDS * BlockSize div 2, IntToStr(Growth) + ' bytes more after ' + IntToStr(ROUNDS) + ' calls, each block has ' + IntToStr(BlockSize));
 end;
 
 

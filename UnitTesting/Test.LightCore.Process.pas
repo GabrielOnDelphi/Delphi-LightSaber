@@ -3,6 +3,7 @@ unit Test.LightCore.Process;
 {=============================================================================================================
    Unit tests for LightCore.Process.pas
    Tests process query and termination functions using TlHelp32 API.
+   The tests of ProcessExePath, RunningExePaths and ProcessStartTime use the same dummy processes as KillProcess.
 
    Note:
      - These tests interact with real system processes.
@@ -64,6 +65,42 @@ type
 
     [Test]
     procedure Test_KillProcess_BareName_KillsAllOfThatName;
+
+    { ProcessExePath tests }
+    [Test]
+    procedure Test_ProcessExePath_OwnProcess;
+
+    [Test]
+    procedure Test_ProcessExePath_AnotherProcess;
+
+    [Test]
+    procedure Test_ProcessExePath_NoProcess_IsEmpty;
+
+    [Test]
+    procedure Test_ProcessExePath_EndedProcess_IsEmpty;
+
+    { RunningExePaths tests }
+    [Test]
+    procedure Test_RunningExePaths_EachProcessOfThatName;
+
+    [Test]
+    procedure Test_RunningExePaths_NothingFound;
+
+    [Test]
+    procedure Test_RunningExePaths_PathRefused_GivesTheName;
+
+    { ProcessStartTime tests }
+    [Test]
+    procedure Test_ProcessStartTime_IsTheLocalTimeOfTheStart;
+
+    [Test]
+    procedure Test_ProcessStartTime_EndedProcess_ReturnsFalse;
+
+    [Test]
+    procedure Test_ProcessStartTime_NoProcess_ReturnsFalse;
+
+    [Test]
+    procedure Test_ProcessQueries_LeakNoHandle;
   end;
 {$ENDIF}
 
@@ -71,7 +108,7 @@ implementation
 {$IFDEF MSWINDOWS}
 
 USES
-  Test.RunFolder;
+  System.DateUtils, Test.RunFolder;
 
 CONST
   KillPrefix = 'TestLcProcessKill';
@@ -332,6 +369,229 @@ begin
     closeDummyPipe(PipeRead, PipeWrite);
     DeleteRunFolder(Folder, KillPrefix);
   END;
+end;
+
+
+{ ProcessExePath tests }
+
+procedure TTestProcess.Test_ProcessExePath_OwnProcess;
+begin
+  Assert.AreEqual(LowerCase(ParamStr(0)), LowerCase(ProcessExePath(GetCurrentProcessId)));
+end;
+
+
+procedure TTestProcess.Test_ProcessExePath_AnotherProcess;
+VAR
+  Folder, ExePath: string;
+  PipeRead, PipeWrite: THandle;
+  ProcInfo: TProcessInformation;
+begin
+  PipeRead := 0;
+  PipeWrite:= 0;
+  ProcInfo := Default(TProcessInformation);
+  Folder:= NewRunFolder(KillPrefix);
+  TRY
+    ExePath:= copyDummy(Folder, newDummyName);
+    openDummyPipe(PipeRead, PipeWrite);
+    startDummy(ExePath, PipeRead, ProcInfo);
+    Assert.AreEqual(LowerCase(ExePath), LowerCase(ProcessExePath(ProcInfo.dwProcessId)));
+  FINALLY
+    endDummy(ProcInfo);
+    closeDummyPipe(PipeRead, PipeWrite);
+    DeleteRunFolder(Folder, KillPrefix);
+  END;
+end;
+
+
+{ 0 = the idle process of Windows, which nobody can open }
+procedure TTestProcess.Test_ProcessExePath_NoProcess_IsEmpty;
+begin
+  Assert.AreEqual('', ProcessExePath(0), 'process 0');
+  Assert.AreEqual('', ProcessExePath($FFFFFFF0), 'no process has this ID');
+end;
+
+
+{ The test holds a handle of the dummy, so Windows still opens the process after its end }
+procedure TTestProcess.Test_ProcessExePath_EndedProcess_IsEmpty;
+VAR
+  Folder: string;
+  PipeRead, PipeWrite, Probe: THandle;
+  ProcInfo: TProcessInformation;
+begin
+  PipeRead := 0;
+  PipeWrite:= 0;
+  ProcInfo := Default(TProcessInformation);
+  Folder:= NewRunFolder(KillPrefix);
+  TRY
+    openDummyPipe(PipeRead, PipeWrite);
+    startDummy(copyDummy(Folder, newDummyName), PipeRead, ProcInfo);
+    TerminateProcess(ProcInfo.hProcess, 1);
+    Assert.IsFalse(dummyRuns(ProcInfo, 5000), 'Fixture: the dummy still runs');
+    Probe:= OpenProcess(SYNCHRONIZE, FALSE, ProcInfo.dwProcessId);
+    Assert.IsTrue(Probe <> 0, 'Fixture: the ended process can still be opened');
+    CloseHandle(Probe);
+
+    Assert.AreEqual('', ProcessExePath(ProcInfo.dwProcessId));
+  FINALLY
+    endDummy(ProcInfo);
+    closeDummyPipe(PipeRead, PipeWrite);
+    DeleteRunFolder(Folder, KillPrefix);
+  END;
+end;
+
+
+{ RunningExePaths tests }
+
+function countOf(CONST Path: string; CONST Paths: TArray<string>): Integer;
+VAR s: string;
+begin
+  Result:= 0;
+  for s in Paths do
+    if SameText(s, Path)
+    then Inc(Result);
+end;
+
+
+procedure TTestProcess.Test_RunningExePaths_EachProcessOfThatName;
+VAR
+  Folder, DummyName, PathA, PathB: string;
+  PipeRead, PipeWrite: THandle;
+  ProcA, ProcB: TProcessInformation;
+  Found: TArray<string>;
+begin
+  PipeRead := 0;
+  PipeWrite:= 0;
+  ProcA:= Default(TProcessInformation);
+  ProcB:= Default(TProcessInformation);
+  Folder:= NewRunFolder(KillPrefix);
+  TRY
+    DummyName:= newDummyName;
+    PathA:= copyDummy(IncludeTrailingPathDelimiter(Folder) + 'A', DummyName);
+    PathB:= copyDummy(IncludeTrailingPathDelimiter(Folder) + 'B', DummyName);
+    openDummyPipe(PipeRead, PipeWrite);
+    startDummy(PathA, PipeRead, ProcA);
+    startDummy(PathB, PipeRead, ProcB);
+
+    Found:= RunningExePaths(UpperCase(DummyName));
+    Assert.AreEqual<Integer>(2, Length(Found), 'the two dummies and nothing else');
+    Assert.AreEqual(1, countOf(PathA, Found), 'A');
+    Assert.AreEqual(1, countOf(PathB, Found), 'B');
+    Assert.AreEqual<Integer>(2, Length(RunningExePaths('D:\Any folder\' + DummyName)), 'a folder in the name does not count');
+  FINALLY
+    endDummy(ProcA);
+    endDummy(ProcB);
+    closeDummyPipe(PipeRead, PipeWrite);
+    DeleteRunFolder(Folder, KillPrefix);
+  END;
+end;
+
+
+procedure TTestProcess.Test_RunningExePaths_NothingFound;
+begin
+  Assert.AreEqual<Integer>(0, Length(RunningExePaths(newDummyName)), 'no process has this name');
+  Assert.AreEqual<Integer>(0, Length(RunningExePaths('')), 'no name');
+end;
+
+
+{ Windows lists the idle process, ID 0, under this name, and nobody can open it }
+procedure TTestProcess.Test_RunningExePaths_PathRefused_GivesTheName;
+CONST IDLE = '[System Process]';
+VAR Found: TArray<string>;
+begin
+  Found:= RunningExePaths(IDLE);
+  Assert.AreEqual<Integer>(1, Length(Found));
+  Assert.AreEqual(IDLE, Found[0]);
+end;
+
+
+{ ProcessStartTime tests }
+
+{ On a PC whose clock runs on UTC this test cannot see a missing conversion to local time }
+procedure TTestProcess.Test_ProcessStartTime_IsTheLocalTimeOfTheStart;
+VAR
+  Folder: string;
+  PipeRead, PipeWrite: THandle;
+  ProcInfo: TProcessInformation;
+  Before, After, StartedAt: TDateTime;
+begin
+  PipeRead := 0;
+  PipeWrite:= 0;
+  ProcInfo := Default(TProcessInformation);
+  Folder:= NewRunFolder(KillPrefix);
+  TRY
+    openDummyPipe(PipeRead, PipeWrite);
+    Before:= IncMilliSecond(Now, -50);                 { The clock of Now goes in steps of about 16 ms }
+    startDummy(copyDummy(Folder, newDummyName), PipeRead, ProcInfo);
+    After:= IncMilliSecond(Now, 50);
+    Assert.IsTrue(ProcessStartTime(ProcInfo.dwProcessId, StartedAt));
+    Assert.IsTrue((StartedAt >= Before) AND (StartedAt <= After), DateTimeToStr(StartedAt) + ' is not between ' + DateTimeToStr(Before) + ' and ' + DateTimeToStr(After));
+  FINALLY
+    endDummy(ProcInfo);
+    closeDummyPipe(PipeRead, PipeWrite);
+    DeleteRunFolder(Folder, KillPrefix);
+  END;
+end;
+
+
+{ The test holds a handle of the dummy, so Windows still opens the process after its end }
+procedure TTestProcess.Test_ProcessStartTime_EndedProcess_ReturnsFalse;
+VAR
+  Folder: string;
+  PipeRead, PipeWrite, Probe: THandle;
+  ProcInfo: TProcessInformation;
+  StartedAt: TDateTime;
+begin
+  PipeRead := 0;
+  PipeWrite:= 0;
+  ProcInfo := Default(TProcessInformation);
+  Folder:= NewRunFolder(KillPrefix);
+  TRY
+    openDummyPipe(PipeRead, PipeWrite);
+    startDummy(copyDummy(Folder, newDummyName), PipeRead, ProcInfo);
+    TerminateProcess(ProcInfo.hProcess, 1);
+    Assert.IsFalse(dummyRuns(ProcInfo, 5000), 'Fixture: the dummy still runs');
+    Probe:= OpenProcess(SYNCHRONIZE, FALSE, ProcInfo.dwProcessId);
+    Assert.IsTrue(Probe <> 0, 'Fixture: the ended process can still be opened');
+    CloseHandle(Probe);
+
+    StartedAt:= 1;
+    Assert.IsFalse(ProcessStartTime(ProcInfo.dwProcessId, StartedAt));
+    Assert.IsTrue(StartedAt = 0, 'no time');
+  FINALLY
+    endDummy(ProcInfo);
+    closeDummyPipe(PipeRead, PipeWrite);
+    DeleteRunFolder(Folder, KillPrefix);
+  END;
+end;
+
+
+procedure TTestProcess.Test_ProcessStartTime_NoProcess_ReturnsFalse;
+VAR StartedAt: TDateTime;
+begin
+  StartedAt:= 1;
+  Assert.IsFalse(ProcessStartTime(0, StartedAt), 'process 0');
+  Assert.IsTrue(StartedAt = 0, 'no time');
+  Assert.IsFalse(ProcessStartTime($FFFFFFF0, StartedAt), 'no process has this ID');
+end;
+
+
+procedure TTestProcess.Test_ProcessQueries_LeakNoHandle;
+CONST ROUNDS = 20;
+VAR
+  Before, After: DWORD;
+  StartedAt: TDateTime;
+  i: Integer;
+begin
+  RunningExePaths('explorer.exe');
+  Assert.IsTrue(GetProcessHandleCount(GetCurrentProcess, Before));
+  for i:= 1 to ROUNDS do
+   begin
+    ProcessExePath(GetCurrentProcessId);
+    ProcessStartTime(GetCurrentProcessId, StartedAt);
+    RunningExePaths('no such program.exe');
+   end;
+  Assert.IsTrue(GetProcessHandleCount(GetCurrentProcess, After));
+  Assert.IsTrue(Integer(After) - Integer(Before) < ROUNDS div 2, IntToStr(Integer(After) - Integer(Before)) + ' handles more after ' + IntToStr(ROUNDS) + ' rounds');
 end;
 
 

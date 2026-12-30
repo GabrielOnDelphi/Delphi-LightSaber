@@ -34,6 +34,22 @@ type
     [Test]
     procedure Test_ExecuteProc_PathWithSpace_RunsTheNamedFile;
 
+    [Test]
+    [TestCase('Path alone',             '')]
+    [TestCase('With a parameter',       ' /x')]
+    [TestCase('Parameter is a program', ' C:\Other\App.exe')]
+    procedure Test_ExecuteProc_MissingToolWithSpace_StartsNothing(const Params: string);
+
+    [Test]
+    procedure Test_ExecuteProc_PathWithSpaceAndParams_RunsTheNamedFile;
+
+    [Test]
+    [TestCase('Path without spaces',      '%SYS%\cmd.exe /c exit')]
+    [TestCase('Path without extension',   '%SYS%\cmd /c exit C:\Other\App.exe')]
+    [TestCase('Path already in quotes',   '"%SYS%\cmd.exe" /c exit')]
+    [TestCase('Name found by Windows',    'cmd /c exit C:\Other\App.exe')]
+    procedure Test_ExecuteProc_CommandLine_StillRuns(const CmdLine: string);
+
     { ExecuteAndWait tests }
     [Test]
     procedure Test_ExecuteAndWait_EmptyPath;
@@ -155,6 +171,68 @@ begin
   END;
 
   Assert.IsTrue(Success, 'ExecuteProc must run the file it was given, not a file named like the part before the space');
+end;
+
+
+{ Windows does not delete the file of a running program: wait until the program has ended, so that the run folder can be deleted }
+procedure DeleteWhenEnded(const ExeFile, RunFolder: string);
+VAR i: Integer;
+begin
+  for i:= 1 to 100 do
+    begin
+      DeleteFileInFolder(ExeFile, RunFolder);
+      if NOT FileExists(ExeFile) then Break;
+      Sleep(50);
+    end;
+end;
+
+
+{ '...\My Tools\Tool.exe' does not exist, but '...\My.exe' does: a copy of hostname.exe, which prints one line into its hidden console and ends by itself.
+  Without quotes around the path, CreateProcess starts My.exe. }
+procedure TTestExecuteProc.Test_ExecuteProc_MissingToolWithSpace_StartsNothing(const Params: string);
+VAR
+  RunFolder: string;
+  Started: Boolean;
+begin
+  RunFolder:= NewRunFolder(RunPrefix);
+  TRY
+    TFile.Copy(System.SysUtils.GetEnvironmentVariable('WINDIR') + '\System32\hostname.exe', RunFolder + 'My.exe');
+    Started:= ExecuteProc(RunFolder + 'My Tools\Tool.exe' + Params, SW_HIDE);
+    DeleteWhenEnded(RunFolder + 'My.exe', RunFolder);
+  FINALLY
+    DeleteRunFolder(RunFolder, RunPrefix);
+  END;
+
+  Assert.IsFalse(Started, 'The tool is missing, so nothing may start');
+end;
+
+
+{ My.exe is a text file, so CreateProcess fails when it picks that file }
+procedure TTestExecuteProc.Test_ExecuteProc_PathWithSpaceAndParams_RunsTheNamedFile;
+VAR
+  RunFolder, Tool: string;
+  Success: Boolean;
+begin
+  RunFolder:= NewRunFolder(RunPrefix);
+  TRY
+    Tool:= RunFolder + 'My Tools\Tool.exe';
+    ForceDirectories(ExtractFilePath(Tool));
+    TFile.Copy(System.SysUtils.GetEnvironmentVariable('WINDIR') + '\System32\hostname.exe', Tool);
+    TFile.WriteAllText(RunFolder + 'My.exe', 'This is a text file');
+    Success:= ExecuteProc(Tool + ' /x', SW_HIDE);
+    DeleteWhenEnded(Tool, RunFolder);
+  FINALLY
+    DeleteRunFolder(RunFolder, RunPrefix);
+  END;
+
+  Assert.IsTrue(Success, 'ExecuteProc must run the file it was given, not a file named like the part before the space');
+end;
+
+
+{ Command lines that worked before the quotes were added. In the second and fourth the only '.exe' belongs to a parameter. }
+procedure TTestExecuteProc.Test_ExecuteProc_CommandLine_StillRuns(const CmdLine: string);
+begin
+  Assert.IsTrue(ExecuteProc(StringReplace(CmdLine, '%SYS%', System.SysUtils.GetEnvironmentVariable('WINDIR') + '\System32', []), SW_HIDE));
 end;
 
 

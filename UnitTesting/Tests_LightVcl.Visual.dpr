@@ -87,6 +87,10 @@ uses
   LightCore.SvgShapes in '..\LightCore.SvgShapes.pas',
   LightVcl.Visual.SvgSpeedButton in '..\FrameVCL\LightVcl.Visual.SvgSpeedButton.pas',
   Test.LightVcl.Visual.SvgSpeedButton in 'Test.LightVcl.Visual.SvgSpeedButton.pas',
+  LightVcl.Visual.SvgGlowButton in '..\FrameVCL\LightVcl.Visual.SvgGlowButton.pas',
+  Test.LightVcl.Visual.SvgGlowButton in 'Test.LightVcl.Visual.SvgGlowButton.pas',
+  LightVcl.Visual.ModalFrame in '..\FrameVCL\LightVcl.Visual.ModalFrame.pas',
+  Test.LightVcl.Visual.ModalFrame in 'Test.LightVcl.Visual.ModalFrame.pas',
   LightVcl.Visual.SpinEdit in '..\FrameVCL\LightVcl.Visual.SpinEdit.pas',
   Test.LightVcl.Visual.SpinEdit in 'Test.LightVcl.Visual.SpinEdit.pas',
   LightVcl.Visual.StringGrid in '..\FrameVCL\LightVcl.Visual.StringGrid.pas',
@@ -96,7 +100,13 @@ uses
   LightVcl.Visual.Splitter in '..\FrameVCL\LightVcl.Visual.Splitter.pas',
   Test.LightVcl.Visual.Splitter in 'Test.LightVcl.Visual.Splitter.pas',
   LightVcl.Visual.MsgDispatcher in '..\FrameVCL\LightVcl.Visual.MsgDispatcher.pas',
-  Test.LightVcl.Visual.MsgDispatcher in 'Test.LightVcl.Visual.MsgDispatcher.pas';
+  Test.LightVcl.Visual.MsgDispatcher in 'Test.LightVcl.Visual.MsgDispatcher.pas',
+  LightCore.Math in '..\LightCore.Math.pas',
+  LightCore.SortTable in '..\LightCore.SortTable.pas',
+  LightVcl.Visual.SortTableGrid in '..\FrameVCL\LightVcl.Visual.SortTableGrid.pas',
+  Test.LightVcl.Visual.SortTableGrid in 'Test.LightVcl.Visual.SortTableGrid.pas',
+  LightVcl.Visual.SlideClock in '..\FrameVCL\LightVcl.Visual.SlideClock.pas',
+  Test.LightVcl.Visual.SlideClock in 'Test.LightVcl.Visual.SlideClock.pas';
 
 {$R *.res}   { The version resource that MSBuild builds from VerInfo_* in the .dproj; Test.LightVcl.Visual.AppData reads it }
 

@@ -4,7 +4,7 @@ unit Test.LightVcl.Visual.ActivityIndicator;
    2026.10.07
    Unit tests for LightVcl.Visual.ActivityIndicator.pas
    Tests TActivityIndicatorC.DrawFrame - the only routine the LightSaber class adds to the VCL TActivityIndicator.
-   When stopped it outlines a red triangle (DrawTriangle with BorderDistance 8); when animating it calls the VCL drawing.
+   When stopped it outlines a red triangle (DrawTriangle with a border of 8 pixels, less in a small control); when animating it calls the VCL drawing.
 
    The control is painted into a bitmap with PaintTo, then pixels are read.
    Also tests the taskbar progress of TLightCountDown (LightVcl.Visual.CountDown.pas), which has no test unit of its own.
@@ -22,6 +22,7 @@ uses
   Vcl.Controls,
   Vcl.Graphics,
   Vcl.Taskbar,
+  Vcl.WinXCtrls,
   LightVcl.Visual.ActivityIndicator,
   LightVcl.Visual.CountDown;
 
@@ -44,6 +45,14 @@ type
 
     [Test]
     procedure TestDrawFrameWhenNotAnimating_PaintsBackground;
+
+    { The triangle covers half of the width of a small control, and keeps its border of 8 pixels in a large one }
+    [Test]
+    [TestCase('16 pixels', '16,4')]
+    [TestCase('20 pixels', '20,5')]
+    [TestCase('32 pixels', '32,8')]
+    [TestCase('64 pixels', '64,8')]
+    procedure TestTriangleFitsTheSize(Size, Border: Integer);
 
     [Test]
     procedure TestDrawFrameWhenAnimating;
@@ -76,7 +85,7 @@ implementation
 
 CONST
   IndicatorSize = 50;
-  BorderDistance = 8;   { The value TActivityIndicatorC.DrawFrame passes to DrawTriangle }
+  BorderDistance = 8;   { The border of the triangle in a control of 32 pixels or more }
 
 
 procedure TTestActivityIndicatorC.Setup;
@@ -146,6 +155,34 @@ begin
     Assert.AreNotEqual(Integer(clLime), Integer(BMP.Canvas.Pixels[BMP.Width - 2, 1]), 'Outside the triangle the old picture must be painted over');
     Assert.AreNotEqual(Integer(clLime), Integer(BMP.Canvas.Pixels[BorderDistance + 4, BMP.Height DIV 2]), 'Inside the triangle the old picture must be painted over');
     Assert.AreEqual(Integer(clRed), Integer(BMP.Canvas.Pixels[BorderDistance, BMP.Height DIV 2]), 'The triangle is drawn on top of the background');
+  finally
+    FreeAndNil(BMP);
+  end;
+end;
+
+
+procedure TTestActivityIndicatorC.TestTriangleFitsTheSize(Size, Border: Integer);
+var
+  BMP: TBitmap;
+  x, y, Left, Right: Integer;
+begin
+  FIndicator.IndicatorSize:= aisCustom;      { Any other size ignores SetBounds }
+  FIndicator.SetBounds(0, 0, Size, Size);
+  FIndicator.Animate:= FALSE;
+  BMP:= PaintIndicator;
+  try
+    Assert.AreEqual(Size, BMP.Width, 'Precondition: the size of the control');
+    Left := MaxInt;
+    Right:= -1;
+    for y:= 0 to BMP.Height-1 do
+      for x:= 0 to BMP.Width-1 do
+        if BMP.Canvas.Pixels[x, y] = clRed then
+          begin
+            if x < Left  then Left := x;
+            if x > Right then Right:= x;
+          end;
+    Assert.AreEqual(Border, Left, 'The left edge of the triangle');
+    Assert.AreEqual(Size - Border, Right, 'The tip of the triangle');
   finally
     FreeAndNil(BMP);
   end;

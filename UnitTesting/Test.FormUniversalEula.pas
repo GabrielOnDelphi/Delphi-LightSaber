@@ -131,12 +131,69 @@ type
     { Visibility Tests }
     [Test]
     procedure TestFormVisible_IsFalseByDefault;
+
+    { Accept mode (AskToAccept) }
+    [Test]
+    procedure NormalMode_HasOneButtonAndAcceptsNothing;
+
+    [Test]
+    procedure AcceptMode_ShowsBothButtons;
+
+    [Test]
+    procedure AcceptMode_OnlyTheAcceptButtonAccepts;
+
+    [Test]
+    procedure MustAskAgain_OnlyAfterAQuestionWithoutYes;
+
+    [Test]
+    procedure AskToAccept_UnattendedGoesOnAndSavesNothing;
+
+    { Which text was accepted. No form is created in these tests }
+    [Test]
+    procedure TextMark_IsTheSha256OfTheWords;
+
+    [Test]
+    procedure IsOtherText_NewWordsAsk;
+
+    [Test]
+    procedure IsOtherText_SameTextDoesNotAsk;
+
+    [Test]
+    [TestCase('Unix line ends',       'Line one#10Line two#10#10End')]
+    [TestCase('Old Mac line ends',    'Line one#13Line two#13#13End')]
+    [TestCase('No empty line',        'Line one#13#10Line two#13#10End')]
+    [TestCase('Empty line at the end','Line one#13#10Line two#13#10#13#10End#13#10')]
+    [TestCase('Byte order mark',      '#BOMLine one#13#10Line two#13#10#13#10End')]
+    procedure IsOtherText_LineEndsDoNotAsk(CONST Coded: string);
+
+    [Test]
+    procedure IsOtherText_FileEncodingDoesNotAsk;
+
+    [Test]
+    procedure IsOtherText_AcceptedWithoutMarkAsks;
+
+    [Test]
+    procedure TextHasChanged_FileThatChanges;
+
+    [Test]
+    procedure TextHasChanged_NeverAskedOrRefusedIsNotAChange;
+
+    [Test]
+    procedure TextHasChanged_LockedFileDoesNotAskOrRaise;
+
+    [Test]
+    procedure RefusedNewText_AsksAgainButIsNoNewUser;
+
+    [Test]
+    procedure SaveNo_WithoutRememberIsAsBefore;
   end;
 
 implementation
 
 uses
+  System.IOUtils,
   LightCore.AppData,
+  LightCore.IniFile,
   LightVcl.Visual.AppData,
   FormUniversalEula;
 
@@ -558,6 +615,312 @@ begin
 
   Assert.IsFalse(Form.Visible,
     'Form Visible must be False by default for ShowModal to work');
+end;
+
+
+{ Accept mode }
+
+procedure TTestFormUniversalEula.NormalMode_HasOneButtonAndAcceptsNothing;
+VAR Form: TfrmEULA;
+begin
+  Form:= TfrmEULA.Create(NIL);
+  FTestForm:= Form;
+
+  Assert.IsFalse(Form.btnDecline.Visible, 'A program that calls ShowAsModal must not see the second button');
+  Form.btnOK.Click;
+  Assert.IsFalse(Form.Accepted);
+end;
+
+
+procedure TTestFormUniversalEula.AcceptMode_ShowsBothButtons;
+VAR
+  Form: TfrmEULA;
+  MemoHeight: Integer;
+begin
+  Form:= TfrmEULA.Create(NIL);
+  FTestForm:= Form;
+  Form.HandleNeeded;
+  MemoHeight:= Form.mmoLicense.Height;
+
+  Form.SetAcceptMode;
+  Assert.AreEqual('I accept', Form.btnOK.Caption);
+  Assert.IsTrue(Form.btnDecline.Visible);
+  Assert.IsFalse(Form.btnOK.Default, 'Enter must not accept');
+  Assert.IsTrue(Form.ActiveControl = Form.mmoLicense, 'The focus must not be on a button');
+  Assert.IsTrue(Form.mmoLicense.WordWrap, 'No line may be cut');
+  Assert.IsTrue(Form.btnDecline.Top >= Form.btnOK.Top + Form.btnOK.Height, 'The button that says no is the lower one');
+  Assert.AreEqual(MemoHeight, Form.mmoLicense.Height, 'The text keeps its height');
+end;
+
+
+procedure TTestFormUniversalEula.AcceptMode_OnlyTheAcceptButtonAccepts;
+VAR
+  Form: TfrmEULA;
+  Key: Word;
+begin
+  Form:= TfrmEULA.Create(NIL);
+  FTestForm:= Form;
+  Form.SetAcceptMode;
+
+  Key:= VK_ESCAPE;
+  Form.FormKeyDown(Form, Key, []);
+  Assert.IsFalse(Form.Accepted, 'Escape');
+
+  Key:= VK_RETURN;
+  Form.FormKeyDown(Form, Key, []);
+  Assert.IsFalse(Form.Accepted, 'Enter');
+
+  Form.btnDecline.Click;
+  Assert.IsFalse(Form.Accepted, 'The button that says no');
+
+  Form.btnOK.Click;
+  Assert.IsTrue(Form.Accepted, 'I accept');
+end;
+
+
+procedure deleteAnswer;
+VAR Ini: TIniFileEx;
+begin
+  Ini:= TIniFileEx.Create('License agreement', TAppDataCore.IniFile);
+  TRY
+    Ini.EraseSection('License agreement');
+  FINALLY
+    FreeAndNil(Ini);
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.MustAskAgain_OnlyAfterAQuestionWithoutYes;
+begin
+  deleteAnswer;
+  TRY
+    Assert.IsFalse(TfrmEULA.MustAskAgain, 'Never asked: a user of an older version is not stopped');
+    TfrmEULA.SaveAnswer(FALSE);
+    Assert.IsTrue(TfrmEULA.MustAskAgain, 'Asked, no yes');
+    TfrmEULA.SaveAnswer(TRUE);
+    Assert.IsFalse(TfrmEULA.MustAskAgain, 'Accepted');
+  FINALLY
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.AskToAccept_UnattendedGoesOnAndSavesNothing;
+VAR Before: Boolean;
+begin
+  deleteAnswer;
+  Before:= TAppDataCore.Unattended;
+  TAppDataCore.Unattended:= TRUE;
+  TRY
+    Assert.IsTrue(TfrmEULA.AskToAccept);
+    Assert.IsFalse(TfrmEULA.MustAskAgain, 'Nobody was asked, so nothing may be saved');
+  FINALLY
+    TAppDataCore.Unattended:= Before;
+  END;
+end;
+
+
+{ Which text was accepted }
+
+CONST
+  OLD_TEXT = 'Line one'#13#10'Line two'#13#10#13#10'End';
+  NEW_TEXT = 'Line one'#13#10'Line 2'#13#10#13#10'End';
+
+
+procedure acceptText(CONST Text: string);
+begin
+  deleteAnswer;
+  TfrmEULA.SaveMark(Text);
+  TfrmEULA.SaveAnswer(TRUE);
+end;
+
+
+{ The expected value: printf 'Line one Line two End' | sha256sum }
+procedure TTestFormUniversalEula.TextMark_IsTheSha256OfTheWords;
+begin
+  Assert.AreEqual('bf18786fa55c67e7a1762948edc6871035519e0fb1b9f8bb12ba98a59490df12', LowerCase(TfrmEULA.TextMark(OLD_TEXT)));
+end;
+
+
+procedure TTestFormUniversalEula.IsOtherText_NewWordsAsk;
+begin
+  acceptText(OLD_TEXT);
+  TRY
+    Assert.IsTrue(TfrmEULA.IsOtherText(NEW_TEXT));
+  FINALLY
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.IsOtherText_SameTextDoesNotAsk;
+begin
+  acceptText(OLD_TEXT);
+  TRY
+    Assert.IsFalse(TfrmEULA.IsOtherText(OLD_TEXT));
+  FINALLY
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.IsOtherText_LineEndsDoNotAsk(CONST Coded: string);
+VAR Text: string;
+begin
+  Text:= StringReplace(Coded, '#BOM', #$FEFF, []);
+  Text:= StringReplace(Text,  '#13',  #13,    [rfReplaceAll]);
+  Text:= StringReplace(Text,  '#10',  #10,    [rfReplaceAll]);
+  acceptText(OLD_TEXT);
+  TRY
+    Assert.AreNotEqual(OLD_TEXT, Text, 'The test must compare two different strings');
+    Assert.IsFalse(TfrmEULA.IsOtherText(Text));
+  FINALLY
+    deleteAnswer;
+  END;
+end;
+
+
+{ The file that holds the agreement of the test program. Never overwrites one that is there }
+function newEulaFile: string;
+begin
+  Result:= TAppDataCore.AppSysDir + 'Eula.txt';
+  Assert.IsFalse(FileExists(Result), 'Not a file of this test: ' + Result);
+  ForceDirectories(ExtractFilePath(Result));
+end;
+
+
+procedure TTestFormUniversalEula.IsOtherText_FileEncodingDoesNotAsk;
+CONST WORDS = 'Haftungsbeschr'#$00E4'nkt'#13#10'End';
+VAR FileName: string;
+
+  procedure check(Encoding: TEncoding; CONST Hint: string);
+  begin
+    TFile.WriteAllText(FileName, WORDS, Encoding);
+    Assert.IsFalse(TfrmEULA.TextHasChanged, Hint);
+  end;
+
+VAR NoBom: TEncoding;
+begin
+  FileName:= newEulaFile;
+  NoBom:= TUTF8Encoding.Create(FALSE);
+  acceptText(WORDS);
+  TRY
+    check(TEncoding.UTF8,    'UTF-8 with a byte order mark');
+    check(NoBom,             'UTF-8 without one');
+    check(TEncoding.Unicode, 'UTF-16');
+    check(TEncoding.ANSI,    'ANSI');
+    TFile.WriteAllText(FileName, WORDS + ' new', TEncoding.ANSI);
+    Assert.IsTrue(TfrmEULA.TextHasChanged, 'New words');
+  FINALLY
+    FreeAndNil(NoBom);
+    System.SysUtils.DeleteFile(FileName);
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.IsOtherText_AcceptedWithoutMarkAsks;
+begin
+  deleteAnswer;
+  TfrmEULA.SaveAnswer(TRUE);
+  TRY
+    Assert.IsTrue(TfrmEULA.IsOtherText(OLD_TEXT), 'Nobody knows which text this user accepted');
+    Assert.IsFalse(TfrmEULA.MustAskAgain, 'He is no new user');
+  FINALLY
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.TextHasChanged_FileThatChanges;
+VAR FileName: string;
+begin
+  FileName:= newEulaFile;
+  acceptText(OLD_TEXT);
+  TRY
+    TFile.WriteAllText(FileName, OLD_TEXT);
+    Assert.IsFalse(TfrmEULA.TextHasChanged, 'The accepted text');
+    TFile.WriteAllText(FileName, NEW_TEXT);
+    Assert.IsTrue(TfrmEULA.TextHasChanged, 'A new text');
+    acceptText(NEW_TEXT);
+    Assert.IsFalse(TfrmEULA.TextHasChanged, 'The new text was accepted');
+    TFile.WriteAllText(FileName, '');
+    Assert.IsFalse(TfrmEULA.TextHasChanged, 'An empty file: there is nothing to accept');
+  FINALLY
+    System.SysUtils.DeleteFile(FileName);
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.TextHasChanged_NeverAskedOrRefusedIsNotAChange;
+VAR FileName: string;
+begin
+  FileName:= newEulaFile;
+  TRY
+    TFile.WriteAllText(FileName, NEW_TEXT);
+    deleteAnswer;
+    Assert.IsFalse(TfrmEULA.TextHasChanged, 'Never asked');
+    TfrmEULA.SaveAnswer(FALSE);
+    Assert.IsFalse(TfrmEULA.TextHasChanged, 'Asked, no yes: MustAskAgain handles it');
+    TfrmEULA.SaveAnswer(TRUE);
+    Assert.IsTrue(TfrmEULA.TextHasChanged, 'Accepted, without a mark');
+  FINALLY
+    System.SysUtils.DeleteFile(FileName);
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.TextHasChanged_LockedFileDoesNotAskOrRaise;
+VAR
+  FileName: string;
+  Lock: TFileStream;
+begin
+  FileName:= newEulaFile;
+  acceptText(OLD_TEXT);
+  TRY
+    TFile.WriteAllText(FileName, NEW_TEXT);
+    Lock:= TFileStream.Create(FileName, fmOpenRead OR fmShareExclusive);
+    TRY
+      Assert.IsFalse(TfrmEULA.TextHasChanged, 'The file cannot be read');
+    FINALLY
+      FreeAndNil(Lock);
+    END;
+    Assert.IsTrue(TfrmEULA.TextHasChanged, 'The file can be read again');
+  FINALLY
+    System.SysUtils.DeleteFile(FileName);
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.RefusedNewText_AsksAgainButIsNoNewUser;
+begin
+  acceptText(OLD_TEXT);
+  TRY
+    TfrmEULA.SaveNoBeforeQuestion(TRUE);
+    Assert.IsFalse(TfrmEULA.MustAskAgain, 'A new user would lose settings: the program shows him all windows of the first start');
+    Assert.IsTrue(TfrmEULA.IsOtherText(NEW_TEXT), 'The next start asks again');
+
+    deleteAnswer;
+    TfrmEULA.SaveNoBeforeQuestion(TRUE);
+    Assert.IsTrue(TfrmEULA.MustAskAgain, 'A new user who did not accept');
+  FINALLY
+    deleteAnswer;
+  END;
+end;
+
+
+procedure TTestFormUniversalEula.SaveNo_WithoutRememberIsAsBefore;
+begin
+  acceptText(OLD_TEXT);
+  TRY
+    TfrmEULA.SaveNoBeforeQuestion(FALSE);
+    Assert.IsTrue(TfrmEULA.MustAskAgain);
+  FINALLY
+    deleteAnswer;
+  END;
 end;
 
 

@@ -227,6 +227,15 @@ type
 
     [Test]
     procedure TestReadMotorolaWord_InsufficientBytes;
+
+    [Test]
+    procedure TestBytesContain;
+
+    [Test]
+    procedure TestBytesContain_OnlyInsideTheRange;
+
+    [Test]
+    procedure TestBytesContain_EmptyAndBadRange;
   end;
 
 implementation
@@ -771,6 +780,46 @@ begin
     FreeAndNil(Stream);
   end;
 end;
+
+{ Text in bytes }
+
+procedure TTestLightCoreBinary.TestBytesContain;
+VAR Buf: TBytes;
+begin
+  Buf:= TEncoding.ASCII.GetBytes('aaab-end');
+  Assert.IsTrue (BytesContain(Buf, 0, 8, 'aaab'), 'at the start');
+  Assert.IsTrue (BytesContain(Buf, 0, 8, 'aab'),  'behind a false start');
+  Assert.IsTrue (BytesContain(Buf, 0, 8, 'end'),  'at the end');
+  Assert.IsTrue (BytesContain(Buf, 0, 8, 'd'),    'one character');
+  Assert.IsFalse(BytesContain(Buf, 0, 8, 'END'),  'capital letters are other bytes');
+  Assert.IsFalse(BytesContain(Buf, 0, 8, 'aac'));
+  Assert.IsFalse(BytesContain(Buf, 0, 8, 'aaab-end!'), 'longer than the buffer');
+end;
+
+
+procedure TTestLightCoreBinary.TestBytesContain_OnlyInsideTheRange;
+VAR Buf: TBytes;
+begin
+  Buf:= TEncoding.ASCII.GetBytes('one two three');
+  Assert.IsTrue (BytesContain(Buf, 4, 3, 'two'), 'exactly the range');
+  Assert.IsFalse(BytesContain(Buf, 4, 2, 'two'), 'it ends behind the range');
+  Assert.IsFalse(BytesContain(Buf, 5, 8, 'two'), 'it starts before the range');
+  Assert.IsFalse(BytesContain(Buf, 0, 6, 'two'));
+end;
+
+
+procedure TTestLightCoreBinary.TestBytesContain_EmptyAndBadRange;
+VAR Buf: TBytes;
+begin
+  Buf:= TEncoding.ASCII.GetBytes('abc');
+  Assert.IsTrue (BytesContain(Buf, 0, 3, ''), 'an empty text');
+  Assert.IsFalse(BytesContain(NIL, 0, 0, 'a'), 'an empty buffer');
+  Assert.IsFalse(BytesContain(Buf, 3, 0, 'a'), 'nothing left');
+  Assert.WillRaise(procedure begin BytesContain(Buf, 0, 4, 'a');  end, ERangeError, 'behind the end');
+  Assert.WillRaise(procedure begin BytesContain(Buf, 2, 2, 'a');  end, ERangeError, 'behind the end');
+  Assert.WillRaise(procedure begin BytesContain(Buf, -1, 2, 'a'); end, ERangeError, 'before the start');
+end;
+
 
 initialization
   TDUnitX.RegisterTestFixture(TTestLightCoreBinary);

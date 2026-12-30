@@ -182,6 +182,9 @@
         <DCCReference Include="Test.LightVcl.Common.Debugger.pas"/>
         <DCCReference Include="Test.LightVcl.Common.Dialogs.pas"/>
         <DCCReference Include="Test.LightVcl.Common.EllipsisText.pas"/>
+        <DCCReference Include="Test.HiddenDesktop.pas"/>
+        <DCCReference Include="Test.LightVcl.Common.DropFiles.pas"/>
+        <DCCReference Include="..\FrameVCL\LightVcl.Common.DropFiles.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Common.CenterControl.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Common.Debugger.pas"/>
         <DCCReference Include="..\FrameVCL\LightVcl.Common.Dialogs.pas"/>

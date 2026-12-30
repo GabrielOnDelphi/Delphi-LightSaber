@@ -16,10 +16,12 @@ uses
   DUnitX.TestFramework,
   System.SysUtils,
   System.Classes,
+  System.UITypes,
   Vcl.Forms,
   Vcl.Controls,
   Vcl.StdCtrls,
-  Vcl.ExtCtrls;
+  Vcl.ExtCtrls,
+  Vcl.Graphics;
 
 type
   [TestFixture]
@@ -87,6 +89,13 @@ type
 
     [Test]
     procedure TestKeyPress_OtherKeyDoesNotClose;
+
+    { Company name: a link only when the program has a home page }
+    [Test]
+    procedure CompanyName_IsPlainTextWithoutHomePage;
+
+    [Test]
+    procedure CompanyName_IsLinkWithHomePage;
 
     { CreateFormModal Tests }
     [Test]
@@ -304,6 +313,39 @@ begin
 
   Assert.AreEqual(AppData.CompanyName, TestForm.lblCompany.Caption,
     'lblCompany.Caption should match AppData.CompanyName');
+end;
+
+
+procedure TTestFormAbout.CompanyName_IsPlainTextWithoutHomePage;
+VAR Before: string;
+begin
+  Before:= AppData.ProductHome;
+  AppData.ProductHome:= '';
+  TRY
+    AppData.CreateFormHidden(TfrmAboutApp, TestForm);
+    Assert.IsFalse(Assigned(TestForm.lblCompany.OnClick), 'A click would open an empty address');
+    Assert.AreEqual(Integer(crDefault), Integer(TestForm.lblCompany.Cursor));
+    Assert.IsFalse(fsUnderline in TestForm.lblCompany.Font.Style);
+    Assert.AreEqual(AppData.CompanyName, TestForm.lblCompany.Caption);
+  FINALLY
+    AppData.ProductHome:= Before;
+  END;
+end;
+
+
+procedure TTestFormAbout.CompanyName_IsLinkWithHomePage;
+VAR Before: string;
+begin
+  Before:= AppData.ProductHome;
+  AppData.ProductHome:= 'https://example.com';
+  TRY
+    AppData.CreateFormHidden(TfrmAboutApp, TestForm);
+    Assert.IsTrue(Assigned(TestForm.lblCompany.OnClick));
+    Assert.AreEqual(Integer(crHandPoint), Integer(TestForm.lblCompany.Cursor));
+    Assert.IsTrue(fsUnderline in TestForm.lblCompany.Font.Style);
+  FINALLY
+    AppData.ProductHome:= Before;
+  END;
 end;
 
 

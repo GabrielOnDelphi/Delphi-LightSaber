@@ -49,6 +49,15 @@ type
     [TestCase('One byte',                  '41,41')]
     [TestCase('Nothing',                   ',')]
     procedure Test_ConsoleOutputToStr(CONST BytesHex, ExpectedHex: string);
+
+    [Test]
+    procedure TestReadStdInput_Pipe;
+
+    [Test]
+    procedure TestReadStdInput_LongFile;
+
+    [Test]
+    procedure TestWriteStdOutput_Utf8NoMark;
   end;
 {$ENDIF}
 
@@ -56,8 +65,11 @@ implementation
 
 {$IFDEF MSWINDOWS}
 uses
+  Winapi.Windows,
   System.SysUtils,
-  LightCore.SystemConsole;
+  System.Classes,
+  LightCore.SystemConsole,
+  Test.RunFolder;
 
 
 { TColors.Maroon is $000080, a dark red: console colour 4 "Red", without the intensity bit. Colour 14 would be light yellow. }
@@ -108,6 +120,106 @@ begin
       Expected:= Expected+ Char(StrToInt('$'+ Copy(ExpectedHex, i*2+1, 2)));
 
   Assert.AreEqual(Expected, ConsoleOutputToStr(Bytes));
+end;
+
+
+{ Standard input and output. The tests put a handle of their own in place of the real one for a moment }
+
+procedure TTestSystemConsole.TestReadStdInput_Pipe;
+VAR
+  ReadEnd, WriteEnd, Old: THandle;
+  Bytes, Got: TBytes;
+  Written: DWORD;
+begin
+  Bytes:= TEncoding.UTF8.GetBytes('one'#13#10#$00E9);
+  Assert.IsTrue(CreatePipe(ReadEnd, WriteEnd, NIL, 0), 'Precondition: a pipe');
+  TRY
+    TRY
+      Assert.IsTrue(WriteFile(WriteEnd, Bytes[0], Length(Bytes), Written, NIL), 'Precondition: the pipe takes the bytes');
+    FINALLY
+      CloseHandle(WriteEnd);                         { The end of the input }
+    END;
+    Old:= GetStdHandle(STD_INPUT_HANDLE);
+    SetStdHandle(STD_INPUT_HANDLE, ReadEnd);
+    TRY
+      Got:= ReadStdInput;
+    FINALLY
+      SetStdHandle(STD_INPUT_HANDLE, Old);
+    END;
+  FINALLY
+    CloseHandle(ReadEnd);
+  END;
+  Assert.AreEqual('one'#13#10#$00E9, TEncoding.UTF8.GetString(Got), FALSE);
+end;
+
+
+{ More than one buffer of 64 KB }
+procedure TTestSystemConsole.TestReadStdInput_LongFile;
+VAR
+  Folder: string;
+  Source: TFileStream;
+  Old: THandle;
+  Bytes, Got: TBytes;
+  i: Integer;
+begin
+  SetLength(Bytes, 150000);
+  for i:= 0 to High(Bytes) do
+    Bytes[i]:= i MOD 251;
+  Folder:= NewDeleteTestFolder('StdInput');
+  TRY
+    Source:= TFileStream.Create(Folder + 'input.bin', fmCreate);
+    TRY
+      Source.WriteBuffer(Bytes, Length(Bytes));
+      Source.Position:= 0;
+      Old:= GetStdHandle(STD_INPUT_HANDLE);
+      SetStdHandle(STD_INPUT_HANDLE, Source.Handle);
+      TRY
+        Got:= ReadStdInput;
+      FINALLY
+        SetStdHandle(STD_INPUT_HANDLE, Old);
+      END;
+    FINALLY
+      FreeAndNil(Source);
+    END;
+  FINALLY
+    DeleteDeleteTestFolder(Folder, 'StdInput');
+  END;
+  Assert.AreEqual(150000, Integer(Length(Got)));
+  Assert.IsTrue(CompareMem(@Bytes[0], @Got[0], Length(Bytes)), 'the same bytes in the same order');
+end;
+
+
+procedure TTestSystemConsole.TestWriteStdOutput_Utf8NoMark;
+VAR
+  Folder: string;
+  Target: TFileStream;
+  Old: THandle;
+  Got: TBytes;
+begin
+  Folder:= NewDeleteTestFolder('StdOutput');
+  TRY
+    Target:= TFileStream.Create(Folder + 'output.txt', fmCreate);
+    TRY
+      Old:= GetStdHandle(STD_OUTPUT_HANDLE);
+      SetStdHandle(STD_OUTPUT_HANDLE, Target.Handle);
+      TRY
+        WriteStdOutput(#$00E9#10);
+        WriteStdOutput('');
+        WriteStdOutput(#$20AC);
+      FINALLY
+        SetStdHandle(STD_OUTPUT_HANDLE, Old);
+      END;
+      Target.Position:= 0;
+      SetLength(Got, Target.Size);
+      Target.ReadBuffer(Got, Length(Got));
+    FINALLY
+      FreeAndNil(Target);
+    END;
+  FINALLY
+    DeleteDeleteTestFolder(Folder, 'StdOutput');
+  END;
+  Assert.AreEqual(6, Integer(Length(Got)));
+  Assert.AreEqual('C3A90AE282AC', IntToHex(Got[0], 2) + IntToHex(Got[1], 2) + IntToHex(Got[2], 2) + IntToHex(Got[3], 2) + IntToHex(Got[4], 2) + IntToHex(Got[5], 2));
 end;
 
 

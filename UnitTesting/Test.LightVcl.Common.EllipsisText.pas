@@ -107,9 +107,29 @@ type
     procedure TestDrawStringEllipsis_EmptyString;
   end;
 
+  { FitCaption, on a label of a form that is never shown }
+  [TestFixture]
+  TTestFitCaption = class
+  private
+    FForm: TObject;
+    FLabel: TObject;
+    function fitted(Width: Integer; const Head: string; const Tail: string = ''): string;
+    function widthOf(const Text: string): Integer;
+  public
+    [Setup]    procedure Setup;
+    [TearDown] procedure TearDown;
+    [Test] procedure TextFits_Unchanged;
+    [Test] procedure TooWide_HeadIsCut_TailStays;
+    [Test] procedure ExactWidth_IsNotCut;
+    [Test] procedure CutAfterBlank_NoBlankBeforeDots;
+    [Test] procedure NoRoomAtAll_DotsAndTail;
+    [Test] procedure Emoji_IsNotCutInTwo;
+  end;
+
 implementation
 
 uses
+  System.Math, Vcl.Forms, Vcl.StdCtrls,
   LightVcl.Common.EllipsisText;
 
 
@@ -526,7 +546,94 @@ begin
 end;
 
 
+{ TTestFitCaption }
+
+procedure TTestFitCaption.Setup;
+var
+  Form: TForm;
+  Lbl: TLabel;
+begin
+  Form:= TForm.CreateNew(NIL);
+  FForm:= Form;
+  Lbl:= TLabel.Create(Form);
+  Lbl.Parent:= Form;
+  Lbl.AutoSize:= FALSE;
+  Lbl.Font.Name:= 'Segoe UI';
+  Lbl.Font.Height:= -29;               { Not the font of the form: a measurement with that one would cut too late }
+  FLabel:= Lbl;
+end;
+
+
+procedure TTestFitCaption.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+
+function TTestFitCaption.fitted(Width: Integer; const Head, Tail: string): string;
+begin
+  TLabel(FLabel).Width:= Width;
+  FitCaption(TLabel(FLabel), Head, Tail);
+  Result:= TLabel(FLabel).Caption;
+  Assert.AreEqual(Width, TLabel(FLabel).Width, 'The label keeps its width');
+end;
+
+
+{ Measured on a canvas of its own }
+function TTestFitCaption.widthOf(const Text: string): Integer;
+var Bitmap: TBitmap;
+begin
+  Bitmap:= TBitmap.Create;
+  try
+    Bitmap.Canvas.Font:= TLabel(FLabel).Font;
+    Result:= Bitmap.Canvas.TextWidth(Text);
+  finally
+    FreeAndNil(Bitmap);
+  end;
+end;
+
+
+procedure TTestFitCaption.TextFits_Unchanged;
+begin
+  Assert.AreEqual('Next: report, 23 min', fitted(1000, 'Next: report', ', 23 min'));
+end;
+
+
+procedure TTestFitCaption.ExactWidth_IsNotCut;
+begin
+  Assert.AreEqual('Next: report, 23 min', fitted(widthOf('Next: report, 23 min'),     'Next: report', ', 23 min'));
+  Assert.AreEqual('Next: repo..., 23 min', fitted(widthOf('Next: repo..., 23 min'),   'Next: report', ', 23 min'), 'one longer than this one does not fit');
+end;
+
+
+procedure TTestFitCaption.TooWide_HeadIsCut_TailStays;
+begin
+  { One pixel less than 'mmmmm...' needs: one letter m goes }
+  Assert.AreEqual('mmmm..., 23 min', fitted(widthOf('mmmmm..., 23 min') - 1, 'mmmmmmmmmmmm', ', 23 min'));
+end;
+
+
+procedure TTestFitCaption.CutAfterBlank_NoBlankBeforeDots;
+begin
+  Assert.AreEqual('mm...', fitted(widthOf('mm m...') - 1, 'mm mmmmmmmmmm'));
+end;
+
+
+procedure TTestFitCaption.NoRoomAtAll_DotsAndTail;
+begin
+  Assert.AreEqual('..., 23 min', fitted(1, 'Next', ', 23 min'));
+end;
+
+
+procedure TTestFitCaption.Emoji_IsNotCutInTwo;
+begin
+  { Room for the first half with the dots, not for the whole head }
+  Assert.AreEqual('mm...', fitted(Max(widthOf('mm'#$D83D'...'), widthOf('mm...')), 'mm'#$D83D#$DE00'mmmmmmmm'));
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestEllipsisText);
+  TDUnitX.RegisterTestFixture(TTestFitCaption);
 
 end.

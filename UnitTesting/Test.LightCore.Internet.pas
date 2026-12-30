@@ -308,6 +308,15 @@ type
     [TestCase('WithFile', 'http://example.com/folder/file.jpg,http://example.com/folder/')]
     [TestCase('NoFile', 'http://example.com/folder/,http://example.com/folder/')]
     procedure TestUrlExtractFilePath(const URL, Expected: string);
+
+    [Test]
+    procedure Test_UrlEncodeValue;
+
+    [Test]
+    procedure Test_UrlExtractHostNoLogin;
+
+    [Test]
+    procedure Test_UrlExtractHostNoLogin_AtSignInThePath;
   end;
 
 
@@ -1084,6 +1093,38 @@ begin
   OpenURL('  www.lightsaber-no-such-site.qqq/'#1'a.jpg');
   Assert.AreEqual(Before + 1, AppDataCore.RamLog.Count(TRUE, lvWarnings), 'A control character is refused also after www.');
   Assert.IsTrue(Pos('http://www.lightsaber-no-such-site.qqq/', AppDataCore.RamLog.GetAsText) > 0, 'OpenURL must put http:// in front of www.');
+end;
+
+
+{ One value of a link }
+
+procedure TTestInternet.Test_UrlEncodeValue;
+begin
+  Assert.AreEqual('AZaz09-._~', UrlEncodeValue('AZaz09-._~'), FALSE, 'the unreserved characters of RFC 3986');
+  Assert.AreEqual('a%26b%2Bc%3Dd%3Fe%2Ff%3Ag%23h%25i%20j', UrlEncodeValue('a&b+c=d?e/f:g#h%i j'), FALSE);
+  Assert.AreEqual('C%3A%5CR%26D', UrlEncodeValue('C:\R&D'), FALSE);
+  Assert.AreEqual('%C3%A9%F0%9F%98%80%0D%0A', UrlEncodeValue(#$00E9#$D83D#$DE00#13#10), FALSE, 'the bytes of the UTF-8 text');
+  Assert.AreEqual('', UrlEncodeValue(''));
+end;
+
+
+procedure TTestInternet.Test_UrlExtractHostNoLogin;
+begin
+  Assert.AreEqual('https://www.example.com', UrlExtractHostNoLogin('https://user:secret@www.example.com/mcp?key=abc'), FALSE);
+  Assert.AreEqual('http://localhost:8080',   UrlExtractHostNoLogin('http://localhost:8080?x=1'), FALSE);
+  Assert.AreEqual('ftp://example.com:8443',  UrlExtractHostNoLogin('ftp://example.com:8443#token=abc'), FALSE);
+  Assert.AreEqual('https://example.com',     UrlExtractHostNoLogin('https://user:sec@ret@example.com/a'), FALSE, 'a raw @ in the password: no part of it is shown');
+  Assert.AreEqual('',                        UrlExtractHostNoLogin('not a url'));
+  Assert.AreEqual('',                        UrlExtractHostNoLogin(''));
+end;
+
+
+{ An @ behind the host belongs to the path, so it must never move the host }
+procedure TTestInternet.Test_UrlExtractHostNoLogin_AtSignInThePath;
+begin
+  Assert.AreEqual('https://www.example.com', UrlExtractHostNoLogin('https://www.example.com/@scope/server'), FALSE);
+  Assert.AreEqual('https://www.example.com', UrlExtractHostNoLogin('https://www.example.com?mail=a@b.example'), FALSE);
+  Assert.AreEqual('https://www.example.com', UrlExtractHostNoLogin('https://www.example.com\@other.example'), FALSE, 'a browser goes to www.example.com');
 end;
 
 

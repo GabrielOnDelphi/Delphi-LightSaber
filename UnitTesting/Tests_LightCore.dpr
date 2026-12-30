@@ -33,6 +33,9 @@ uses
   Test.LeakCount in 'Test.LeakCount.pas',
   {$ENDIF}
   Test.RunnerChecks in 'Test.RunnerChecks.pas',
+  {$IFDEF MSWINDOWS}
+  Test.ChildProgram in 'Test.ChildProgram.pas',
+  {$ENDIF}
   { Test units - existing }
   Test.LightCore.EncodeCRC in 'Test.LightCore.EncodeCRC.pas',
   Test.LightCore.EncodeXOR in 'Test.LightCore.EncodeXOR.pas',
@@ -54,6 +57,11 @@ uses
   Test.LightCore.StreamBuff in 'Test.LightCore.StreamBuff.pas',
   { Test units - new }
   Test.LightCore.Core in 'Test.LightCore.Core.pas',
+  Test.LightCore.VersionText in 'Test.LightCore.VersionText.pas',
+  Test.LightCore.RecordFile in 'Test.LightCore.RecordFile.pas',
+  Test.LightCore.JobThread in 'Test.LightCore.JobThread.pas',
+  Test.LightCore.ColorList in 'Test.LightCore.ColorList.pas',
+  Test.LightCore.SortTable in 'Test.LightCore.SortTable.pas',
   Test.LightCore.AppData in 'Test.LightCore.AppData.pas',
   Test.LightCore.AppSettings in 'Test.LightCore.AppSettings.pas',
   Test.LightCore.INIFile in 'Test.LightCore.INIFile.pas',
@@ -119,8 +127,13 @@ uses
   Test.LightCore.Win.Shell in 'Test.LightCore.Win.Shell.pas',
   Test.LightCore.SystemTime in 'Test.LightCore.SystemTime.pas',
   Test.LightCore.Win.SystemTime in 'Test.LightCore.Win.SystemTime.pas',
+  Test.LightCore.Win.IniEncoding in 'Test.LightCore.Win.IniEncoding.pas',
+  Test.LightCore.Win.NumberIcon in 'Test.LightCore.Win.NumberIcon.pas',
+  Test.LightCore.Win.ShellIcon in 'Test.LightCore.Win.ShellIcon.pas',
   Test.LightCore.Win.FrameTimer in 'Test.LightCore.Win.FrameTimer.pas',
   Test.LightCore.Win.DPAPI in 'Test.LightCore.Win.DPAPI.pas',
+  Test.LightCore.Win.RunProgram in 'Test.LightCore.Win.RunProgram.pas',
+  Test.LightCore.Win.FolderId in 'Test.LightCore.Win.FolderId.pas',
   Test.LightCore.SystemConsole in 'Test.LightCore.SystemConsole.pas',
   {$ENDIF}
   { Source units }
@@ -195,8 +208,13 @@ uses
   LightCore.Win.Shell in '..\LightCore.Win.Shell.pas',
   LightCore.SystemTime in '..\LightCore.SystemTime.pas',
   LightCore.Win.SystemTime in '..\LightCore.Win.SystemTime.pas',
+  LightCore.Win.IniEncoding in '..\LightCore.Win.IniEncoding.pas',
+  LightCore.Win.NumberIcon in '..\LightCore.Win.NumberIcon.pas',
+  LightCore.Win.ShellIcon in '..\LightCore.Win.ShellIcon.pas',
   LightCore.Win.FrameTimer in '..\LightCore.Win.FrameTimer.pas',
   LightCore.Win.DPAPI in '..\LightCore.Win.DPAPI.pas',
+  LightCore.Win.RunProgram in '..\LightCore.Win.RunProgram.pas',
+  LightCore.Win.FolderId in '..\LightCore.Win.FolderId.pas',
   LightCore.SystemConsole in '..\LightCore.SystemConsole.pas',
   {$ENDIF}
   LightCore.Process in '..\LightCore.Process.pas',
@@ -205,6 +223,11 @@ uses
   LightCore.Hw.ProcessCpuMonitor in '..\LightCore.Hw.ProcessCpuMonitor.pas',
   LightCore.Hw.ProcessDiskMonitor in '..\LightCore.Hw.ProcessDiskMonitor.pas',
   LightCore.ExeVersion in '..\LightCore.ExeVersion.pas',
+  LightCore.VersionText in '..\LightCore.VersionText.pas',
+  LightCore.RecordFile in '..\LightCore.RecordFile.pas',
+  LightCore.JobThread in '..\LightCore.JobThread.pas',
+  LightCore.ColorList in '..\LightCore.ColorList.pas',
+  LightCore.SortTable in '..\LightCore.SortTable.pas',
   LightCore.Sound in '..\LightCore.Sound.pas',
   {$IFDEF MSWINDOWS}
   LightCore.Win.Sound in '..\LightCore.Win.Sound.pas',
@@ -232,6 +255,11 @@ var
 begin
   {$IFDEF DEBUG}
   FastMM4.SuppressMessageBoxes:= TRUE;  { Leaks and heap errors go only to <exe>_MemoryManager_EventLog.txt; a message box would stop the unattended run }
+  {$ENDIF}
+  {$IFDEF MSWINDOWS}
+  if RunAsChild then EXIT;              { A test started this EXE as the program that it watches. Before the first Writeln, because the test reads the output }
+  {$ENDIF}
+  {$IFDEF DEBUG}
   {$IFNDEF TESTINSIGHT}
   if FastMM4.FastMM_GetInstallationState = FastMM4.mmisInstalled
   then System.Writeln('FastMM4 ', FastMM4.FastMMVersion, ': installed')

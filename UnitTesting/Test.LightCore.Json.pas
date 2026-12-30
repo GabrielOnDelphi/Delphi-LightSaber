@@ -57,6 +57,12 @@ TYPE
     procedure Calls_CanBeNested;
     [Test]
     procedure Key_IsCaseSensitive_FirstOneCounts;
+
+    [Test]
+    procedure JsonDepth_CountsLevels;
+
+    [Test]
+    procedure JsonDepth_BracketsInAString_DoNotCount;
   end;
 
 
@@ -941,6 +947,28 @@ begin
   Assert.AreEqual('1,', Fast);
   Assert.AreEqual('3,', Slow);
   Assert.AreEqual(0, FReader.BrokenLines);
+end;
+
+
+{ JsonDepth }
+
+procedure TTestJsonAccessors.JsonDepth_CountsLevels;
+begin
+  Assert.AreEqual(0, JsonDepth(''));
+  Assert.AreEqual(0, JsonDepth('5'));
+  Assert.AreEqual(1, JsonDepth('{}'));
+  Assert.AreEqual(1, JsonDepth('[1]'), 'one array');
+  Assert.AreEqual(3, JsonDepth('{"a":[{"b":1}],"c":{}}'));
+  Assert.AreEqual(2, JsonDepth('[[],[],[]]'), 'beside each other is not deeper');
+  Assert.AreEqual(100000, JsonDepth(StringOfChar('[', 100000)), 'a text that is no JSON');
+end;
+
+
+procedure TTestJsonAccessors.JsonDepth_BracketsInAString_DoNotCount;
+begin
+  Assert.AreEqual(1, JsonDepth('{"a[[":"{{["}'));
+  Assert.AreEqual(1, JsonDepth('{"a":"say \"[[\" twice"}'), 'an escaped quote does not end the string');
+  Assert.AreEqual(2, JsonDepth('{"a":"c:\\","b":[]}'), 'an escaped backslash does not escape the quote behind it');
 end;
 
 

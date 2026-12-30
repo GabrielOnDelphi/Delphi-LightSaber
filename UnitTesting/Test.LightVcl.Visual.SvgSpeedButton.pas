@@ -1,7 +1,7 @@
 unit Test.LightVcl.Visual.SvgSpeedButton;
 
 {=============================================================================================================
-   2026.10.29
+   2026.12.29
    Unit tests for LightVcl.Visual.SvgSpeedButton.pas
    RenderSvgGlyph draws an SVG into a 32-bit premultiplied bitmap with GDI+; the tests read its pixels.
    The SVG texts are the icons of the BioniX mini-monitor taskbar (viewBox 0 0 24 24), so at Size = 24 one
@@ -23,6 +23,8 @@ uses
   Vcl.Controls,
   Vcl.ImgList,
   Vcl.StdCtrls,
+  Vcl.ExtCtrls,
+  Vcl.Forms,
   Vcl.Themes,
   LightCore.SvgShapes,
   LightVcl.Visual.SvgSpeedButton;
@@ -89,6 +91,14 @@ type
     procedure Test_StyleGlyphColor_NoStyleUsesBtnFace;
     [Test]
     procedure Test_ImageList_DisabledDraw_Measure;
+    [Test]
+    procedure Test_SvgToImage_ClearPixelsShowTheParent;
+    [Test]
+    procedure Test_SvgToImage_NewColourAndSize;
+    [Test]
+    procedure Test_SvgToImage_BadInputRaises;
+    [Test]
+    procedure Test_SvgToImage_Outline;
   end;
 
 implementation
@@ -913,6 +923,126 @@ begin
 
   MeasureDisabled(DarkGlyph, LightBar, 128, diDesaturateBlend25, DOn, DOff);
   Assert.IsTrue(DOff >= DOn, 'GrayscaleFactor 128: the dark glyph is not fainter (' + IntToStr(DOff) + ' of ' + IntToStr(DOn) + ')');
+end;
+
+
+{ The pixel X, Y of Panel, painted into a bitmap; the panel is never shown }
+function PanelPixel(Panel: TPanel; X, Y: Integer): Integer;
+VAR Bmp: TBitmap;
+begin
+  Bmp:= TBitmap.Create;
+  try
+    Bmp.PixelFormat:= pf24bit;
+    Bmp.SetSize(Panel.Width, Panel.Height);
+    Bmp.Canvas.Brush.Color:= clBlack;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    Panel.PaintTo(Bmp.Canvas, 0, 0);
+    Result:= PixelRGB(Bmp, X, Y);
+  finally
+    FreeAndNil(Bmp);
+  end;
+end;
+
+
+{ A lime panel with a 16 x 16 image at 0, 0; the caller frees the form }
+function NewImagePanel(OUT Panel: TPanel; OUT Image: TImage): TForm;
+begin
+  Result:= TForm.CreateNew(NIL);
+  Panel:= TPanel.Create(Result);
+  Panel.Parent:= Result;
+  Panel.StyleElements:= [];
+  Panel.BevelOuter:= bvNone;
+  Panel.ParentBackground:= FALSE;
+  Panel.Color:= clLime;
+  Panel.SetBounds(0, 0, 40, 40);
+  Image:= TImage.Create(Result);
+  Image.Parent:= Panel;
+  Image.SetBounds(0, 0, 16, 16);
+end;
+
+
+{ SvgSquare16 fills 4..11. SvgHalfEdge16 covers column 3 by half: red on lime gives about half of each. }
+procedure TTestSvgSpeedButton.Test_SvgToImage_ClearPixelsShowTheParent;
+VAR
+  Form: TForm;
+  Panel: TPanel;
+  Image: TImage;
+  Edge: Integer;
+begin
+  Form:= NewImagePanel(Panel, Image);
+  try
+    SvgToImage(Image, SvgSquare16, clRed);
+    Assert.IsFalse(csOpaque in Image.ControlStyle, 'the panel paints behind the image');
+    Assert.AreEqual(RgbRed,  PanelPixel(Panel, 8, 8), 'inside the square');
+    Assert.AreEqual(RgbLime, PanelPixel(Panel, 1, 1), 'a clear pixel');
+
+    SvgToImage(Image, SvgHalfEdge16, clRed);
+    Edge:= PanelPixel(Panel, 3, 8);
+    Assert.IsTrue(ChannelDistance(Edge, Integer($00008080)) < 12, 'a soft edge: $' + IntToHex(Edge, 6));
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+procedure TTestSvgSpeedButton.Test_SvgToImage_NewColourAndSize;
+VAR
+  Form: TForm;
+  Panel: TPanel;
+  Image: TImage;
+begin
+  Form:= NewImagePanel(Panel, Image);
+  try
+    SvgToImage(Image, SvgSquare16, clRed);
+    SvgToImage(Image, SvgSquare16, clBlue);
+    Assert.AreEqual(RgbBlue, PanelPixel(Panel, 8, 8), 'the same size, another colour');
+
+    Image.SetBounds(0, 0, 40, 32);
+    SvgToImage(Image, SvgSquare16, clBlue);
+    Assert.AreEqual(32, Image.Picture.Width, 'the smaller side');
+    Assert.AreEqual(RgbBlue, PanelPixel(Panel, 22, 22), 'the square fills 8..23 now');
+    Assert.AreEqual(RgbLime, PanelPixel(Panel, 26, 26));
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+{ Column 3 is just outside the square of 4..11 }
+procedure TTestSvgSpeedButton.Test_SvgToImage_Outline;
+VAR
+  Form: TForm;
+  Panel: TPanel;
+  Image: TImage;
+begin
+  Form:= NewImagePanel(Panel, Image);
+  try
+    SvgToImage(Image, SvgSquare16, clRed);
+    Assert.AreEqual(RgbLime, PanelPixel(Panel, 3, 8), 'no outline');
+    SvgToImage(Image, SvgSquare16, clRed, clBlack);
+    Assert.AreNotEqual(RgbLime, PanelPixel(Panel, 3, 8), 'the outline');
+    Assert.AreEqual(RgbRed, PanelPixel(Panel, 8, 8), 'the square keeps its colour');
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+procedure TTestSvgSpeedButton.Test_SvgToImage_BadInputRaises;
+VAR Image: TImage;
+begin
+  Assert.WillRaise(procedure begin SvgToImage(NIL, SvgSquare16, clRed); end, ESvgRenderError, 'no image');
+  Image:= TImage.Create(NIL);
+  try
+    Image.SetBounds(0, 0, 0, 16);
+    Assert.WillRaise(procedure begin SvgToImage(Image, SvgSquare16, clRed); end, ESvgRenderError, 'no width');
+    Image.SetBounds(0, 0, 16, 16);
+    SvgToImage(Image, SvgSquare16, clRed);
+    Assert.WillRaise(procedure begin SvgToImage(Image, 'no svg', clRed); end, ESvgError, 'no SVG');
+    Assert.AreEqual(16, Image.Picture.Width, 'the old picture stays');
+  finally
+    FreeAndNil(Image);
+  end;
 end;
 
 

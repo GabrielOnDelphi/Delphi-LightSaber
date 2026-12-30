@@ -57,6 +57,15 @@ type
     [TearDown]
     procedure TearDown;
 
+    { Link tests. A fake answers for Windows. Only the last test asks the real one. No link is opened }
+    [Test] procedure Test_HasLinkHandler_NoProgram;
+    [Test] procedure Test_HasLinkHandler_AppPackage_NameButNoExe;
+    [Test] procedure Test_HasLinkHandler_ExeIsThere;
+    [Test] procedure Test_HasLinkHandler_ExeIsGone;
+    [Test] procedure Test_HasLinkHandler_OtherFault_IsTrue;
+    [Test] procedure Test_HasLinkHandler_AsksForTheScheme;
+    [Test] procedure Test_AskWindows_HttpsHasAProgram_AMadeUpSchemeHasNone;
+
     { File Association tests }
     [Test]
     procedure Test_AssociateWith_EmptyExtension;
@@ -794,6 +803,93 @@ begin
   Assert.AreEqual('LightSaberTestT28', readHkcuString(MappedClsid, ''), 'CLSID caption');
   Assert.AreEqual('C:\lstest_t28\NoSuchShellExt.dll', readHkcuString(MappedClsid + '\InprocServer32', ''), 'DLL path');
   Assert.AreEqual('Apartment', readHkcuString(MappedClsid + '\InprocServer32', 'ThreadingModel'), 'Threading model');
+end;
+
+
+{ Link tests }
+
+CONST
+  FACT_EXE  = 2;                      { ASSOCSTR_EXECUTABLE and ASSOCSTR_FRIENDLYAPPNAME: https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/ne-shlwapi-assocstr }
+  FACT_NAME = 4;
+
+
+{ Windows answers with this name and this EXE; '' = "no association" }
+function fakeWindows(CONST Name, Exe: string): TAssocQuery;
+begin
+  Result:= function(CONST Scheme: string; Fact: Cardinal; OUT Answer: string): HRESULT
+    begin
+      Answer:= '';
+      case Fact of
+        FACT_NAME: Answer:= Name;
+        FACT_EXE : Answer:= Exe;
+      end;
+      if Answer = ''
+      then Result:= HRESULT($80070483)
+      else Result:= S_OK;
+    end;
+end;
+
+
+procedure TTestShell.Test_HasLinkHandler_NoProgram;
+begin
+  Assert.IsFalse(HasLinkHandler('demo', fakeWindows('', '')));
+end;
+
+
+procedure TTestShell.Test_HasLinkHandler_AppPackage_NameButNoExe;
+begin
+  Assert.IsTrue(HasLinkHandler('demo', fakeWindows('Demo', '')));
+end;
+
+
+procedure TTestShell.Test_HasLinkHandler_ExeIsThere;
+begin
+  Assert.IsTrue(HasLinkHandler('demo', fakeWindows('Demo', ParamStr(0))));
+end;
+
+
+procedure TTestShell.Test_HasLinkHandler_ExeIsGone;
+begin
+  Assert.IsFalse(HasLinkHandler('demo', fakeWindows('Demo', FTestDir + '\gone\demo.exe')));
+end;
+
+
+procedure TTestShell.Test_HasLinkHandler_OtherFault_IsTrue;
+begin
+  Assert.IsTrue(HasLinkHandler('demo',
+    function(CONST Scheme: string; Fact: Cardinal; OUT Answer: string): HRESULT
+    begin
+      Answer:= '';
+      Result:= E_FAIL;
+    end), 'an unknown answer must not stop the caller');
+end;
+
+
+procedure TTestShell.Test_HasLinkHandler_AsksForTheScheme;
+VAR Asked: string;
+begin
+  Asked:= '';
+  HasLinkHandler('demo',
+    function(CONST Scheme: string; Fact: Cardinal; OUT Answer: string): HRESULT
+    begin
+      Asked := Asked + Scheme + ' ' + IntToStr(Fact) + ',';
+      Answer:= ParamStr(0);
+      Result:= S_OK;
+    end);
+  Assert.AreEqual('demo 4,demo 2,', Asked, 'the name first, then the EXE');
+end;
+
+
+procedure TTestShell.Test_AskWindows_HttpsHasAProgram_AMadeUpSchemeHasNone;
+VAR ExeFile, Name: string;
+begin
+  Assert.AreEqual(S_OK, AskWindows('https', FACT_NAME, Name));
+  Assert.AreNotEqual('', Name);
+  Assert.AreEqual(S_OK, AskWindows('https', FACT_EXE, ExeFile));
+  Assert.AreNotEqual(ExeFile, Name, 'two questions, two answers');
+  Assert.IsTrue (FileExists(ExeFile), 'the answer of Windows arrives: ' + ExeFile);
+  Assert.IsTrue (HasLinkHandler('https', AskWindows), 'every PC has a browser');
+  Assert.IsFalse(HasLinkHandler('lightsaber-no-such-scheme', AskWindows));
 end;
 
 

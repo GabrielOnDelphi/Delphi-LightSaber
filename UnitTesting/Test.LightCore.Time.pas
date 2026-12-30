@@ -166,6 +166,37 @@ type
 
     [Test]
     procedure TestDateTimeToMilliseconds;
+
+    { ISO date }
+    [Test]
+    procedure TestTryStrToIsoDate;
+
+    [Test]
+    procedure TestTryStrToIsoDate_DigitsOnly;
+
+    [Test]
+    procedure TestTryStrToIsoDate_OnlyDashesSeparate;
+
+    [Test]
+    procedure TestEpochToLocal_AndBack;
+
+    [Test]
+    procedure TestIncRealMinutes_OrdinaryDay;
+
+    [Test]
+    procedure TestRealMinutesBetween_OrdinaryDay;
+
+    [Test]
+    procedure TestRealMinutes_ClockForward;
+
+    [Test]
+    procedure TestRealMinutes_ClockBack;
+
+    [Test]
+    procedure TestLocalToEpoch_SkippedHour_OneHourLater;
+
+    [Test]
+    procedure TestGetUniversalDateFormat_ReadsDateAndTime;
   end;
 
 implementation
@@ -630,6 +661,124 @@ begin
   MS:= DateTimeToMilliseconds(D);
   Assert.IsTrue(MS > 0);
 end;
+
+
+procedure TTestLightCoreTime.TestTryStrToIsoDate;
+var D: TDateTime;
+begin
+  Assert.IsTrue (TryStrToIsoDate('2026-01-05', D), 'a real date');
+  Assert.IsTrue (D = EncodeDate(2026, 1, 5));
+  Assert.IsTrue (TryStrToIsoDate('2028-02-29', D), 'a leap day');
+  Assert.IsTrue (D = EncodeDate(2028, 2, 29));
+  Assert.IsFalse(TryStrToIsoDate('2026-02-30', D), 'a day that does not exist');
+  Assert.IsFalse(TryStrToIsoDate('2026-13-01', D), 'a month that does not exist');
+  Assert.IsFalse(TryStrToIsoDate('', D),           'an empty text');
+  Assert.IsFalse(TryStrToIsoDate('2026-1-5', D),   'too short');
+  Assert.IsFalse(TryStrToIsoDate('2026-01-05 ', D), 'too long');
+end;
+
+
+{ TryStrToInt (Val) skips leading blanks and takes a sign and a hex prefix, so without the digit test each of these would be a date }
+procedure TTestLightCoreTime.TestTryStrToIsoDate_DigitsOnly;
+var D: TDateTime;
+begin
+  Assert.IsFalse(TryStrToIsoDate('2026-+1-05', D), 'a sign');
+  Assert.IsFalse(TryStrToIsoDate('2026- 1-05', D), 'a blank');
+  Assert.IsFalse(TryStrToIsoDate('2026-$A-05', D), 'a hex month');
+  Assert.IsFalse(TryStrToIsoDate('$7EA-01-05', D), 'a hex year');
+  Assert.IsTrue (D = 0, 'no date on a refusal');
+end;
+
+
+{ Every text below has 10 characters and digits in the digit places: only the test of the two separators can refuse it.
+  Each separator is wrong alone, so neither check hides the other. }
+procedure TTestLightCoreTime.TestTryStrToIsoDate_OnlyDashesSeparate;
+var D: TDateTime;
+begin
+  Assert.IsFalse(TryStrToIsoDate('2026/01/05', D), 'both separators are slashes');
+  Assert.IsTrue (D = 0, 'no date on a refusal');
+  Assert.IsFalse(TryStrToIsoDate('2026/01-05', D), 'the first separator is a slash');
+  Assert.IsFalse(TryStrToIsoDate('2026-01/05', D), 'the second separator is a slash');
+  Assert.IsFalse(TryStrToIsoDate('2026001-05', D), 'the first separator is a digit');
+  Assert.IsFalse(TryStrToIsoDate('2026-01005', D), 'the second separator is a digit');
+end;
+
+
+{ Real time. 1768478400 = 2026-01-15 12:00 UTC }
+
+procedure TTestLightCoreTime.TestEpochToLocal_AndBack;
+VAR LocalTime: TDateTime;
+begin
+  LocalTime:= TTimeZone.Local.ToLocalTime(EncodeDateTime(2026, 1, 15, 12, 0, 0, 0));
+  Assert.AreEqual(LocalTime, EpochToLocal(1768478400), OneSecond / 2);
+  Assert.AreEqual(Int64(1768478400), LocalToEpoch(LocalTime));
+end;
+
+
+{ No country changes its clocks in the middle of January }
+procedure TTestLightCoreTime.TestIncRealMinutes_OrdinaryDay;
+VAR Noon: TDateTime;
+begin
+  Noon:= EncodeDateTime(2026, 1, 15, 12, 0, 0, 0);
+  Assert.AreEqual(EncodeDateTime(2026, 1, 15, 13, 30, 0, 0), IncRealMinutes(Noon,  90), OneSecond / 2);
+  Assert.AreEqual(EncodeDateTime(2026, 1, 15, 10, 30, 0, 0), IncRealMinutes(Noon, -90), OneSecond / 2);
+end;
+
+
+procedure TTestLightCoreTime.TestRealMinutesBetween_OrdinaryDay;
+VAR Noon: TDateTime;
+begin
+  Noon:= EncodeDateTime(2026, 1, 15, 12, 0, 0, 0);
+  Assert.AreEqual(Int64(90),  RealMinutesBetween(Noon, EncodeDateTime(2026, 1, 15, 13, 30, 0, 0)));
+  Assert.AreEqual(Int64(-90), RealMinutesBetween(EncodeDateTime(2026, 1, 15, 13, 30, 0, 0), Noon), 'backwards');
+  Assert.AreEqual(Int64(2),   RealMinutesBetween(Noon, EncodeDateTime(2026, 1, 15, 12, 1, 40, 0)), 'rounded');
+end;
+
+
+{ The days on which the clocks change exist only in some time zones. These tests know those of Central Europe:
+  2026-10-25 03:00 -> 02:00 and 2027-03-28 02:00 -> 03:00. 1792954800 = 2026-10-25 19:00 UTC, 1806260400 = 2027-03-28 19:00 UTC }
+procedure needCentralEurope;
+begin
+  if NOT SameDateTime(TTimeZone.Local.ToLocalTime(EncodeDateTime(2027, 3, 28, 19, 0, 0, 0)), EncodeDateTime(2027, 3, 28, 21, 0, 0, 0))
+  OR NOT SameDateTime(TTimeZone.Local.ToLocalTime(EncodeDateTime(2026, 10, 25, 19, 0, 0, 0)), EncodeDateTime(2026, 10, 25, 20, 0, 0, 0))
+  OR NOT SameDateTime(TTimeZone.Local.ToLocalTime(EncodeDateTime(2026, 10, 18, 19, 0, 0, 0)), EncodeDateTime(2026, 10, 18, 21, 0, 0, 0))
+  then Assert.Pass('Skipped: the clock of this PC does not change on the dates of Central Europe');
+end;
+
+
+procedure TTestLightCoreTime.TestRealMinutes_ClockForward;
+begin
+  needCentralEurope;
+  Assert.AreEqual(Int64(10080), RealMinutesBetween(EncodeDateTime(2027, 3, 21, 20, 0, 0, 0), EncodeDateTime(2027, 3, 28, 21, 0, 0, 0)), 'a week, not a week and an hour');
+  Assert.AreEqual(Int64(-60),   RealMinutesBetween(EncodeDateTime(2027, 3, 28, 3, 30, 0, 0), EncodeDateTime(2027, 3, 28, 1, 30, 0, 0)), 'backwards over the skipped hour');
+  Assert.AreEqual(EncodeDateTime(2027, 3, 28, 3, 30, 0, 0), IncRealMinutes(EncodeDateTime(2027, 3, 28, 1, 30, 0, 0), 60), OneSecond / 2);
+end;
+
+
+procedure TTestLightCoreTime.TestRealMinutes_ClockBack;
+begin
+  needCentralEurope;
+  Assert.AreEqual(Int64(10080), RealMinutesBetween(EncodeDateTime(2026, 10, 18, 21, 0, 0, 0), EncodeDateTime(2026, 10, 25, 20, 0, 0, 0)), 'a week, not an hour less');
+  Assert.AreEqual(EncodeDateTime(2026, 10, 25, 20, 0, 0, 0), IncRealMinutes(EncodeDateTime(2026, 10, 18, 21, 0, 0, 0), 10080), OneSecond / 2);
+end;
+
+
+{ 02:30 does not exist on that day }
+procedure TTestLightCoreTime.TestLocalToEpoch_SkippedHour_OneHourLater;
+begin
+  needCentralEurope;
+  Assert.AreEqual(EncodeDateTime(2027, 3, 28, 3, 30, 0, 0), EpochToLocal(LocalToEpoch(EncodeDateTime(2027, 3, 28, 2, 30, 0, 0))), OneSecond / 2);
+end;
+
+
+{ GetUniversalDateFormat also reads a date with a time, whatever the locale }
+procedure TTestLightCoreTime.TestGetUniversalDateFormat_ReadsDateAndTime;
+begin
+  Assert.AreEqual(EncodeDateTime(2026, 12, 31, 23, 59, 58, 0), StrToDateTimeDef('2026-12-31 23:59:58', 0, GetUniversalDateFormat), OneSecond / 2);
+  Assert.AreEqual(EncodeDateTime(2026, 2, 3, 4, 5, 6, 0),      StrToDateTimeDef('2026-02-03 04:05:06', 0, GetUniversalDateFormat), OneSecond / 2, 'month and day are not swapped');
+  Assert.AreEqual(0.0, Double(StrToDateTimeDef('', 0, GetUniversalDateFormat)), 0.0);
+end;
+
 
 initialization
   TDUnitX.RegisterTestFixture(TTestLightCoreTime);

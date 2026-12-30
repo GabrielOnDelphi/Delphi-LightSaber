@@ -10,7 +10,10 @@ unit Test.LightVcl.Common.VclUtils;
 interface
 
 uses
+  Winapi.Windows,
+  Winapi.Messages,
   DUnitX.TestFramework,
+  Test.HiddenDesktop,
   System.SysUtils,
   System.Types,
   System.Classes,
@@ -278,6 +281,27 @@ type
     { RichEditLineHeight Tests }
     [Test]
     procedure TestRichEditLineHeight_WholePoints;
+  end;
+
+  { The heights of a rich edit and the copy of a client area. Only CopyClientArea_* with [WindowTest] shows its form. }
+  [TestFixture]
+  TTestRichEditHeights = class
+  private
+    FForm: TForm;
+    FRich: TRichEdit;
+    procedure setLines(Count: Integer);
+  public
+    [Setup]    procedure Setup;
+    [TearDown] procedure TearDown;
+    [Test] procedure TextHeight_OneLine_IsTheLastLineHeight;
+    [Test] procedure TextHeight_ThreeLines;
+    [Test] procedure TextHeight_WrappedText;
+    [Test] procedure TextHeight_ScrolledText_SameHeight;
+    [Test] procedure WholeLines_HalfLineIsLeftOut;
+    [Test] procedure WholeLines_LastLine_FitsOrNot;
+    [Test] procedure WholeLines_BoxLowerThanOneLine_OneLine;
+    [Test] procedure CopyClientArea_NilRaisesException;
+    [WindowTest] procedure CopyClientArea_ChildWindowsAndNoBorder;
   end;
 
 implementation
@@ -1418,7 +1442,163 @@ begin
 end;
 
 
+{ TTestRichEditHeights }
+
+procedure TTestRichEditHeights.Setup;
+begin
+  FForm:= TForm.CreateNew(NIL);
+  FForm.SetBounds(0, 0, 400, 400);
+  FRich:= TRichEdit.Create(FForm);
+  FRich.Parent:= FForm;
+  FRich.BorderStyle:= bsNone;          { So that the first line starts at 0 }
+  FRich.ScrollBars:= ssNone;
+  FRich.Font.Name:= 'Segoe UI';
+  FRich.Font.Size:= 12;
+  FRich.SetBounds(0, 0, 300, 300);
+  FRich.HandleNeeded;
+end;
+
+
+procedure TTestRichEditHeights.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+
+procedure TTestRichEditHeights.setLines(Count: Integer);
+var
+  i: Integer;
+  Text: string;
+begin
+  Text:= 'Line 1';
+  for i:= 2 to Count do
+    Text:= Text + #13#10 + 'Line ' + IntToStr(i);
+  FRich.Text:= Text;
+  Assert.AreEqual<Integer>(Count, SendMessage(FRich.Handle, EM_GETLINECOUNT, 0, 0), 'Precondition: the number of lines');
+end;
+
+
+procedure TTestRichEditHeights.TextHeight_OneLine_IsTheLastLineHeight;
+begin
+  setLines(1);
+  Assert.AreEqual(RichEditLineHeight(FRich.Font), RichEditTextHeight(FRich));
+  Assert.AreEqual(50, RichEditTextHeight(FRich, 50));
+end;
+
+
+procedure TTestRichEditHeights.TextHeight_ThreeLines;
+begin
+  setLines(3);
+  Assert.AreEqual(3 * RichEditLineHeight(FRich.Font), RichEditTextHeight(FRich));
+  Assert.AreEqual(2 * RichEditLineHeight(FRich.Font) + 50, RichEditTextHeight(FRich, 50));
+end;
+
+
+procedure TTestRichEditHeights.TextHeight_WrappedText;
+var Lines: Integer;
+begin
+  FRich.Text:= 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen';
+  Lines:= SendMessage(FRich.Handle, EM_GETLINECOUNT, 0, 0);
+  Assert.IsTrue(Lines > 2, 'Precondition: the text wraps, lines: ' + IntToStr(Lines));
+  Assert.AreEqual(Lines * RichEditLineHeight(FRich.Font), RichEditTextHeight(FRich));
+end;
+
+
+procedure TTestRichEditHeights.TextHeight_ScrolledText_SameHeight;
+begin
+  FRich.Height:= 60;
+  setLines(20);
+  SendMessage(FRich.Handle, EM_LINESCROLL, 0, 7);
+  Assert.IsTrue(SendMessage(FRich.Handle, EM_GETFIRSTVISIBLELINE, 0, 0) > 0, 'Precondition: the text is scrolled');
+  Assert.AreEqual(20 * RichEditLineHeight(FRich.Font), RichEditTextHeight(FRich));
+end;
+
+
+procedure TTestRichEditHeights.WholeLines_HalfLineIsLeftOut;
+var Line: Integer;
+begin
+  Line:= RichEditLineHeight(FRich.Font);
+  FRich.Height:= 2 * Line + Line div 2;
+  setLines(5);
+  Assert.AreEqual(2 * Line, RichEditWholeLinesHeight(FRich));
+end;
+
+
+procedure TTestRichEditHeights.WholeLines_LastLine_FitsOrNot;
+var Line: Integer;
+begin
+  Line:= RichEditLineHeight(FRich.Font);
+  setLines(3);
+  FRich.Height:= 10 * Line;
+  Assert.AreEqual(3 * Line, RichEditWholeLinesHeight(FRich), 'more room than text');
+  FRich.Height:= 3 * Line;
+  Assert.AreEqual(3 * Line, RichEditWholeLinesHeight(FRich), 'the text fits exactly');
+  FRich.Height:= 3 * Line - 1;
+  Assert.AreEqual(2 * Line, RichEditWholeLinesHeight(FRich), 'one pixel is missing');
+  Assert.AreEqual(2 * Line + 5, RichEditWholeLinesHeight(FRich, 5), 'a lower last line fits');
+end;
+
+
+procedure TTestRichEditHeights.WholeLines_BoxLowerThanOneLine_OneLine;
+begin
+  setLines(5);
+  FRich.Height:= 5;
+  Assert.AreEqual(RichEditLineHeight(FRich.Font), RichEditWholeLinesHeight(FRich));
+end;
+
+
+procedure TTestRichEditHeights.CopyClientArea_NilRaisesException;
+var Bitmap: TBitmap;
+begin
+  Bitmap:= TBitmap.Create;
+  try
+    Assert.WillRaiseWithMessage(
+      procedure
+      begin
+        CopyClientArea(NIL, Bitmap);
+      end, Exception, 'CopyClientArea: Control parameter cannot be nil');
+  finally
+    FreeAndNil(Bitmap);
+  end;
+end;
+
+
+procedure TTestRichEditHeights.CopyClientArea_ChildWindowsAndNoBorder;
+var
+  Bitmap: TBitmap;
+  Panel: TPanel;
+begin
+  FRich.Visible:= FALSE;
+  FForm.Color:= clLime;
+  Panel:= TPanel.Create(FForm);
+  Panel.Parent:= FForm;
+  Panel.ParentBackground:= FALSE;
+  Panel.StyleElements:= [];
+  Panel.BevelOuter:= bvNone;
+  Panel.Color:= clRed;
+  Panel.SetBounds(50, 60, 40, 30);
+  Bitmap:= TBitmap.Create;
+  try
+    FForm.Show;
+    CopyClientArea(FForm, Bitmap);
+    Assert.AreEqual(FForm.ClientWidth,  Bitmap.Width);
+    Assert.AreEqual(FForm.ClientHeight, Bitmap.Height);
+    Assert.IsTrue(FForm.Height > FForm.ClientHeight, 'Precondition: the form has a border');
+    Assert.AreEqual<Integer>(clLime, Bitmap.Canvas.Pixels[0, 0],   'the first pixel of the client area, not the border');
+    Assert.AreEqual<Integer>(clLime, Bitmap.Canvas.Pixels[49, 60], 'left of the panel');
+    Assert.AreEqual<Integer>(clRed,  Bitmap.Canvas.Pixels[50, 60], 'the child window');
+
+    Panel.Color:= clBlue;              { It waits for a WM_PAINT now }
+    CopyClientArea(FForm, Bitmap);
+    Assert.AreEqual<Integer>(clBlue, Bitmap.Canvas.Pixels[60, 70], 'the new colour');
+  finally
+    FreeAndNil(Bitmap);
+  end;
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestVclUtils);
+  TDUnitX.RegisterTestFixture(TTestRichEditHeights);
 
 end.

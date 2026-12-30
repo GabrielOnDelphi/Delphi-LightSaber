@@ -184,6 +184,24 @@ type
     procedure TestClTextShadow_Value;
   end;
 
+  { FontTextWidth and WrappedTextHeight }
+  [TestFixture]
+  TTestTextSize = class
+  private
+    FFont: TFont;
+    function widthByWindows(const Text: string): Integer;
+  public
+    [Setup]    procedure Setup;
+    [TearDown] procedure TearDown;
+    [Test] procedure Width_AsWindowsMeasures;
+    [Test] procedure Width_AmpersandCounts;
+    [Test] procedure Height_OneLine;
+    [Test] procedure Height_WrapsAtTheWidth;
+    [Test] procedure Height_OwnLineBreaks;
+    [Test] procedure Height_AmpersandsTakeRoom;
+    [Test] procedure NilFont_Raises;
+  end;
+
 implementation
 
 uses
@@ -814,7 +832,91 @@ begin
 end;
 
 
+{ TTestTextSize }
+
+procedure TTestTextSize.Setup;
+begin
+  FFont:= TFont.Create;
+  FFont.Name:= 'Segoe UI';
+  FFont.Height:= -27;
+  FFont.Style:= [fsBold];
+end;
+
+
+procedure TTestTextSize.TearDown;
+begin
+  FreeAndNil(FFont);
+end;
+
+
+function TTestTextSize.widthByWindows(const Text: string): Integer;
+var
+  DC: HDC;
+  Old: HGDIOBJ;
+  Size: TSize;
+begin
+  DC:= GetDC(0);
+  try
+    Old:= SelectObject(DC, FFont.Handle);
+    GetTextExtentPoint32(DC, PChar(Text), Length(Text), Size);
+    SelectObject(DC, Old);
+  finally
+    ReleaseDC(0, DC);
+  end;
+  Result:= Size.cx;
+end;
+
+
+procedure TTestTextSize.Width_AsWindowsMeasures;
+begin
+  Assert.IsTrue(widthByWindows('Hello world') > 100, 'Precondition');
+  Assert.AreEqual(widthByWindows('Hello world'), FontTextWidth('Hello world', FFont));
+  Assert.AreEqual(0, FontTextWidth('', FFont));
+end;
+
+
+procedure TTestTextSize.Width_AmpersandCounts;
+begin
+  Assert.AreEqual(widthByWindows('Save & close'), FontTextWidth('Save & close', FFont));
+end;
+
+
+procedure TTestTextSize.Height_OneLine;
+begin
+  Assert.AreEqual(GetFontHeight(FFont), WrappedTextHeight('Hello world', FFont, 1000));
+end;
+
+
+procedure TTestTextSize.Height_WrapsAtTheWidth;
+begin
+  Assert.AreEqual(1 * GetFontHeight(FFont), WrappedTextHeight('mmm mmm mmm', FFont, widthByWindows('mmm mmm mmm')));
+  Assert.AreEqual(2 * GetFontHeight(FFont), WrappedTextHeight('mmm mmm mmm', FFont, widthByWindows('mmm mmm mmm') - 1));
+  Assert.AreEqual(3 * GetFontHeight(FFont), WrappedTextHeight('mmm mmm mmm', FFont, widthByWindows('mmm mmm') - 1));
+end;
+
+
+procedure TTestTextSize.Height_OwnLineBreaks;
+begin
+  Assert.AreEqual(3 * GetFontHeight(FFont), WrappedTextHeight('a'#10'b'#13#10'c', FFont, MaxInt));
+end;
+
+
+{ As an accelerator an ampersand has no width, and the text would fit into one line }
+procedure TTestTextSize.Height_AmpersandsTakeRoom;
+begin
+  Assert.AreEqual(2 * GetFontHeight(FFont), WrappedTextHeight('m&m&m&m mmm', FFont, widthByWindows('mmmm mmm') + 2));
+end;
+
+
+procedure TTestTextSize.NilFont_Raises;
+begin
+  Assert.WillRaise(procedure begin FontTextWidth('a', NIL) end, EAssertionFailed);
+  Assert.WillRaise(procedure begin WrappedTextHeight('a', NIL, 100) end, EAssertionFailed);
+end;
+
+
 initialization
   TDUnitX.RegisterTestFixture(TTestGraphText);
+  TDUnitX.RegisterTestFixture(TTestTextSize);
 
 end.

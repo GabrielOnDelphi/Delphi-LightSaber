@@ -1,7 +1,7 @@
 unit Test.LightCore.IO;
 
 {=============================================================================================================
-   2026.12.25
+   2026.12.29
    Unit tests for LightCore.IO.pas
    Tests file/folder operations, path manipulation, and file type detection
 
@@ -73,6 +73,116 @@ type
 
     [Test]
     procedure TestIsSubfolder;
+
+    [Test]
+    procedure TestPathIsInFolder_Same;
+
+    [Test]
+    procedure TestPathIsInFolder_Empty;
+
+    {$IFDEF MSWINDOWS}
+    [Test]
+    procedure TestPathIsInFolder_Cases;
+
+    [Test]
+    procedure TestPathIsInFolder_SlashesAndDots;
+
+    [Test]
+    procedure TestPathIsInFolder_Drive;
+
+    [Test]
+    procedure TestIsDriveRoot;
+
+    [Test]
+    procedure TestIsDriveRoot_OtherSpellings;
+
+    [Test]
+    procedure TestBytesToFileFlushed;
+
+    [Test]
+    procedure TestBytesToFileFlushed_Raises;
+
+    [Test]
+    procedure TestAtomicReplaceFileEx;
+
+    [Test]
+    procedure TestAtomicReplaceFileEx_Refused_GivesReason;
+
+    [Test]
+    procedure TestAtomicReplaceFileEx_NoTempFile_GivesReason;
+
+    [Test]
+    procedure TestOpenFileWaiting_ReadsWritesAndCloses;
+
+    [Test]
+    procedure TestOpenFileWaiting_LockEndsInTime;
+
+    [Test]
+    procedure TestOpenFileWaiting_StaysLocked_Raises;
+
+    [Test]
+    procedure TestOpenFileWaiting_NoSuchFile_RaisesAtOnce;
+
+    [Test]
+    procedure TestBackupFileDated;
+
+    [Test]
+    procedure TestBackupFileDated_ThreeInOneSecond;
+
+    [Test]
+    procedure TestBackupFileDated_CannotCopy_Raises;
+
+    [Test]
+    procedure TestRecycleOldBackups_ElevenCopies_TenKept;
+
+    [Test]
+    procedure TestRecycleOldBackups_NumbersOfOneSecond;
+
+    [Test]
+    procedure TestRecycleOldBackups_NoExtension;
+
+    [Test]
+    procedure TestRecycleOldBackups_LockedCopyDoesNotStopTheOthers;
+
+    [Test]
+    procedure TestRecycleOldBackups_BadParameters_NothingGone;
+
+    [Test]
+    procedure TestFolderAsOnDisk_SpellingOfTheDisk;
+
+    [Test]
+    procedure TestFolderAsOnDisk_NetworkPath_AsGiven;
+
+    [Test]
+    procedure TestFolderAsOnDisk_DotsAndWildcards_AsGiven;
+
+    [Test]
+    procedure TestDistinctFolderNames;
+
+    [Test]
+    procedure TestDistinctFolderNames_ParentsToo;
+
+    [Test]
+    procedure TestDistinctFolderNames_DriveRoot;
+
+    [Test]
+    procedure TestFolderNamesOf_SameFolderTwice_SameName;
+    {$ENDIF}
+
+    [Test]
+    procedure TestBytesFromFile;
+
+    [Test]
+    procedure TestBytesFromFile_OpenForWriting;
+
+    [Test]
+    procedure TestBytesFromFile_Missing_Raises;
+
+    [Test]
+    procedure TestMakeUniqueFileName;
+
+    [Test]
+    procedure TestMakeUniqueFileName_NoExtension;
 
     [Test]
     procedure TestExtractFirstFolder;
@@ -491,6 +601,15 @@ type
     [Test]
     procedure TestRecycleItemSilent_EmptyName_Raises;
     {$ENDIF}
+
+    [Test]
+    procedure TestOpenFileWaiting_ReadOnlyFile_RaisesAtOnce;
+
+    [Test]
+    procedure TestRecycleOldBackups_NoRecycleBin_AllCopiesStay;
+
+    [Test]
+    procedure TestFolderAsOnDisk_ShortName_BecomesLong;
   end;
 
 
@@ -591,7 +710,9 @@ type
 implementation
 
 uses
+  System.DateUtils,
   System.Masks,
+  System.RegularExpressions,
   System.StrUtils,
   System.Types,
   LightCore.AppData,
@@ -600,6 +721,7 @@ uses
 CONST
   MoveReplacePrefix = 'FileMoveReplace';   { FileMoveReplace deletes files (its renamed-aside old target), so its tests work under C:\test delete\ }
   RecycleSilentPrefix = 'RecycleSilent';   { RecycleItemSilent deletes files (to the Recycle Bin), so its tests work under C:\test delete\ }
+  SafeSavePrefix = 'SafeSave';             { AtomicReplaceFileEx replaces files and RecycleOldBackups recycles them, so their tests work under C:\test delete\ }
 
 
 procedure TTestLightCoreIO.Setup;
@@ -706,6 +828,710 @@ begin
   Assert.IsTrue(IsSubfolder('c:\Test\Sub\', 'c:\Test\'));
   Assert.IsTrue(IsSubfolder('c:\Test\', 'c:\Test\Sub\'));  { Order doesn't matter }
   Assert.IsFalse(IsSubfolder('c:\Test1\', 'c:\Test2\'));
+end;
+
+
+procedure TTestLightCoreIO.TestPathIsInFolder_Same;
+VAR Sub: string;
+begin
+  Sub:= FTestDir + PathDelim + 'Sub';
+  Assert.IsFalse(PathIsInFolder(FTestDir, FTestDir),                    'the same folder does not count by default');
+  Assert.IsTrue (PathIsInFolder(FTestDir, FTestDir, TRUE),              'the same folder');
+  Assert.IsTrue (PathIsInFolder(FTestDir + PathDelim, FTestDir, TRUE),  'a delimiter at the end of the path');
+  Assert.IsTrue (PathIsInFolder(FTestDir, FTestDir + PathDelim, TRUE),  'a delimiter at the end of the folder');
+  Assert.IsTrue (PathIsInFolder(Sub, FTestDir),                         'below');
+  Assert.IsTrue (PathIsInFolder(Sub, FTestDir, TRUE),                   'below, the same counts too');
+  Assert.IsFalse(PathIsInFolder(FTestDir, Sub, TRUE),                   'the parent is not in its subfolder');
+  Assert.IsFalse(PathIsInFolder(FTestDir + 'X', FTestDir, TRUE),        'a folder name that only starts the same');
+end;
+
+
+{ ExpandFileName('') gives the current folder, so an empty text must never reach it }
+procedure TTestLightCoreIO.TestPathIsInFolder_Empty;
+begin
+  Assert.IsFalse(PathIsInFolder('', GetCurrentDir, TRUE),    'no path');
+  Assert.IsFalse(PathIsInFolder('   ', GetCurrentDir, TRUE), 'a blank path');
+  Assert.IsFalse(PathIsInFolder(GetCurrentDir, '', TRUE),    'no folder');
+  Assert.IsFalse(PathIsInFolder('', '', TRUE),               'neither');
+end;
+
+
+{$IFDEF MSWINDOWS}
+{ Pure text: no drive is touched }
+procedure TTestLightCoreIO.TestPathIsInFolder_Cases;
+begin
+  Assert.IsTrue (PathIsInFolder('C:\A\B\x.md', 'c:\a\'));
+  Assert.IsTrue (PathIsInFolder('c:\a', 'C:\A', TRUE), 'the same folder in another case');
+  Assert.IsFalse(PathIsInFolder('C:\AB\x.md', 'C:\A'), 'a folder name that only starts the same');
+  Assert.IsFalse(PathIsInFolder('\\server\share\x.md', ''), 'no folder');
+  Assert.IsFalse(PathIsInFolder('\\server\share\x.md', '   '), 'a blank folder');
+end;
+
+
+procedure TTestLightCoreIO.TestPathIsInFolder_SlashesAndDots;
+begin
+  Assert.IsTrue (PathIsInFolder('C:\A\B\x.md', 'C:/A'),       'slashes in the folder');
+  Assert.IsTrue (PathIsInFolder('C:/A/B/x.md', 'C:\A'),       'slashes in the file name');
+  Assert.IsTrue (PathIsInFolder('C:\A\B\x.md', 'c:/a/'),      'slashes, other case, trailing slash');
+  Assert.IsTrue (PathIsInFolder('C:\A\B\x.md', 'C:\Z\..\A'),  'a folder with ..');
+  Assert.IsFalse(PathIsInFolder('C:\AB\x.md',  'C:/A'),       'a folder name that only starts the same');
+end;
+
+
+{ 'C:' is the drive here, on both sides, and not the current folder of that drive }
+procedure TTestLightCoreIO.TestPathIsInFolder_Drive;
+begin
+  Assert.IsTrue (PathIsInFolder('C:\A', 'C:'),          'a folder on a drive');
+  Assert.IsTrue (PathIsInFolder('C:\A', 'C:\'),         'a drive with a backslash');
+  Assert.IsFalse(PathIsInFolder('D:\A', 'C:\'),         'another drive');
+  Assert.IsTrue (PathIsInFolder('C:', 'C:\', TRUE),     'the drive is the same as its root');
+  Assert.IsFalse(PathIsInFolder('C:', 'C:\'),           'the drive does not lie in itself');
+  Assert.IsTrue (PathIsInFolder('\\server\share\A', '\\server\share'), 'a folder on a share');
+end;
+
+
+{ Asserted directly and not through a routine that walks a folder: a wrong answer there would walk a whole drive }
+procedure TTestLightCoreIO.TestIsDriveRoot;
+begin
+  Assert.IsTrue (IsDriveRoot('C:'),   'a drive without a backslash');
+  Assert.IsTrue (IsDriveRoot('C:\'),  'a drive with a backslash');
+  Assert.IsTrue (IsDriveRoot(' d:\ '), 'trimmed, without case');
+  Assert.IsTrue (IsDriveRoot('\\server\share'),  'a share');
+  Assert.IsTrue (IsDriveRoot('\\server\share\'), 'a share with a backslash');
+  Assert.IsTrue (IsDriveRoot(''),                  'an empty text counts as a drive');
+  Assert.IsFalse(IsDriveRoot('C:\Projects'),           'a folder on a drive');
+  Assert.IsFalse(IsDriveRoot('\\server\share\folder'), 'a folder on a share');
+end;
+
+
+{ Spellings that DirectoryExists accepts as the whole drive, but that a text compare alone would let through }
+procedure TTestLightCoreIO.TestIsDriveRoot_OtherSpellings;
+begin
+  Assert.IsTrue (IsDriveRoot('C:/'),            'a forward slash');
+  Assert.IsTrue (IsDriveRoot('C:\\'),           'two backslashes');
+  Assert.IsTrue (IsDriveRoot('C:\Projects\..'), 'a folder and its parent');
+  Assert.IsFalse(IsDriveRoot('C:/Projects'),    'a folder written with a forward slash');
+  Assert.IsFalse(IsDriveRoot('C:\Projects\.'),  'a folder and a dot');
+end;
+
+
+procedure TTestLightCoreIO.TestBytesToFileFlushed;
+VAR Path: string;
+begin
+  Path:= TPath.Combine(FTestDir, 'flushed.bin');
+  BytesToFileFlushed(Path, TBytes.Create(1, 0, 255, 26, 13));
+  Assert.AreEqual<TBytes>(TBytes.Create(1, 0, 255, 26, 13), TFile.ReadAllBytes(Path));
+  BytesToFileFlushed(Path, TBytes.Create(7, 8));
+  Assert.AreEqual<TBytes>(TBytes.Create(7, 8), TFile.ReadAllBytes(Path), 'a longer file is replaced, not only its start');
+  BytesToFileFlushed(Path, NIL);
+  Assert.AreEqual(0, Integer(Length(TFile.ReadAllBytes(Path))), 'no bytes give an empty file');
+end;
+
+
+procedure TTestLightCoreIO.TestBytesToFileFlushed_Raises;
+VAR Stream: TFileStream;
+begin
+  Stream:= TFileStream.Create(FTestFile, fmOpenRead OR fmShareExclusive);
+  TRY
+    Assert.WillRaise(procedure begin BytesToFileFlushed(FTestFile, TBytes.Create(1)); end, EFCreateError, 'a locked file');
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+  Assert.AreEqual('Test content', TFile.ReadAllText(FTestFile), 'the locked file is as before');
+end;
+
+
+procedure TTestLightCoreIO.TestAtomicReplaceFileEx;
+VAR Folder, Temp, Final: string;
+begin
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    Temp := Folder + 'data.tmp';
+    Final:= Folder + 'data.txt';
+    TFile.WriteAllText(Temp, 'first');
+    AtomicReplaceFileEx(Temp, Final);
+    Assert.AreEqual('first', TFile.ReadAllText(Final), 'the first save, with no old file');
+    Assert.IsFalse(FileExists(Temp), 'the temporary file is gone');
+
+    TFile.WriteAllText(Temp, 'second');
+    AtomicReplaceFileEx(Temp, Final);
+    Assert.AreEqual('second', TFile.ReadAllText(Final), 'the old file is replaced');
+    Assert.IsFalse(FileExists(Temp), 'the temporary file is gone again');
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+{ The error number of Windows, or 0 when the swap succeeded }
+function replaceError(CONST Temp, Final: string; OUT Reason: string): Integer;
+begin
+  Result:= 0;
+  Reason:= '';
+  TRY
+    AtomicReplaceFileEx(Temp, Final);
+  EXCEPT
+    on E: EOSError do
+     begin
+      Result:= E.ErrorCode;
+      Reason:= E.Message;
+     end;
+  END;
+end;
+
+
+{ Windows refuses to replace a read-only file, and to move a file that is open without sharing }
+procedure TTestLightCoreIO.TestAtomicReplaceFileEx_Refused_GivesReason;
+VAR
+  Folder, Temp, Final, Reason: string;
+  Holder: TFileStream;
+begin
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    Temp := Folder + 'data.tmp';
+    Final:= Folder + 'data.txt';
+    TFile.WriteAllText(Temp,  'new');
+    TFile.WriteAllText(Final, 'old');
+
+    Assert.IsTrue(SetFileAttributes(PChar(Final), FILE_ATTRIBUTE_READONLY), 'Precondition: a read-only file');
+    TRY
+      Assert.AreEqual(5, replaceError(Temp, Final, Reason), 'a read-only file: ERROR_ACCESS_DENIED');
+      Assert.Contains(Reason, SysErrorMessage(5), FALSE, 'the text of Windows');
+      Assert.IsFalse(AtomicReplaceFile(Temp, Final), 'AtomicReplaceFile answers FALSE and raises nothing');
+    FINALLY
+      SetFileAttributes(PChar(Final), FILE_ATTRIBUTE_NORMAL);
+    END;
+
+    Holder:= TFileStream.Create(Temp, fmOpenRead OR fmShareExclusive);
+    TRY
+      Assert.AreEqual(32, replaceError(Temp, Final, Reason), 'a temporary file that is still open: ERROR_SHARING_VIOLATION');
+      Assert.Contains(Reason, SysErrorMessage(32), FALSE, 'the text of Windows');
+    FINALLY
+      FreeAndNil(Holder);
+    END;
+
+    Assert.AreEqual('old', TFile.ReadAllText(Final), 'the old file is as before');
+    Assert.AreEqual('new', TFile.ReadAllText(Temp),  'the temporary file is still there');
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestAtomicReplaceFileEx_NoTempFile_GivesReason;
+VAR Folder, Reason: string;
+begin
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    TFile.WriteAllText(Folder + 'data.txt', 'old');
+    Assert.AreEqual(2, replaceError(Folder + 'data.tmp', Folder + 'data.txt', Reason), 'ERROR_FILE_NOT_FOUND');
+    Assert.AreEqual('old', TFile.ReadAllText(Folder + 'data.txt'), 'the old file is as before');
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestOpenFileWaiting_ReadsWritesAndCloses;
+VAR
+  Stream: THandleStream;
+  Other: TFileStream;
+  Bytes: TBytes;
+begin
+  Stream:= OpenFileWaiting(FTestFile, 0);
+  TRY
+    SetLength(Bytes, Stream.Size);
+    Stream.ReadBuffer(Bytes, Length(Bytes));
+    Assert.AreEqual('Test content', TEncoding.ASCII.GetString(Bytes), 'it reads');
+
+    Other:= TFileStream.Create(FTestFile, fmOpenRead OR fmShareDenyNone);
+    TRY
+      Assert.AreEqual(12, Integer(Other.Size), 'another program can read the file meanwhile');
+    FINALLY
+      FreeAndNil(Other);
+    END;
+    Assert.WillRaise(procedure begin TFileStream.Create(FTestFile, fmOpenWrite OR fmShareDenyNone).Free; end, EFOpenError, 'another program cannot write it meanwhile');
+
+    Bytes:= TEncoding.ASCII.GetBytes('Best');
+    Stream.Position:= 0;
+    Stream.WriteBuffer(Bytes, Length(Bytes));
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+
+  Assert.AreEqual('Best content', TFile.ReadAllText(FTestFile), 'it writes');
+  Assert.IsFalse(FileIsLockedRW(FTestFile), 'the freed stream has closed the file');
+end;
+
+
+{ Another thread holds the file for half a second }
+procedure TTestLightCoreIO.TestOpenFileWaiting_LockEndsInTime;
+VAR
+  Holder: TFileStream;
+  Stream: THandleStream;
+  Releaser: TThread;
+  Start: UInt64;
+  Waited: Int64;
+begin
+  Stream:= NIL;
+  Holder:= TFileStream.Create(FTestFile, fmOpenReadWrite OR fmShareExclusive);
+  Start := GetTickCount64;
+  Releaser:= TThread.CreateAnonymousThread(
+    procedure
+    begin
+      Sleep(500);
+      FreeAndNil(Holder);
+    end);
+  Releaser.FreeOnTerminate:= FALSE;
+  Releaser.Start;
+  TRY
+    Stream:= OpenFileWaiting(FTestFile, 30000);
+    Waited:= GetTickCount64 - Start;
+    Assert.AreEqual(12, Integer(Stream.Size), 'the file is open');
+    Assert.IsTrue(Waited >= 400,   'it had to wait for the other one, ms: '+ IntToStr(Waited));
+    Assert.IsTrue(Waited <  4000,  'it opens the file soon after it is free, ms: '+ IntToStr(Waited));
+  FINALLY
+    Releaser.WaitFor;
+    FreeAndNil(Releaser);
+    FreeAndNil(Stream);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestOpenFileWaiting_StaysLocked_Raises;
+VAR
+  Holder: TFileStream;
+  Start: UInt64;
+  Waited: Int64;
+  Reason: string;
+begin
+  Reason:= '';
+  Holder:= TFileStream.Create(FTestFile, fmOpenRead OR fmShareExclusive);
+  TRY
+    Start:= GetTickCount64;
+    TRY
+      OpenFileWaiting(FTestFile, 300).Free;
+    EXCEPT
+      on E: EStreamError do Reason:= E.Message;
+    END;
+    Waited:= GetTickCount64 - Start;
+    Assert.AreEqual('Cannot open the file '+ FTestFile+ ': '+ SysErrorMessage(32), Reason, 'ERROR_SHARING_VIOLATION');
+    Assert.IsTrue(Waited >= 300,  'it waits the whole time, ms: '+ IntToStr(Waited));
+    Assert.IsTrue(Waited <  2500, 'and not much longer, ms: '+ IntToStr(Waited));
+
+    Start:= GetTickCount64;
+    Assert.WillRaise(procedure begin OpenFileWaiting(FTestFile, 0).Free; end, EStreamError, 'one try');
+    Waited:= GetTickCount64 - Start;
+    Assert.IsTrue(Waited < 2000, 'no wait at all, ms: '+ IntToStr(Waited));
+  FINALLY
+    FreeAndNil(Holder);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestOpenFileWaiting_NoSuchFile_RaisesAtOnce;
+VAR
+  Start: UInt64;
+  Waited: Int64;
+begin
+  Start:= GetTickCount64;
+  Assert.WillRaise(procedure begin OpenFileWaiting(FTestFile + '.missing', 30000).Free; end, EStreamError);
+  Waited:= GetTickCount64 - Start;
+  Assert.IsTrue(Waited < 15000, 'a missing file is not waited for, ms: '+ IntToStr(Waited));
+  Assert.IsFalse(FileExists(FTestFile + '.missing'), 'it creates no file');
+end;
+
+
+procedure TTestLightCoreIO.TestBackupFileDated;
+VAR Name, Before, After, DestFolder: string;
+begin
+  DestFolder:= FTestDir + '\Copies\Old';
+  Before:= 'test - '+ FormatDateTime('yyyy"-"mm"-"dd hhnnss', Now)+ '.txt';
+  Name  := BackupFileDated(FTestFile, DestFolder);
+  After := 'test - '+ FormatDateTime('yyyy"-"mm"-"dd hhnnss', Now)+ '.txt';
+
+  Assert.AreEqual('Test content', TFile.ReadAllText(Name), 'the copy, in a folder that did not exist');
+  Assert.AreEqual(DestFolder, ExtractFileDir(Name));
+  Name:= ExtractFileName(Name);
+  Assert.IsTrue(TRegEx.IsMatch(Name, '^test - \d{4}-\d\d-\d\d \d{6}\.txt$'), 'the form of the name: '+ Name);
+  Assert.IsTrue((Name >= Before) AND (Name <= After), 'the time in the name is now: '+ Name);
+  Assert.AreEqual('Test content', TFile.ReadAllText(FTestFile), 'the file itself stays');
+end;
+
+
+procedure TTestLightCoreIO.TestBackupFileDated_ThreeInOneSecond;
+VAR First, Second, Third: string;
+begin
+  while MilliSecondOf(Now) > 300 do Sleep(10);         { So that the three copies are made in the same second }
+  First := BackupFileDated(FTestFile, FTestDir);
+  TFile.WriteAllText(FTestFile, 'Changed');
+  Second:= BackupFileDated(FTestFile, FTestDir);
+  Third := BackupFileDated(FTestFile, FTestDir);
+
+  Assert.AreEqual(ChangeFileExt(First, '')+ ' (2).txt', Second);
+  Assert.AreEqual(ChangeFileExt(First, '')+ ' (3).txt', Third);
+  Assert.AreEqual('Test content', TFile.ReadAllText(First), 'the first copy is not overwritten');
+  Assert.AreEqual('Changed', TFile.ReadAllText(Second));
+end;
+
+
+procedure TTestLightCoreIO.TestBackupFileDated_CannotCopy_Raises;
+VAR Holder: TFileStream;
+begin
+  Assert.WillRaise(procedure begin BackupFileDated(FTestDir + '\missing.txt', FTestDir); end, EFileNotFoundException, 'no such file');
+  Assert.WillRaiseDescendant(procedure begin BackupFileDated(FTestFile, FTestFile + '\Sub'); end, EInOutError, 'a folder that cannot be made');
+  Holder:= TFileStream.Create(FTestFile, fmOpenRead OR fmShareExclusive);
+  TRY
+    Assert.WillRaise(procedure begin BackupFileDated(FTestFile, FTestDir); end, EInOutError, 'a locked file');
+  FINALLY
+    FreeAndNil(Holder);
+  END;
+  Assert.AreEqual(1, Integer(Length(TDirectory.GetFiles(FTestDir))), 'no half copy is left');
+end;
+
+
+procedure makeFiles(CONST Folder: string; CONST Names: TArray<string>);
+VAR Name: string;
+begin
+  for Name in Names do
+    TFile.WriteAllText(Folder + Name, 'throwaway file of a test');
+end;
+
+
+{ The files of a folder, sorted, with | between them }
+function namesIn(CONST Folder: string): string;
+VAR
+  List: TStringList;
+  FileName: string;
+begin
+  List:= TStringList.Create;
+  TRY
+    List.UseLocale:= FALSE;
+    for FileName in TDirectory.GetFiles(Folder) do
+      List.Add(ExtractFileName(FileName));
+    List.Sort;
+    Result:= string.Join('|', List.ToStringArray);
+  FINALLY
+    FreeAndNil(List);
+  END;
+end;
+
+
+{ TRUE when the Recycle Bin of that drive holds a file that lay at FullName.
+  Windows keeps the old path of each recycled file, as UTF-16, in a small file '$I...' in '<drive>\$Recycle.Bin\<user>\'. }
+function isInRecycleBin(CONST FullName: string): Boolean;
+VAR
+  Root: string;
+  User, Info: TSearchRec;
+begin
+  Result:= FALSE;
+  Root:= ExtractFileDrive(FullName) + '\$Recycle.Bin\';
+  if FindFirst(Root + 'S-*', faAnyFile, User) <> 0 then EXIT;
+  TRY
+    repeat
+      if FindFirst(Root + User.Name + '\$I*', faAnyFile, Info) = 0 then         { The folder of another user cannot be read }
+        TRY
+          repeat
+            if (Info.TimeStamp > Now - 1 / 24)
+            AND ContainsText(TEncoding.Unicode.GetString(TFile.ReadAllBytes(Root + User.Name + '\' + Info.Name)), FullName)
+            then EXIT(TRUE);
+          until FindNext(Info) <> 0;
+        FINALLY
+          System.SysUtils.FindClose(Info);
+        END;
+    until FindNext(User) <> 0;
+  FINALLY
+    System.SysUtils.FindClose(User);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestRecycleOldBackups_ElevenCopies_TenKept;
+VAR
+  Folder, Name: string;
+  Others: TArray<string>;
+begin
+  Others:= ['Notes.md', 'Notes - 2020-01-01 101010.txt', 'Notes - 2020-01-01.md', 'Notes - 2020-01-01 10101x.md', 'Notes - 2020-01-01 101010 (x).md',
+            'Notes - 2020.01.01 101010.md', 'Notes - 2020-01-01 101010 - mine.md', 'Notes - old - 2020-01-01 101010.md', 'My Notes - 2020-01-01 101010.md'];
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    Assert.IsTrue(DriveHasRecycleBin(Folder), 'Precondition: a drive with a Recycle Bin');
+    makeFiles(Folder, Others);
+    makeFiles(Folder, ['Notes - 2026-01-02 000000.md', 'Notes - 2026-01-01 235959.md', 'Notes - 2026-01-03 000000.md', 'Notes - 2026-02-01 000000.md', 'Notes - 2026-02-02 000000.md',
+                       'Notes - 2026-02-03 000000.md', 'Notes - 2026-02-04 000000.md', 'Notes - 2026-02-05 000000.md', 'Notes - 2026-02-06 000000.md', 'Notes - 2026-02-07 000000.md']);
+    RecycleOldBackups('C:\Work\Notes.md', Folder + 'Notes - 2026-02-07 000000.md', 10);
+    Assert.IsTrue(FileExists(Folder + 'Notes - 2026-01-01 235959.md'), 'ten copies: all stay');
+
+    makeFiles(Folder, ['Notes - 2026-02-08 000000.md']);
+    RecycleOldBackups('C:\Work\Notes.md', Folder + 'Notes - 2026-02-08 000000.md', 10);
+    Assert.IsFalse(FileExists(Folder + 'Notes - 2026-01-01 235959.md'), 'eleven copies: the oldest one is gone');
+    Assert.IsTrue (isInRecycleBin(Folder + 'Notes - 2026-01-01 235959.md'), 'it is in the Recycle Bin, not deleted for good');
+    Assert.IsTrue (FileExists(Folder + 'Notes - 2026-01-02 000000.md'), 'the next one stays');
+    for Name in Others do
+      Assert.IsTrue(FileExists(Folder + Name), 'no copy of Notes.md, so it stays: '+ Name);
+    Assert.AreEqual(19, Integer(Length(TDirectory.GetFiles(Folder))), 'ten copies and nine other files');
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+{ (10) is newer than (9), and the copy without a number is the first of its second. A hidden copy counts too.
+  The new copy stays even when its time is the oldest, for example after the clock was set back. }
+procedure TTestLightCoreIO.TestRecycleOldBackups_NumbersOfOneSecond;
+VAR Folder: string;
+begin
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    makeFiles(Folder, ['Notes - 2026-01-01 000000.md', 'Notes - 2026-01-02 000000.md', 'Notes - 2026-01-02 000000 (2).md', 'Notes - 2026-01-02 000000 (9).md', 'Notes - 2026-01-02 000000 (10).md']);
+    Assert.IsTrue(SetFileAttributes(PChar(Folder + 'Notes - 2026-01-02 000000 (2).md'), FILE_ATTRIBUTE_HIDDEN), 'Precondition: a hidden copy');
+    RecycleOldBackups('Notes.md', Folder + 'Notes - 2026-01-01 000000.md', 4);
+    Assert.AreEqual('Notes - 2026-01-01 000000.md|Notes - 2026-01-02 000000 (10).md|Notes - 2026-01-02 000000 (2).md|Notes - 2026-01-02 000000 (9).md', namesIn(Folder), 'the copy without a number is the oldest');
+    RecycleOldBackups('Notes.md', Folder + 'Notes - 2026-01-01 000000.md', 3);
+    Assert.AreEqual('Notes - 2026-01-01 000000.md|Notes - 2026-01-02 000000 (10).md|Notes - 2026-01-02 000000 (9).md', namesIn(Folder));
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestRecycleOldBackups_NoExtension;
+VAR Folder: string;
+begin
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    makeFiles(Folder, ['README - 2026-01-01 000000', 'README - 2026-01-01 000000 (2)', 'README - 2026-01-01 000000.md']);
+    RecycleOldBackups('README', Folder + 'README - 2026-01-01 000000 (2)', 1);
+    Assert.AreEqual('README - 2026-01-01 000000 (2)|README - 2026-01-01 000000.md', namesIn(Folder), 'the copy of README.md is another file');
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestRecycleOldBackups_LockedCopyDoesNotStopTheOthers;
+VAR
+  Folder: string;
+  Holder: TFileStream;
+begin
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    makeFiles(Folder, ['Notes - 2026-01-01 000000.md', 'Notes - 2026-01-02 000000.md', 'Notes - 2026-01-03 000000.md']);
+    Holder:= TFileStream.Create(Folder + 'Notes - 2026-01-01 000000.md', fmOpenRead OR fmShareExclusive);
+    TRY
+      RecycleOldBackups('Notes.md', Folder + 'Notes - 2026-01-03 000000.md', 1);
+      Assert.AreEqual('Notes - 2026-01-01 000000.md|Notes - 2026-01-03 000000.md', namesIn(Folder), 'the locked copy and the new one');
+    FINALLY
+      FreeAndNil(Holder);
+    END;
+    RecycleOldBackups('Notes.md', Folder + 'Notes - 2026-01-03 000000.md', 1);
+    Assert.AreEqual('Notes - 2026-01-03 000000.md', namesIn(Folder), 'the next call takes the copy that is free now');
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestRecycleOldBackups_BadParameters_NothingGone;
+VAR Folder: string;
+begin
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    makeFiles(Folder, ['Notes - 2026-01-01 000000.md', 'Notes - 2026-01-02 000000.md']);
+    Assert.WillRaise(procedure begin RecycleOldBackups('Notes.md', Folder + 'Notes - 2026-01-02 000000.md', 0); end, EArgumentException, 'no copy to keep');
+    Assert.WillRaise(procedure begin RecycleOldBackups('Notes.md', '', 1); end, EArgumentException, 'no new copy');
+    Assert.AreEqual('Notes - 2026-01-01 000000.md|Notes - 2026-01-02 000000.md', namesIn(Folder));
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestFolderAsOnDisk_SpellingOfTheDisk;
+VAR Folder, OnDisk: string;
+begin
+  Folder:= FTestDir + '\Harbor Town';
+  TDirectory.CreateDirectory(Folder);
+  OnDisk:= '\'+ ExtractFileName(FTestDir)+ '\Harbor Town';
+  Assert.EndsWith(OnDisk, FolderAsOnDisk(LowerCase(Folder) + '\'), FALSE);
+  Assert.EndsWith(OnDisk, FolderAsOnDisk(StringReplace(UpperCase(Folder), '\', '/', [rfReplaceAll])), FALSE, 'forward slashes');
+  Assert.AreEqual(UpCase(Folder[1]), FolderAsOnDisk(LowerCase(Folder))[1], 'a capital drive letter');
+  Assert.EndsWith('\Harbor Town\gone', FolderAsOnDisk(LowerCase(Folder) + '\gone'), FALSE, 'a part that does not exist stays as given');
+  Assert.AreEqual('C:\', FolderAsOnDisk('c:\'), FALSE);
+  Assert.AreEqual('C:\', FolderAsOnDisk('c:'), FALSE);
+  Assert.AreEqual('', FolderAsOnDisk(''), FALSE);
+end;
+
+
+{ The Windows folder in the form \\?\C:\... begins as a network path does, but it exists on every PC: a lookup would correct its letters }
+procedure TTestLightCoreIO.TestFolderAsOnDisk_NetworkPath_AsGiven;
+VAR Existing: string;
+begin
+  Existing:= '\\?\' + UpperCase(ExcludeTrailingPathDelimiter(System.SysUtils.GetEnvironmentVariable('SystemRoot'))) + '\SYSTEM32';
+  Assert.IsTrue(System.SysUtils.DirectoryExists(Existing), 'Precondition: the folder of the test');
+  Assert.AreEqual(Existing, FolderAsOnDisk(Existing), FALSE);
+  Assert.AreEqual('\\NoSuchServer\share\Harbor Town', FolderAsOnDisk('\\NoSuchServer\share\Harbor Town\'), FALSE);
+  Assert.AreEqual('\\NoSuchServer\share\Harbor',      FolderAsOnDisk('//NoSuchServer/share/Harbor'), FALSE);
+end;
+
+
+procedure TTestLightCoreIO.TestFolderAsOnDisk_DotsAndWildcards_AsGiven;
+VAR Folder, OnDisk: string;
+begin
+  Folder:= FTestDir + '\Harbor';
+  TDirectory.CreateDirectory(Folder);
+  OnDisk:= '\'+ ExtractFileName(FTestDir);
+  Assert.EndsWith(OnDisk+ '\Harbor\..\Harbor', FolderAsOnDisk(LowerCase(Folder) + '\..\harbor'), FALSE);
+  Assert.EndsWith(OnDisk+ '\.\Harbor', FolderAsOnDisk(LowerCase(FTestDir) + '\.\harbor'), FALSE);
+  Assert.EndsWith(OnDisk+ '\*', FolderAsOnDisk(LowerCase(FTestDir) + '\*'), FALSE);
+  Assert.EndsWith(OnDisk+ '\harbo?', FolderAsOnDisk(LowerCase(FTestDir) + '\harbo?'), FALSE, 'the folder Harbor fits, but it is not meant');
+end;
+
+
+procedure TTestLightCoreIO.TestOpenFileWaiting_ReadOnlyFile_RaisesAtOnce;
+VAR
+  Start: UInt64;
+  Waited: Int64;
+begin
+  Assert.IsTrue(SetFileAttributes(PChar(FTestFile), FILE_ATTRIBUTE_READONLY), 'Precondition: a read-only file');
+  TRY
+    Start:= GetTickCount64;
+    Assert.WillRaise(procedure begin OpenFileWaiting(FTestFile, 6000).Free; end, EStreamError);
+    Waited:= GetTickCount64 - Start;
+  FINALLY
+    SetFileAttributes(PChar(FTestFile), FILE_ATTRIBUTE_NORMAL);
+  END;
+  Assert.IsTrue(Waited < 4000, 'no right to write: waiting would not help, ms: '+ IntToStr(Waited));
+end;
+
+
+{ A drive letter made with subst has no Recycle Bin: a file "recycled" there is deleted for good }
+procedure TTestLightCoreIO.TestRecycleOldBackups_NoRecycleBin_AllCopiesStay;
+VAR
+  Folder, Drive: string;
+  Letter: Char;
+begin
+  Drive:= '';
+  for Letter:= 'D' to 'Z' do
+    if (Winapi.Windows.GetLogicalDrives AND (DWORD(1) shl (Ord(Letter) - Ord('A')))) = 0
+    then Drive:= Letter + ':';
+  Assert.AreNotEqual('', Drive, 'Precondition: a free drive letter');
+
+  Folder:= NewDeleteTestFolder(SafeSavePrefix);
+  TRY
+    makeFiles(Folder, ['Notes - 2026-01-01 000000.md', 'Notes - 2026-01-02 000000.md', 'Notes - 2026-01-03 000000.md']);
+    Assert.IsTrue(DefineDosDevice(0, PChar(Drive), PChar(ExcludeTrailingPathDelimiter(Folder))), 'Precondition: the drive '+ Drive);
+    TRY
+      Assert.IsTrue(FileExists(Drive + '\Notes - 2026-01-01 000000.md'), 'Precondition: the drive shows the folder');
+      RecycleOldBackups('Notes.md', Drive + '\Notes - 2026-01-03 000000.md', 1);
+      Assert.AreEqual('Notes - 2026-01-01 000000.md|Notes - 2026-01-02 000000.md|Notes - 2026-01-03 000000.md', namesIn(Folder));
+    FINALLY
+      Assert.IsTrue(DefineDosDevice(DDD_REMOVE_DEFINITION, PChar(Drive), NIL), 'The test must remove its drive '+ Drive);
+    END;
+  FINALLY
+    DeleteDeleteTestFolder(Folder, SafeSavePrefix);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestFolderAsOnDisk_ShortName_BecomesLong;
+VAR
+  Long: string;
+  Short: array[0..MAX_PATH] of Char;
+begin
+  Long:= System.SysUtils.GetEnvironmentVariable('ProgramFiles');
+  Assert.IsTrue(GetShortPathName(PChar(Long), Short, Length(Short)) > 0, 'Precondition: '+ Long);
+  if Pos('~', Short) = 0
+  then Assert.Pass('Skipped: this drive makes no short names');
+  Assert.EndsWith('\'+ ExtractFileName(Long), FolderAsOnDisk(Short), FALSE, Short);
+end;
+
+
+procedure TTestLightCoreIO.TestDistinctFolderNames;
+begin
+  Assert.AreEqual('Viewer|Printer', string.Join('|', DistinctFolderNames(['C:\Demo\Viewer', 'C:\Demo\Printer\'])), FALSE, 'different names');
+  Assert.AreEqual('Viewer\Source|Printer\source|Editor\Source|Docs',
+                  string.Join('|', DistinctFolderNames(['C:\Demo\Viewer\Source', 'C:\Demo\Printer\source', 'D:\Editor\Source\', 'C:\Demo\Docs'])), FALSE, 'three folders with the same last name');
+  Assert.AreEqual(0, Integer(Length(DistinctFolderNames(NIL))), 'an empty list');
+end;
+
+
+{ A name gets only as long as it must: Editor\Source differs already }
+procedure TTestLightCoreIO.TestDistinctFolderNames_ParentsToo;
+begin
+  Assert.AreEqual('One\Viewer\Source|Two\Viewer\Source|Editor\Source',
+                  string.Join('|', DistinctFolderNames(['C:\One\Viewer\Source', 'C:\Two\Viewer\Source', 'C:\One\Editor\Source'])), FALSE);
+end;
+
+
+{ A folder with no parent left is given whole }
+procedure TTestLightCoreIO.TestDistinctFolderNames_DriveRoot;
+begin
+  Assert.AreEqual('D:\Source|Work\Source', string.Join('|', DistinctFolderNames(['D:\Source', 'C:\Work\Source'])), FALSE);
+  Assert.AreEqual('C:\|D:\', string.Join('|', DistinctFolderNames(['C:\', 'D:\'])), FALSE);
+  Assert.AreEqual('C:\Source|D:\Source', string.Join('|', DistinctFolderNames(['C:\Source', 'D:\Source'])), FALSE);
+end;
+
+
+procedure TTestLightCoreIO.TestFolderNamesOf_SameFolderTwice_SameName;
+begin
+  Assert.AreEqual('Viewer||Viewer|Printer', string.Join('|', FolderNamesOf(['C:\Demo\Viewer', '', 'c:\demo\viewer', 'C:\Demo\Printer'])), FALSE);
+  Assert.AreEqual('One\Source|Two\Source|One\Source', string.Join('|', FolderNamesOf(['C:\One\Source', 'C:\Two\Source', 'C:\One\Source'])), FALSE, 'told apart, and twice');
+end;
+{$ENDIF}
+
+
+procedure TTestLightCoreIO.TestBytesFromFile;
+VAR Path: string;
+begin
+  Path:= TPath.Combine(FTestDir, 'bytes.bin');
+  TFile.WriteAllBytes(Path, TBytes.Create(1, 0, 255, 26, 13));
+  Assert.AreEqual<TBytes>(TBytes.Create(1, 0, 255, 26, 13), BytesFromFile(Path));
+  TFile.WriteAllBytes(Path, NIL);
+  Assert.AreEqual(0, Integer(Length(BytesFromFile(Path))), 'an empty file is no error');
+end;
+
+
+procedure TTestLightCoreIO.TestBytesFromFile_OpenForWriting;
+VAR
+  Path: string;
+  Stream: TFileStream;
+begin
+  Path:= TPath.Combine(FTestDir, 'open.bin');
+  TFile.WriteAllBytes(Path, TBytes.Create(4, 5, 6));
+  Stream:= TFileStream.Create(Path, fmOpenReadWrite OR fmShareDenyNone);
+  TRY
+    Assert.AreEqual<TBytes>(TBytes.Create(4, 5, 6), BytesFromFile(Path));
+  FINALLY
+    FreeAndNil(Stream);
+  END;
+end;
+
+
+procedure TTestLightCoreIO.TestBytesFromFile_Missing_Raises;
+begin
+  Assert.WillRaise(procedure begin BytesFromFile(FTestFile + '.missing'); end, EFOpenError);
+end;
+
+
+procedure TTestLightCoreIO.TestMakeUniqueFileName;
+VAR Base: string;
+begin
+  Base:= FTestDir + PathDelim;
+  Assert.AreEqual(Base + 'free.txt', MakeUniqueFileName(Base + 'free.txt'), FALSE, 'a free name stays');
+  Assert.AreEqual(Base + 'test (2).txt', MakeUniqueFileName(FTestFile), FALSE);
+  TFile.WriteAllText(Base + 'test (2).txt', 'x');
+  Assert.AreEqual(Base + 'test (3).txt', MakeUniqueFileName(FTestFile), FALSE);
+  Assert.IsFalse(FileExists(Base + 'test (3).txt'), 'it creates nothing');
+end;
+
+
+procedure TTestLightCoreIO.TestMakeUniqueFileName_NoExtension;
+VAR Path: string;
+begin
+  Path:= FTestDir + PathDelim + 'README';
+  TFile.WriteAllText(Path, 'x');
+  Assert.AreEqual(Path + ' (2)', MakeUniqueFileName(Path), FALSE);
 end;
 
 procedure TTestLightCoreIO.TestExtractFirstFolder;
@@ -2093,8 +2919,7 @@ end;
 
 {$IFDEF MSWINDOWS}
 { ListFilesOf must list the files of a subfolder whose path is longer than MAXPATH, in the plain form (no \\?\ prefix).
-  Until 2026-12-13 it skipped such a subfolder with a warning, so DHC Dashboard and TokenVampire logged 5 warnings per scan
-  of c:\Users\trei\.claude\projects\, and a transcript in a long folder would have been missing from every total.
+  A routine that skips such a subfolder gives a list with files missing.
   The subfolder and its file are made in the \\?\ form, so the length limit of the plain form does not matter. }
 procedure TTestLightCoreIO.TestListFilesOf_LongSubfolder_Listed;
 CONST

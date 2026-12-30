@@ -71,6 +71,8 @@ type
     [Test] procedure Selector_PreselectsDefaultThemeWhenNothingConfigured;
     [Test] procedure Selector_ClickAppliesStyleAtNextIdle;
     [Test] procedure Selector_ClosingSetsCaFree;
+    [Test] procedure Selector_EditorButtonHasTheDefaultLink;
+    [Test] procedure Selector_WithoutALinkHidesTheEditorButton;
   end;
 
 implementation
@@ -86,6 +88,7 @@ uses
 
 CONST
   BrokenStyleName = 'ZZ Broken (test).vsf';
+  EditorLink      = 'https://www.bionixwallpaper.com/downloads/Skin_Designer/index.html';    { Written here, not taken from the unit: programs that set no link of their own rely on it }
 
 
 {-----------------------------------------------------------------------------------------------------------------------
@@ -146,6 +149,7 @@ end;
 
 procedure TTestFormSkinsDisk.TearDown;
 begin
+  TFormStyleDisk.SkinEditorLink:= EditorLink;
   RestoreWindowsStyle;
   ClearIniKeys;
   if FBrokenFile <> ''
@@ -519,6 +523,35 @@ begin
     Action:= caNone;
     Form.FormClose(Form, Action);
     Assert.AreEqual(caFree, Action, 'The dialog must free itself on close, otherwise every open leaks a form');
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+procedure TTestFormSkinsDisk.Selector_EditorButtonHasTheDefaultLink;
+var
+  Form: TFormStyleDisk;
+begin
+  Assert.AreEqual(EditorLink, TFormStyleDisk.SkinEditorLink);
+  Form:= TFormStyleDisk.Create(NIL);
+  try
+    Assert.IsTrue(Form.btnSkinEditor.Visible, 'A program that sets no link keeps the button "Create skin"');
+  finally
+    FreeAndNil(Form);
+  end;
+end;
+
+
+procedure TTestFormSkinsDisk.Selector_WithoutALinkHidesTheEditorButton;
+var
+  Form: TFormStyleDisk;
+begin
+  Assert.IsFalse(FileExists(AppData.AppSysDir + 'StyleDesigner.exe'), 'Precondition: with a local editor the button stays');
+  TFormStyleDisk.SkinEditorLink:= '';
+  Form:= TFormStyleDisk.Create(NIL);
+  try
+    Assert.IsFalse(Form.btnSkinEditor.Visible, 'Without a link and without a local editor the button has nothing to open');
   finally
     FreeAndNil(Form);
   end;

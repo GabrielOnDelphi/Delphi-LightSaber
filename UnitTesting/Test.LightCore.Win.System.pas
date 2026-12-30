@@ -14,6 +14,7 @@ interface
 uses
   DUnitX.TestFramework,
   System.SysUtils,
+  System.Win.Registry,
   Winapi.Windows,
   LightCore.Win.System;
 
@@ -41,6 +42,10 @@ type
 
     [Test]
     procedure TestGetWin32ErrorString_AccessDenied;
+
+    { Settings of Windows }
+    [Test]
+    procedure TestWindowsAnimates_IsTheSettingOfTheUser;
   end;
 {$ENDIF}
 
@@ -107,6 +112,26 @@ var
 begin
   Msg:= GetWin32ErrorString(ERROR_ACCESS_DENIED);
   Assert.IsNotEmpty(Msg, 'Error message should not be empty');
+end;
+
+
+{ Windows keeps this setting also in the registry: bit 1 of the fifth byte of UserPreferencesMask.
+  Measured on Windows 11: the bit is set, and the UISettings.AnimationsEnabled of WinRT answers True at the same time.
+  The test only reads: to switch the setting would switch it for the whole desktop. }
+procedure TTestSystem.TestWindowsAnimates_IsTheSettingOfTheUser;
+VAR
+  Reg: TRegistry;
+  Mask: array[0..7] of Byte;
+begin
+  FillChar(Mask, SizeOf(Mask), 0);
+  Reg:= TRegistry.Create(KEY_READ);
+  TRY
+    Assert.IsTrue(Reg.OpenKeyReadOnly('Control Panel\Desktop'), 'the key Control Panel\Desktop');
+    Assert.AreEqual(8, Reg.ReadBinaryData('UserPreferencesMask', Mask, SizeOf(Mask)), 'the bytes of UserPreferencesMask');
+  FINALLY
+    FreeAndNil(Reg);
+  END;
+  Assert.AreEqual((Mask[4] AND 2) <> 0, WindowsAnimates);
 end;
 
 

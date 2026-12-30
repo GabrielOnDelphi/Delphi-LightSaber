@@ -161,6 +161,7 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
+        <DCCReference Include="Test.ChildProgram.pas"/>
         <DCCReference Include="Test.LightCore.EncodeCRC.pas"/>
         <DCCReference Include="Test.LightCore.EncodeXOR.pas"/>
         <DCCReference Include="Test.LightCore.StringList.pas"/>
@@ -287,6 +288,16 @@
         <DCCReference Include="..\LightCore.Hw.ProcessDiskMonitor.pas"/>
         <DCCReference Include="Test.LightCore.ExeVersion.pas"/>
         <DCCReference Include="..\LightCore.ExeVersion.pas"/>
+        <DCCReference Include="Test.LightCore.VersionText.pas"/>
+        <DCCReference Include="..\LightCore.VersionText.pas"/>
+        <DCCReference Include="Test.LightCore.RecordFile.pas"/>
+        <DCCReference Include="..\LightCore.RecordFile.pas"/>
+        <DCCReference Include="Test.LightCore.JobThread.pas"/>
+        <DCCReference Include="..\LightCore.JobThread.pas"/>
+        <DCCReference Include="Test.LightCore.ColorList.pas"/>
+        <DCCReference Include="..\LightCore.ColorList.pas"/>
+        <DCCReference Include="Test.LightCore.SortTable.pas"/>
+        <DCCReference Include="..\LightCore.SortTable.pas"/>
         <DCCReference Include="Test.LightCore.Sound.pas"/>
         <DCCReference Include="..\LightCore.Sound.pas"/>
         <DCCReference Include="Test.LightCore.Win.Sound.pas"/>
@@ -323,10 +334,20 @@
         <DCCReference Include="..\LightCore.SystemTime.pas"/>
         <DCCReference Include="Test.LightCore.Win.SystemTime.pas"/>
         <DCCReference Include="..\LightCore.Win.SystemTime.pas"/>
+        <DCCReference Include="Test.LightCore.Win.IniEncoding.pas"/>
+        <DCCReference Include="..\LightCore.Win.IniEncoding.pas"/>
+        <DCCReference Include="Test.LightCore.Win.NumberIcon.pas"/>
+        <DCCReference Include="..\LightCore.Win.NumberIcon.pas"/>
+        <DCCReference Include="Test.LightCore.Win.ShellIcon.pas"/>
+        <DCCReference Include="..\LightCore.Win.ShellIcon.pas"/>
         <DCCReference Include="Test.LightCore.Win.FrameTimer.pas"/>
         <DCCReference Include="..\LightCore.Win.FrameTimer.pas"/>
         <DCCReference Include="Test.LightCore.Win.DPAPI.pas"/>
+        <DCCReference Include="Test.LightCore.Win.RunProgram.pas"/>
+        <DCCReference Include="Test.LightCore.Win.FolderId.pas"/>
         <DCCReference Include="..\LightCore.Win.DPAPI.pas"/>
+        <DCCReference Include="..\LightCore.Win.RunProgram.pas"/>
+        <DCCReference Include="..\LightCore.Win.FolderId.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

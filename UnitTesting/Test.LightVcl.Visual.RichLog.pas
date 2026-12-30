@@ -248,6 +248,12 @@ type
     procedure TestScrollBar_VisibleOnlyWhenNeeded;
 
     [Test]
+    procedure TestScrollBar_ThumbShowsThePartInView;
+
+    [Test]
+    procedure TestScrollBar_LogShrinksAndGrows;
+
+    [Test]
     procedure TestScrollBar_Padding_NoAlignPerMessage;
 
     [Test]
@@ -444,6 +450,13 @@ begin
     if RichLog.Controls[i] is TScrollBar
     then EXIT(TScrollBar(RichLog.Controls[i]));
   Assert.IsNotNull(Result, 'The control must hold its own TScrollBar');
+end;
+
+
+{ Where the thumb stops at the bottom of the bar. Windows draws the thumb as PageSize of the Max+1 entries. }
+function LastPosition(Bar: TScrollBar): Integer;
+begin
+  Result:= Bar.Max - Bar.PageSize + 1;
 end;
 
 
@@ -1672,7 +1685,7 @@ begin
   Assert.IsTrue(LastPos.Y + Pitch <= RichLog.ClientHeight, 'The last entry must be on screen. Its top: ' + IntToStr(LastPos.Y) + ', client height: ' + IntToStr(RichLog.ClientHeight));
   Assert.AreEqual(ManyEntries - RichLog.Lines.Count, RichLog.TopEntry, 'The page ends with the last entry: its top entry is the total minus the drawn entries');
 
-  Assert.AreEqual(ChildScrollBar(RichLog).Max, ChildScrollBar(RichLog).Position, 'The scroll bar is at the bottom');
+  Assert.AreEqual(LastPosition(ChildScrollBar(RichLog)), ChildScrollBar(RichLog).Position, 'The scroll bar is at the bottom');
   Assert.AreEqual(ChildScrollBar(RichLog).Position, RichLog.TopEntry);
 end;
 
@@ -1815,7 +1828,7 @@ begin
     Assert.AreEqual('Tall.' + IntToStr(i), RichLog.Lines[i], 'Row ' + IntToStr(i));
   Assert.AreEqual(ManyEntries, RichLog.TopEntry, 'The tall entry is the top entry of the page');
   Assert.AreEqual(ManyEntries, ChildScrollBar(RichLog).Position, 'The scroll bar follows');
-  Assert.AreEqual(ChildScrollBar(RichLog).Max, ChildScrollBar(RichLog).Position, 'The scroll bar is at the bottom');
+  Assert.AreEqual(LastPosition(ChildScrollBar(RichLog)), ChildScrollBar(RichLog).Position, 'The scroll bar is at the bottom');
 
   RichLog.RamLog.AddInfo('After the tall entry');
   Assert.AreEqual(1, RichLog.Lines.Count, 'The tall entry and the new one do not fit together: the tall one is trimmed');
@@ -1852,7 +1865,7 @@ begin
       Assert.AreEqual(i, RichLog.TopEntry);
     end;
   Assert.AreEqual(9, ChildScrollBar(RichLog).Position, 'The scroll bar follows');
-  Assert.AreEqual(ChildScrollBar(RichLog).Max, ChildScrollBar(RichLog).Position, 'The scroll bar is at the bottom');
+  Assert.AreEqual(LastPosition(ChildScrollBar(RichLog)), ChildScrollBar(RichLog).Position, 'The scroll bar is at the bottom');
 
   RichLog.RamLog.AddInfo('Two'#13#10'lines');
   Assert.AreEqual(1, RichLog.Lines.Count, 'An entry taller than the page is cut at the bottom of the page');
@@ -1968,6 +1981,70 @@ begin
     LinesField.SetValue(Mouse, SavedLines);
     Context.Free;
   end;
+end;
+
+
+{ The thumb was always the smallest one: PageSize stayed 0 }
+procedure TTestRichLog.TestScrollBar_ThumbShowsThePartInView;
+var
+  RichLog: TRichLog;
+  Bar: TScrollBar;
+  Info: TScrollInfo;
+  i, Shown: Integer;
+begin
+  RichLog:= TRichLog(makeLog(120));
+  AddEntries(RichLog, ManyEntries);
+  Bar:= ChildScrollBar(RichLog);
+  Shown:= RichLog.Lines.Count;     { One-line entries }
+  Assert.IsTrue((Shown > 1) AND (Shown < 20), 'Precondition: the page holds a few entries. Shown: ' + IntToStr(Shown));
+
+  { What Windows draws, not only what the VCL property says }
+  FillChar(Info, SizeOf(Info), 0);
+  Info.cbSize:= SizeOf(Info);
+  Info.fMask := SIF_ALL;
+  Assert.IsTrue(GetScrollInfo(Bar.Handle, SB_CTL, Info), 'Precondition: Windows knows the scroll bar');
+  Assert.AreEqual(Shown, Integer(Info.nPage), 'The thumb is as high as the entries in view');
+  Assert.AreEqual(ManyEntries - 1, Info.nMax, 'The range counts every entry');
+  Assert.AreEqual(ManyEntries - Shown, Info.nPos, 'At the bottom');
+
+  RichLog.TopEntry:= 0;
+  Assert.AreEqual(Shown, Bar.PageSize, 'The thumb keeps its height at the top');
+  Assert.AreEqual(0, Bar.Position, 'At the top');
+
+  { The user presses the arrow of the bar until the end, and once more }
+  for i:= 0 to ManyEntries do
+    SendMessage(Bar.Handle, CN_VSCROLL, SB_LINEDOWN, 0);
+  Assert.AreEqual(ManyEntries - Shown, RichLog.TopEntry, 'The arrow of the bar reaches the last page');
+  Assert.AreEqual(LastPosition(Bar), Bar.Position, 'The bar does not run past the last page');
+  Assert.AreEqual('Entry ' + IntToStr(ManyEntries - 1), RichLog.Lines[RichLog.Lines.Count - 1], 'The last entry is in view');
+end;
+
+
+{ TScrollBar.SetParams raises when Max is below PageSize }
+procedure TTestRichLog.TestScrollBar_LogShrinksAndGrows;
+var
+  RichLog: TRichLog;
+  Bar: TScrollBar;
+  Shown: Integer;
+begin
+  RichLog:= TRichLog(makeLog(120));
+  AddEntries(RichLog, ManyEntries);
+  Bar:= ChildScrollBar(RichLog);
+  Shown:= RichLog.Lines.Count;
+
+  RichLog.Clear;
+  Assert.IsFalse(Bar.Visible, 'An empty log needs no scroll bar');
+
+  AddEntries(RichLog, Shown + 1);
+  Assert.IsTrue(Bar.Visible, 'One entry more than fits');
+  Assert.AreEqual(Shown, Bar.PageSize, 'A short log: a high thumb');
+  Assert.AreEqual(Shown, Bar.Max);
+  Assert.AreEqual(1, Bar.Position);
+
+  RichLog.Height:= 60;
+  Assert.AreEqual(RichLog.Lines.Count, Bar.PageSize, 'A lower window: a lower thumb');
+  Assert.IsTrue(Bar.PageSize < Shown, 'Precondition: the lower window shows fewer entries');
+  Assert.AreEqual(LastPosition(Bar), Bar.Position, 'Still at the bottom');
 end;
 
 
@@ -2164,7 +2241,7 @@ begin
   Assert.IsTrue((Shown > 1) AND (Shown < 20), 'Precondition: the page holds a few one-line entries. Shown: ' + IntToStr(Shown));
   AssertPageFrom(RichLog, 'Info ', Pairs - Shown);
   Assert.AreEqual(Pairs - Shown, RichLog.TopEntry, 'TopEntry counts the visible entries only');
-  Assert.AreEqual(Pairs - Shown, ChildScrollBar(RichLog).Max, 'The range of the scroll bar counts the visible entries only');
+  Assert.AreEqual(Pairs - 1, ChildScrollBar(RichLog).Max, 'The range of the scroll bar counts the visible entries only');
 
   RichLog.TopEntry:= 10;           { Near the start of the log }
   AssertPageFrom(RichLog, 'Info ', 10);
